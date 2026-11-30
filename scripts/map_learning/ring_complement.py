@@ -90,7 +90,7 @@ def complement(
             if key not in operable:
                 reason = "no_current_operability"
             elif ring.get("status") != "UNIQUE":
-                reason = "ring_" + ring.get("status", "pixels_unavailable").lower()
+                reason = "ring_" + ring.get("status", "no_cached_reading").lower()
             elif not fit or len(fit.get("map_name_candidates", ())) != 1:
                 reason = "no_current_registration"
             elif fit.get("roi_pixel_sha256") != row.get("roi_pixel_sha256"):

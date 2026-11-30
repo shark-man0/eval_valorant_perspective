@@ -38,7 +38,10 @@ def points(report):
 def screen_center(report, key):
     proposal = report.get("multi_marker_replay", {}).get("added_evidence", {}).get(key, {}).get(
         "proposal")
-    return proposal[1:3] if proposal is not None else None
+    if proposal is not None:
+        return proposal[1:3]
+    return report.get("ring_complement", {}).get("added_evidence", {}).get(key, {}).get(
+        "center_frame_px")
 
 
 def trajectory_flags(report):
@@ -76,7 +79,11 @@ def measurement_agreement(report):
     """Agreement between two measurements is kept outside semantic accuracy."""
     centers, residuals = [], []
     selected = points(report)
-    for key, evidence in report.get("multi_marker_replay", {}).get("added_evidence", {}).items():
+    measurements = {
+        **report.get("multi_marker_replay", {}).get("added_evidence", {}),
+        **report.get("ring_complement", {}).get("added_evidence", {}),
+    }
+    for key, evidence in measurements.items():
         point = selected.get(key)
         if point is None:
             raise ValueError("Tracker evidence references an absent observation")
