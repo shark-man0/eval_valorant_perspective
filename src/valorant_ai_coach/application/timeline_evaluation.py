@@ -33,7 +33,6 @@ Safety contract (unchanged by this connection)
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -1199,10 +1198,24 @@ def _write_private(path: Path, text: str) -> None:
         stream.write(text)
 
 
-def load_bundle(timeline_path: Path | None, replay_path: Path | None) -> dict[str, Any]:
-    """Read an application bundle, or project a replay export into the bundle shape."""
+def load_bundle(timeline_path: Path | None, replay_path: Path | None, *,
+                lean: bool = False) -> dict[str, Any]:
+    """Read an application bundle, or project a replay export into the bundle shape.
+
+    ``lean`` streams a ``.json`` or ``.json.gz`` timeline and leaves out its embedded Map
+    observation payloads, which the evaluation never reads (``temporal/lean_bundle.py``):
+    a full match then needs about 0.5 GB instead of more than 6 GB.
+    """
     if (timeline_path is None) == (replay_path is None):
         raise TimelineEvaluationError("--timeline か --replay のどちらか一方を指定してください")
+    if timeline_path is not None and lean:
+        from valorant_ai_coach.temporal.lean_bundle import load_lean_bundle
+
+        try:
+            lean_bundle, _ = load_lean_bundle(timeline_path)
+        except ValueError as error:
+            raise TimelineEvaluationError(f"共通タイムラインのJSONを読めません: {error}") from error
+        return lean_bundle
     if timeline_path is not None:
         if timeline_path.suffix == ".gz":
             import gzip
@@ -1276,7 +1289,7 @@ def run(
     engagement_motion_path: Path | None = None,
     ammo_path: Path | None = None,
 ) -> dict[str, Any]:
-    bundle = load_bundle(timeline_path, replay_path)
+    bundle = load_bundle(timeline_path, replay_path, lean=True)
     _require_development_bundle(bundle)
     if output.exists():
         raise TimelineEvaluationError("新しい出力ディレクトリを指定してください")
@@ -1295,12 +1308,13 @@ def run(
         from valorant_ai_coach.facts.map_position_promotion import (
             load_candidates_for_evaluation,
         )
+        from valorant_ai_coach.temporal.replay import file_sha
 
         assert timeline_path is not None  # required above for the Map report
         try:
             map_candidates = load_candidates_for_evaluation(
                 development_map_candidates_path, development_map_path,
-                hashlib.sha256(timeline_path.read_bytes()).hexdigest())
+                file_sha(timeline_path))  # chunked: the timeline is never held in memory
         except ValueError as error:
             raise TimelineEvaluationError(f"開発用Map候補を読めません: {error}") from error
     source = dict(bundle.get("source") or {})
