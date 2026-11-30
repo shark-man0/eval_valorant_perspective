@@ -16,7 +16,6 @@ seeing an empty value.
 
 from __future__ import annotations
 
-import codecs
 import gzip
 import hashlib
 import json
@@ -31,12 +30,23 @@ _CHUNK = 1 << 22
 _WHITESPACE = " \t\n\r"
 
 
+def _complete_utf8(data: bytes) -> int:
+    """Length of the longest prefix that does not end inside a UTF-8 sequence."""
+    for back in range(1, min(4, len(data)) + 1):
+        byte = data[-back]
+        if byte & 0xC0 != 0x80:  # ASCII or the lead byte of a sequence
+            size = 1 if byte < 0x80 else 2 if byte >> 5 == 0b110 else (
+                3 if byte >> 4 == 0b1110 else 4)
+            return len(data) - back if size > back else len(data)
+    return len(data)
+
+
 class _Reader:
     """Incremental JSON tokens over a text stream, using ``raw_decode`` for values."""
 
     def __init__(self, stream: IO[bytes]) -> None:
         self._stream = stream
-        self._decode = codecs.getincrementaldecoder("utf-8")()
+        self._pending = b""  # an incomplete UTF-8 sequence carried to the next block
         self._decoder = json.JSONDecoder()
         self._buffer = ""
         self._pos = 0
@@ -48,12 +58,14 @@ class _Reader:
             return False
         block = self._stream.read(_CHUNK)
         self.sha256.update(block)
+        data = self._pending + block
         if not block:
             self._eof = True
-            self._buffer = self._buffer[self._pos:] + self._decode.decode(b"", final=True)
-            self._pos = 0
-            return True
-        self._buffer = self._buffer[self._pos:] + self._decode.decode(block)
+            cut = len(data)  # anything left must now decode completely
+        else:
+            cut = _complete_utf8(data)
+        self._pending = data[cut:]
+        self._buffer = self._buffer[self._pos:] + data[:cut].decode("utf-8")
         self._pos = 0
         return True
 

@@ -14,7 +14,7 @@ from valorant_ai_coach.temporal import lean_bundle
 def _bundle() -> dict:
     return {
         "version": "development_application_timeline_v1", "formal_outputs": 0,
-        "source": {"source_id": "s", "name": "試合 ①"},
+        "source": {"source_id": "s", "name": "試合 ① 🎯 é"},  # 2, 3 and 4 byte sequences
         "seconds": [{"timestamp": i, "value": 12345.678 + i, "flag": i % 2 == 0,
                      "map_observations": {"payload": list(range(50))}, "note": None}
                     for i in range(40)],
@@ -61,3 +61,9 @@ def test_gzip_files_are_read_and_hashed_after_decompression(tmp_path: Path) -> N
 def test_broken_or_extra_json_is_refused(text: str) -> None:
     with pytest.raises(ValueError):
         lean_bundle.read_lean_bundle(io.BytesIO(text.encode("utf-8")))
+
+
+def test_a_broken_utf8_ending_is_refused() -> None:
+    raw = json.dumps({"a": "試合"}, ensure_ascii=False).encode("utf-8")
+    with pytest.raises(UnicodeDecodeError):
+        lean_bundle.read_lean_bundle(io.BytesIO(raw[:-3]))

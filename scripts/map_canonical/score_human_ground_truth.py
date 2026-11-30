@@ -23,6 +23,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from valorant_ai_coach.facts.map_position_promotion import zone_role
+
 SAME_MARKER_M = 2.5  # the hold radius; a click farther away is a different place
 HOLD_RADIUS_M = 2.5
 CHANGE_MIN_M = 5.0
@@ -64,9 +66,11 @@ def _distribution(values: list[float]) -> dict[str, Any]:
 
 def score(labels: dict[str, Any], key: dict[str, Any]) -> dict[str, Any]:
     rows = {int(row["index"]): row for row in labels["rows"]}
-    frames = {int(f["id"]): f for f in key["frames"]}
+    every = {int(f["id"]): f for f in key["frames"]}
+    # Frames of #195's review are scored by its own audit, not here.
+    frames = {i: f for i, f in every.items() if f.get("source", "canonical") == "canonical"}
     for index, row in rows.items():
-        if index not in frames or row["sample_ref"] != frames[index]["sample_sha256"]:
+        if index not in every or row["sample_ref"] != every[index]["sample_sha256"]:
             raise ValueError(f"label {index} does not belong to this answer key")
     human: dict[int, dict[str, Any]] = {}
     for index in frames:
@@ -109,6 +113,26 @@ def score(labels: dict[str, Any], key: dict[str, Any]) -> dict[str, Any]:
             entry["error_vs_human_click"] = _distribution(errors)
             entry["method_disagreement_same_frames"] = _distribution(disagreement)
         positions[group] = entry
+
+    callout = Counter()
+    for index, frame in frames.items():
+        prediction = frame.get("prediction") or {}
+        h = human[index]
+        if frame["group"] not in ("eligible", "ineligible") or not prediction.get(
+                "callout_zone_id") or prediction.get("callout_zone_status") != "inside":
+            continue
+        if h.get("verdict") != CONFIRMED or h["site"] is None:
+            callout["incomplete"] += 1
+            continue
+        role, letter = zone_role(prediction["callout_zone_id"].replace("_", " "))
+        if role in ("site", "plant"):
+            callout["site_region_same_site" if h["site"] == letter
+                    else "site_region_refuted"] += 1
+        elif role in ("approach", "mid", "spawn"):
+            callout["outside_region_human_outside" if h["site"] == "OUTSIDE"
+                    else "outside_region_refuted"] += 1
+        else:
+            callout[f"site_side_region_human_{h['site'].lower()}"] += 1
 
     zone = Counter()
     for index, frame in frames.items():
@@ -172,6 +196,7 @@ def score(labels: dict[str, Any], key: dict[str, Any]) -> dict[str, Any]:
         "package_id": labels.get("package_id"), "reviewer": "HUMAN",
         "labeled_frames": sum(1 for h in human.values() if h["role"]),
         "positions": positions, "zone_vs_human_site": dict(zone),
+        "callout_zone_vs_human_site": dict(callout),
         "windows": windows,
         "window_verdicts": {g: _verdicts([w for w in windows if w["group"] == g])
                             for g in window_groups},

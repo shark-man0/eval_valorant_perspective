@@ -54,6 +54,7 @@ def test_positions_get_explicit_verdicts_and_incomplete_is_never_correct() -> No
     assert eligible["error_vs_human_click"]["n"] == 2
     assert eligible["method_disagreement_same_frames"] == {
         "n": 1, "p50_m": 0.4, "p95_m": 0.4, "max_m": 0.4}
+    assert result["callout_zone_vs_human_site"] == {}
     no_position = result["positions"]["no_position"]
     assert (no_position["confirmed"], no_position["refuted"]) == (1, 1)
     assert result["zone_vs_human_site"]["plant_zone_same_site"] == 1
@@ -100,3 +101,23 @@ def test_labels_from_another_package_are_refused() -> None:
     key = {"frames": [_frame(0, "eligible", 1, [1, 1])], "windows": []}
     with pytest.raises(ValueError):
         m.score({"rows": [{"index": 0, "sample_ref": "other", "role": "SELF"}]}, key)
+
+
+def test_callout_regions_are_checked_against_the_human_site_and_codex_frames_skipped() -> None:
+    m = _module()
+    frames = [_frame(i, "eligible", i, [0, 0]) for i in range(4)]
+    for frame, zone in zip(frames, ["haven_a_site", "haven_a_main", "haven_b_site",
+                                    "haven_a_tree"], strict=True):
+        frame["prediction"].update({"callout_zone_id": zone, "callout_zone_status": "inside"})
+    frames.append({"id": 9, "group": "codex195_control", "source": "codex195",
+                   "sample_sha256": "legacy", "window": None})
+    key = {"frames": frames, "windows": []}
+    labels = {"rows": [_row(0, "SELF", [0, 0], "A"), _row(1, "SELF", [0, 0], "OUTSIDE"),
+                       _row(2, "SELF", [0, 0], "A"), _row(3, "SELF", [0, 0], "A"),
+                       {"index": 9, "sample_ref": "legacy", "role": "SELF",
+                        "center_roi_px": None, "site_label": "B"}]}
+    result = m.score(labels, key)
+    assert result["callout_zone_vs_human_site"] == {
+        "site_region_same_site": 1, "outside_region_human_outside": 1,
+        "site_region_refuted": 1, "site_side_region_human_a": 1}
+    assert result["positions"]["eligible"]["claims"] == 4
