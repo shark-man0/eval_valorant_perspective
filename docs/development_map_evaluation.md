@@ -50,7 +50,7 @@ python scripts/measure_formal_promotion.py ... --map-facts <録画>=<候補フ�
 | 評価可能なルール | 20 | 27 |
 
 - 正式経路の値は、接続前の main と完全に一致しました。
-- 評価可能だった20ルールは、開発用経路でもすべて評価可能です。ROLE-07（29→67）、DEC-02（266→268）、WPN-01（11→12）は増えました。
+- 評価可能だった20ルールは、開発用経路でもすべて評価可能です。判定可の数は ROLE-07（29→67）、DEC-02（266→268）、WPN-01（11→12）で増え、ほかの17ルールは同じでした。
 - 新たに評価可能になったルール：POS-01、POS-03、INFO-04、MOV-03、MOV-04、ROLE-06、ROLE-08。
   - POS-01 は必須条件 `spatial_context_available` を Map 候補が満たしたものです（不足 433→9）。きっかけの Event 2,099件のうち1,972件で、1秒以内に本人位置があります。
   - ほかの6ルールは必須条件がなく、Map の `position_change`・`position_hold` がきっかけになったものです。補助 Fact（`cover_available`、`uncleared_zone_ahead` など）はまだありません。
