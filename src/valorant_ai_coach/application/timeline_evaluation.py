@@ -33,6 +33,7 @@ Safety contract (unchanged by this connection)
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -1163,6 +1164,20 @@ def render_markdown(report: Mapping[str, Any]) -> str:
                 f"| {rule} | {counts.get('good', 0)} | {counts.get('improve', 0)} | "
                 f"{counts.get('unscored', 0)} |"
             )
+    if development := report.get("development_evaluation"):
+        totals = development["totals"]
+        lines.extend([
+            "", "## 開発用評価経路（Map候補、正式経路とは別）", "",
+            "正式経路の候補・判定・保存には使っていません。準備状況だけを数えています。", "",
+            "| 経路 | 必要Factがそろった候補 | 不足Factの候補 | 決定論で判定 |",
+            "|---|---:|---:|---:|",
+        ])
+        for side, name in (("formal", "正式"), ("development", "開発用（Map候補を追加）")):
+            c = totals[side]
+            lines.append(f"| {name} | {c.get('ready_for_api', 0)} | "
+                         f"{c.get('missing_facts', 0)} | {c.get('deterministic_decided', 0)} |")
+        lines.extend(["", "新たに評価可能になるルール: "
+                      + (", ".join(development["rules_newly_evaluable"]) or "なし")])
     if map_review := report.get("development_map"):
         summary = map_review["summary"]
         lines.extend([
@@ -1191,6 +1206,51 @@ def render_markdown(report: Mapping[str, Any]) -> str:
                     f"{sum(row['zone_seconds'].values())} | {events.get('position_hold', 0)} | "
                     f"{events.get('position_change', 0)} | {events.get('site_entry', 0)} |")
     return "\n".join(lines) + "\n"
+
+
+def _development_map_evaluation(
+    evaluation: TimelineEvaluation, bundle: Mapping[str, Any], timeline_path: Path | None,
+    candidates_path: Path,
+) -> dict[str, Any]:
+    """Development path with the Map position candidates; the formal path is unchanged."""
+    from valorant_ai_coach.application import development_map_evaluation as dme
+
+    if timeline_path is None:
+        raise TimelineEvaluationError("開発用Map Factには共通タイムラインが必要です")
+    # A slim bundle names the canonical timeline JSON it was cut from.
+    canonical = (bundle.get("slim") or {}).get("timeline_json_sha256")
+    if not canonical:
+        digest = hashlib.sha256()
+        with timeline_path.open("rb") as stream:  # in blocks: a timeline can be GBs
+            for block in iter(lambda: stream.read(1 << 20), b""):
+                digest.update(block)
+        canonical = digest.hexdigest()
+    try:
+        candidates = dme.load_candidates(candidates_path, timeline_sha256=str(canonical))
+    except dme.DevelopmentMapError as error:
+        raise TimelineEvaluationError(f"開発用Map候補を読めません: {error}") from error
+    registry = json.loads(
+        Path(_resource("config/rule_trigger_registry_v2.json")).read_text(encoding="utf-8")
+    )
+    selector = RuleSelector(registry)
+    windows = {round_.round_no: round_ for round_ in evaluation.rounds}
+    rounds = []
+    for analysis in evaluation.analyses:
+        if analysis.admission != "confirmed":
+            continue
+        window = windows[int(analysis.round_package["round_no"])]
+        rounds.append(dme.evaluate_round(
+            analysis, candidates, selector, registry["rules"],
+            float(window.start_sec), float(window.end_sec)))
+    return {
+        "path": "development_map",
+        "candidates": {"schema": candidates["schema"],
+                       "file_sha256": candidates["file_sha256"],
+                       "timeline_sha256": candidates["timeline_sha256"],
+                       "provenance": candidates.get("provenance"),
+                       "calibration": candidates.get("calibration")},
+        **dme.summarize(rounds),
+    }
 
 
 def _write_private(path: Path, text: str) -> None:
@@ -1288,6 +1348,7 @@ def run(
     development_map_candidates_path: Path | None = None,
     engagement_motion_path: Path | None = None,
     ammo_path: Path | None = None,
+    development_map_facts_path: Path | None = None,
 ) -> dict[str, Any]:
     bundle = load_bundle(timeline_path, replay_path, lean=True)
     _require_development_bundle(bundle)
@@ -1412,6 +1473,9 @@ def run(
                     for round_ in evaluation.rounds
                 ],
             }
+    if development_map_facts_path is not None:
+        report["development_evaluation"] = _development_map_evaluation(
+            evaluation, bundle, timeline_path, development_map_facts_path)
     if evaluation.promotion is not None:
         report["independent_signal_checks"] = verify_promotion(bundle, evaluation.promotion)
     report["fact_provider"] = None if provider is None else {
@@ -1465,6 +1529,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                           help="同じタイムラインから出力した開発用Map観測レポート")
     evaluate.add_argument("--development-map-candidates", type=Path,
                           help="--development-map-report から作った開発用Map位置候補（v2）")
+    evaluate.add_argument("--development-map-facts", type=Path,
+                          help="開発用評価経路に渡すMap位置候補（正式経路には使わない）")
     evaluate.add_argument("--coach", choices=("mock", "openai"), default="mock")
     evaluate.add_argument("--model", default="gpt-4o-mini", help="--coach openai のモデルID")
     sub.add_parser("admission-table", help="#25 境界非依存ルールの分類表を出力")
@@ -1489,6 +1555,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         development_map_candidates_path=args.development_map_candidates,
         engagement_motion_path=args.engagement_motion,
         ammo_path=args.ammo,
+        development_map_facts_path=args.development_map_facts,
     )
     print(
         json.dumps(
