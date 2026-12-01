@@ -10,6 +10,7 @@ from valorant_ai_coach.facts.map_position_promotion import (
     MapGeometry,
     PromotionSettings,
     position_candidates,
+    zone_role,
 )
 
 GEO = MapGeometry("map-a", "test_map", 10.0)  # 10 reference px per metre
@@ -172,7 +173,7 @@ def test_arrival_in_a_plant_zone_from_an_unknown_zone_is_not_a_site_entry() -> N
                                  GEO, calibration=CAL)
     entries = [e for e in result["events"] if e["type"] == "site_entry"]
     assert [(e["before_sec"], e["from_zone_id"]) for e in entries] == [(20, "test_map_a_main")]
-    assert result["diagnostics"]["site_arrival_unconfirmed"] == {"from_report_unknown": 1}
+    assert result["diagnostics"]["site_arrival_unconfirmed"] == {"from_unknown_zone": 1}
 
 
 def test_zone_needs_the_metric_margin_from_every_boundary() -> None:
@@ -185,7 +186,7 @@ def test_zone_needs_the_metric_margin_from_every_boundary() -> None:
         point["reference_sha256"] = "ref"
     result = position_candidates(_report(points), _timeline(range(0, 20)), [(1, 0, 19)],
                                  GEO, calibration=CAL, zones=zones,
-                                 settings=PromotionSettings(coordinate_error_m=1.25))
+                                 settings=PromotionSettings(method_disagreement_m=1.25))
     status = {p["sec"]: (p["zone_status"], p["zone_id"]) for p in result["positions"]}
     assert status == {10: ("inside", "test_map_a_main"), 11: ("boundary", None),
                       12: ("inside", "test_map_a_site_plant"),
@@ -202,18 +203,80 @@ def test_zone_needs_the_metric_margin_from_every_boundary() -> None:
     result = position_candidates(_report(points), _timeline(range(0, 20)), [(1, 0, 19)],
                                  GEO, calibration=CAL, zones=zones)
     assert not [e for e in result["events"] if e["type"] == "site_entry"]
-    assert result["diagnostics"]["site_arrival_unconfirmed"] == {
-        "from_outside_registered": 1}
+    assert result["diagnostics"]["site_arrival_unconfirmed"] == {"from_unknown_zone": 1}
 
 
-def test_change_within_the_coordinate_error_of_the_threshold_is_dropped() -> None:
+def test_change_within_the_method_disagreement_of_the_threshold_is_dropped() -> None:
     points = {10: _point(10, (0, 0), BOTH), 11: _point(11, (55, 0), BOTH),
               20: _point(20, (0, 0), BOTH), 21: _point(21, (70, 0), BOTH)}
     result = position_candidates(_report(points), _timeline(range(0, 30)), [(1, 0, 29)],
                                  GEO, calibration=CAL)
     changes = [e for e in result["events"] if e["type"] == "position_change"]
     assert [(e["start_sec"], e["displacement_m"]) for e in changes] == [(20, 7.0)]
-    assert result["diagnostics"]["position_change_within_coordinate_error"] == 1
+    assert result["diagnostics"]["position_change_within_method_disagreement"] == 1
+
+
+@pytest.mark.parametrize(("name", "role"), [
+    ("A Main", ("approach", "A")), ("B Lobby", ("approach", "B")),
+    ("A Link / Hall / Art", ("approach", "A")), ("bind_b_long_interior", ("approach", "B")),
+    ("bind_a_shower_interior", ("approach", "A")), ("Mid Courtyard", ("mid", None)),
+    ("Mid / Transit", ("mid", None)), ("Defender Side Spawn", ("spawn", None)),
+    ("Attacker Side Cave", ("spawn", None)), ("bind_defender_spawn_interior", ("spawn", None)),
+    ("A plant core", ("plant", "A")), ("haven_c_plant", ("plant", "C")),
+    ("A Tree", ("site_side", "A")), ("bind_a_lamps_interior", ("site_side", "A")),
+])
+def test_zone_roles_come_from_the_name(name: str, role: tuple) -> None:
+    assert zone_role(name) == role
+
+
+@pytest.mark.parametrize(("origin", "confirmed"), [
+    ("A Main", True), ("Mid Top", True), ("B Main", True), ("Defender Side Spawn", True),
+    ("A Tree", False)])
+def test_site_entry_needs_a_known_zone_outside_the_site(origin: str, confirmed: bool) -> None:
+    points = {10: _point(10, (0, 0), BOTH, origin), 11: _point(11, (10, 0), BOTH),
+              12: _point(12, (20, 0), BOTH, "A plant core")}
+    result = position_candidates(_report(points), _timeline(range(0, 20)), [(1, 0, 19)],
+                                 GEO, calibration=CAL)
+    entries = [e for e in result["events"] if e["type"] == "site_entry"]
+    if confirmed:
+        assert [(e["before_sec"], e["after_sec"], e["site"]) for e in entries] == [
+            (10, 12, "A")]
+    else:
+        assert not entries
+        assert result["diagnostics"]["site_arrival_unconfirmed"] == {"from_site_side_zone": 1}
+
+
+def test_entry_origin_older_than_the_lookback_is_unknown() -> None:
+    points = {s: _point(s, (0, 0), BOTH) for s in range(10, 17)}
+    points[10] = _point(10, (0, 0), BOTH, "A Main")
+    points[17] = _point(17, (10, 0), BOTH, "A plant core")
+    result = position_candidates(_report(points), _timeline(range(0, 20)), [(1, 0, 19)],
+                                 GEO, calibration=CAL)
+    assert not [e for e in result["events"] if e["type"] == "site_entry"]
+
+
+def test_a_walk_without_any_large_step_is_a_change_between_holds() -> None:
+    points = {s: _point(s, (0, 0), BOTH) for s in range(10, 14)}          # hold 10..13
+    points.update({s: _point(s, (30 * (s - 13), 0), BOTH) for s in range(14, 18)})  # 3 m/s
+    points.update({s: _point(s, (120, 0), BOTH) for s in range(18, 22)})  # hold 17..21
+    result = position_candidates(_report(points), _timeline(range(0, 30)), [(1, 0, 29)],
+                                 GEO, calibration=CAL)
+    changes = [e for e in result["events"] if e["type"] == "position_change"]
+    assert [(e["start_sec"], e["end_sec"], e["displacement_m"]) for e in changes] == [
+        (13, 17, 12.0)]
+    assert {k for e in result["events"] for k in e} & {"path", "speed_mps", "velocity"} == set()
+
+
+def test_a_dash_is_counted_but_does_not_end_the_run() -> None:
+    points = {s: _point(s, (0, 0), BOTH) for s in range(10, 14)}
+    points.update({s: _point(s, (500, 0), BOTH) for s in range(14, 18)})  # 50 m in 1 s
+    result = position_candidates(_report(points), _timeline(range(0, 30)), [(1, 0, 29)],
+                                 GEO, calibration=CAL)
+    assert result["counts"]["steps_faster_than_running"] == 1
+    assert result["counts"]["runs"] == 1
+    holds = [(e["start_sec"], e["end_sec"]) for e in result["events"]
+             if e["type"] == "position_hold"]
+    assert holds == [(10, 13), (14, 17)]
 
 
 def test_unbound_report_is_refused() -> None:
@@ -243,3 +306,72 @@ def test_calibration_counts_unclear_as_wrong_and_requires_full_labels() -> None:
     assert result["confidence"]["corroborated"] == round(module.wilson_lower(4, 4), 4)
     with pytest.raises(ValueError):
         module.calibrate(sample, {"correct": [0, 1]})
+
+
+def _cells():
+    import numpy as np
+
+    from valorant_ai_coach.facts.map_position_promotion import CalloutCells
+
+    labels = np.zeros((40, 120), np.int16)
+    labels[:, 40:80] = 1
+    labels[:, 80:] = 2
+    boundary = np.minimum.reduce([np.abs(np.arange(120) - 40) - 0.5,
+                                  np.abs(np.arange(120) - 80) - 0.5]).astype(np.float32)
+    boundary = np.tile(np.abs(boundary), (40, 1))
+    regions = [{"name": "A Main"}, {"name": "A Site"}, {"name": "Mid Top", "unreliable": True}]
+    return {"ref": CalloutCells(labels, boundary, regions)}
+
+
+def _cell_points(xs: dict[int, float]) -> dict:
+    points = {}
+    for sec, x in xs.items():
+        point = _point(sec, (x, 20), BOTH)
+        point["reference_sha256"] = "ref"
+        points[sec] = point
+    return points
+
+
+def test_callout_regions_give_zones_and_confirm_an_entry_from_an_approach() -> None:
+    points = _cell_points({10: 20, 11: 30, 12: 45, 13: 60})
+    result = position_candidates(_report(points), _timeline(range(0, 20)), [(1, 0, 19)],
+                                 GEO, calibration=CAL, callout_cells=_cells())
+    status = {p["sec"]: (p["callout_zone_status"], p["callout_zone_id"])
+              for p in result["positions"]}
+    assert status[10] == ("inside", "test_map_a_main")
+    assert status[12][0] == "boundary"  # 0.45 m from the A Main / A Site boundary
+    assert status[13] == ("inside", "test_map_a_site")
+    entries = [e for e in result["events"] if e["type"] == "site_entry"]
+    assert [(e["before_sec"], e["after_sec"], e["site"], e["from_zone_role"])
+            for e in entries] == [(10, 13, "A", "approach")]  # 11 is 0.95 m from a boundary
+
+
+def test_an_unreliable_callout_region_gives_no_zone() -> None:
+    points = _cell_points({10: 100})
+    result = position_candidates(_report(points), _timeline(range(0, 20)), [(1, 0, 19)],
+                                 GEO, calibration=CAL, callout_cells=_cells())
+    (position,) = result["positions"]
+    assert (position["callout_zone_status"], position["callout_zone_id"]) == (
+        "unreliable_region", None)
+
+
+def test_callout_regions_follow_the_floor_and_never_cross_a_wall() -> None:
+    import numpy as np
+
+    path = (Path(__file__).resolve().parents[2]
+            / "scripts/map_canonical/build_callout_cells.py")
+    spec = importlib.util.spec_from_file_location("build_callout_cells", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    floor = np.zeros((30, 60), bool)
+    floor[5:25, 5:25] = True       # room of seed 0
+    floor[5:25, 35:55] = True      # room of seed 1
+    floor[22:25, 25:35] = True     # corridor at the bottom joins them
+    labels = module.callout_cells(floor, [(15, 15), (15, 45)])
+    # Straight-line nearest would split at x = 30; along the floor, the wall at x 25..35
+    # (rows 5..21) is never crossed, and every floor pixel belongs to its own room's seed.
+    assert (labels[5:25, 5:25] == 0).all() and (labels[5:25, 35:55] == 1).all()
+    assert set(np.unique(labels)) == {0, 1}
+    boundary = module.boundary_distance(labels)
+    assert boundary[15, 15] > boundary[23, 30]
