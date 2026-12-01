@@ -33,6 +33,7 @@ Safety contract (unchanged by this connection)
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -1217,8 +1218,13 @@ def _development_map_evaluation(
     if timeline_path is None:
         raise TimelineEvaluationError("開発用Map Factには共通タイムラインが必要です")
     # A slim bundle names the canonical timeline JSON it was cut from.
-    canonical = (bundle.get("slim") or {}).get("timeline_json_sha256") or hashlib.sha256(
-        timeline_path.read_bytes()).hexdigest()
+    canonical = (bundle.get("slim") or {}).get("timeline_json_sha256")
+    if not canonical:
+        digest = hashlib.sha256()
+        with timeline_path.open("rb") as stream:  # in blocks: a timeline can be GBs
+            for block in iter(lambda: stream.read(1 << 20), b""):
+                digest.update(block)
+        canonical = digest.hexdigest()
     try:
         candidates = dme.load_candidates(candidates_path, timeline_sha256=str(canonical))
     except dme.DevelopmentMapError as error:
