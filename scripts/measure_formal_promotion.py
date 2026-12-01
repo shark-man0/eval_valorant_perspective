@@ -17,7 +17,7 @@ import json
 import os
 import time
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -68,6 +68,7 @@ def measure(
     inputs: Sequence[tuple[str, str, Path]], output: Path,
     features: Sequence[Path] = (), catalog: Path | None = None,
     coach_model: str | None = None, motion: Sequence[Path] = (), ammo: Sequence[Path] = (),
+    map_facts: Mapping[str, Path] | None = None,
 ) -> dict[str, Any]:
     """``coach_model`` runs the OpenAI coach (API key required); otherwise the offline
     coach, whose GOOD/IMPROVE are never formal (only Rule Engine decisions are)."""
@@ -89,6 +90,7 @@ def measure(
             engagement_motion_path=motion_by_sha.get(sha),
             ammo_path=ammo_by_sha.get(sha),
             coach=None if coach_model is None else openai_coach(coach_model),
+            development_map_facts_path=(map_facts or {}).get(name),
         )
         feature = report.get("second_feature_promotion") or {}
         promotion = report["formal_promotion"] or {}
@@ -120,6 +122,7 @@ def measure(
                 "scorability": report["scorability"]["totals"],
                 "scorability_per_rule": report["scorability"]["per_rule"],
                 "consistency_problems": len(report["consistency_problems"]),
+                "development_evaluation": report.get("development_evaluation"),
                 "seconds": round(time.perf_counter() - started, 2),
             }
         )
@@ -145,6 +148,7 @@ def measure(
             checks.setdefault(kind, Counter()).update(counts)
         for rule, counts in row["rule_outputs"].items():
             rules.setdefault(rule, Counter()).update(counts)
+    development = _development_totals(rows)
     covered = {sha for *_, sha in unique}
     without_timeline: list[str] = []
     if catalog is not None:
@@ -166,6 +170,7 @@ def measure(
         "totals": dict(sorted(totals.items())),
         "independent_signal_checks": {k: dict(sorted(v.items())) for k, v in checks.items()},
         "rules_with_output": {k: dict(sorted(v.items())) for k, v in sorted(rules.items())},
+        "development_evaluation": development,
         "rows": rows,
     }
     text = json.dumps(summary, ensure_ascii=False, indent=2) + "\n"
@@ -176,6 +181,52 @@ def measure(
               opener=lambda p, f: os.open(p, f, 0o600)) as stream:
         stream.write(render(summary))
     return summary
+
+
+def _development_totals(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+    """Formal vs development (Map candidates) readiness over every match that has one."""
+    used = [row["development_evaluation"] for row in rows if row.get("development_evaluation")]
+    if not used:
+        return None
+    totals: dict[str, Counter[str]] = {"formal": Counter(), "development": Counter()}
+    per_rule: dict[str, dict[str, Counter[str]]] = {}
+    missing: dict[str, dict[str, Counter[str]]] = {"formal": {}, "development": {}}
+    alignment: dict[str, Counter[str]] = {}
+    items: Counter[str] = Counter()
+    for item in used:
+        items.update(item["items"])
+        for side in totals:
+            totals[side].update(item["totals"][side])
+        for rule, sides in item["per_rule"].items():
+            for side, counts in sides.items():
+                per_rule.setdefault(rule, {"formal": Counter(), "development": Counter()})[
+                    side].update(counts)
+        for side, rules in item["missing_fact_keys"].items():
+            for rule, counts in rules.items():
+                missing[side].setdefault(rule, Counter()).update(counts)
+        for rule, counts in item["map_alignment"].items():
+            alignment.setdefault(rule, Counter()).update(counts)
+
+    def evaluable(side: str) -> list[str]:
+        return sorted(r for r, c in per_rule.items()
+                      if c[side].get("ready_for_api") or c[side].get("deterministic_decided"))
+
+    return {
+        "qualification": "development_only", "formal_outputs": 0,
+        "used_by_formal_path": False, "matches": len(used),
+        "rounds": sum(item["rounds"] for item in used),
+        "items": dict(sorted(items.items())),
+        "totals": {side: dict(sorted(c.items())) for side, c in totals.items()},
+        "rules_evaluable": {side: evaluable(side) for side in totals},
+        "rules_newly_evaluable": sorted(set(evaluable("development")) - set(evaluable("formal"))),
+        "rules_no_longer_evaluable": sorted(
+            set(evaluable("formal")) - set(evaluable("development"))),
+        "per_rule": {r: {side: dict(sorted(c.items())) for side, c in sides.items()}
+                     for r, sides in sorted(per_rule.items())},
+        "missing_fact_keys": {side: {r: dict(sorted(c.items())) for r, c in sorted(m.items())}
+                              for side, m in missing.items()},
+        "map_alignment": {r: dict(c) for r, c in sorted(alignment.items())},
+    }
 
 
 def render(summary: dict[str, Any]) -> str:
@@ -216,6 +267,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--features", type=Path, action="append", default=[],
                         help="extract_second_features.py の出力（SHA-256で自動対応）")
     parser.add_argument("--catalog", type=Path, help="録画カタログ（タイムライン未作成の一覧用）")
+    parser.add_argument("--map-facts", type=_pair, action="append", default=[],
+                        help="NAME=PATH：開発用評価経路に渡すMap位置候補（正式経路には使わない）")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--coach-model", help="指定するとOpenAI APIで採点する（APIキーが必要）")
     args = parser.parse_args(argv)
@@ -225,7 +278,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not inputs:
         parser.error("--timeline か --replay を1件以上指定してください")
     summary = measure(inputs, args.output, args.features, args.catalog, args.coach_model,
-                      args.motion, args.ammo)
+                      args.motion, args.ammo, dict(args.map_facts))
     print(json.dumps({k: summary[k] for k in ("coach", "inputs", "distinct_sources", "totals",
                                               "independent_signal_checks",
                                               "rules_ready_for_api")},
