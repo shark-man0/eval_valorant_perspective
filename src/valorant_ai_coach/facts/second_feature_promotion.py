@@ -167,6 +167,7 @@ class SecondFeaturePolicy:
     death_feed_lookback_sec: int
     recovered_death_confidence: float
     spike_clear_score: float
+    spike_carried_confidence: float
     revive_min_live_sec: int
     snapshot_min_interval_sec: int
     score_min_reads: int
@@ -201,6 +202,7 @@ class SecondFeaturePolicy:
             death_feed_lookback_sec=int(raw["death_feed_lookback_sec"]),
             recovered_death_confidence=float(raw["recovered_death_confidence"]),
             spike_clear_score=float(raw["spike_clear_score"]),
+            spike_carried_confidence=float(raw["spike_carried_confidence"]),
             revive_min_live_sec=int(raw["revive_min_live_sec"]),
             snapshot_min_interval_sec=int(raw["snapshot_min_interval_sec"]),
             score_min_reads=int(raw["score_min_reads"]),
@@ -640,13 +642,36 @@ class SecondFeaturePromoter:
                     report.rejected["utility_unstable"] += 1
             elif obs.hud_present and agent is not None:
                 report.rejected["utility_hud_not_recorder"] += 1
+        # The spike header in the recorder's own HUD: only the carrier sees it. A
+        # sighting counts when it is clear or repeated in a neighbouring second; its
+        # absence proves nothing (the header can be missed), so only "carried" is set.
+        spike_by_second: dict[int, bool] = {}
+        for second in range(item.window[0], item.window[1]):
+            obs = by_second.get(second)
+            if (
+                obs is None or not obs.spike_carried
+                or not self._own_live(view.row(second)) or not self._own_hud(obs, agent)
+            ):
+                continue
+            clear = (obs.spike_score or 0.0) >= self.policy.spike_clear_score
+            repeated = any(
+                (near := by_second.get(second + d)) is not None and near.spike_carried
+                and self._own_live(view.row(second + d)) and self._own_hud(near, agent)
+                for d in (-1, 1)
+            )
+            if clear or repeated:
+                spike_by_second[second] = True
+            else:
+                report.rejected["spike_carried_unconfirmed"] += 1
         existing = {int(s["time_sec"]): s for s in item.snapshots}
         added = 0
-        last: tuple[Any, Any] | None = None
+        last: tuple[Any, Any, Any] | None = None
         last_at = -10**9
-        for second in sorted(set(alive_by_second) | set(utility_by_second)):
+        seconds = set(alive_by_second) | set(utility_by_second) | set(spike_by_second)
+        for second in sorted(seconds):
             snapshot = existing.get(second)
-            state = (alive_by_second.get(second), utility_by_second.get(second))
+            state = (alive_by_second.get(second), utility_by_second.get(second),
+                     spike_by_second.get(second))
             if snapshot is None and state == last and (
                 second - last_at < self.policy.snapshot_min_interval_sec
             ):
@@ -666,20 +691,26 @@ class SecondFeaturePromoter:
             if second in utility_by_second:
                 snapshot["utility_available_count"] = utility_by_second[second]
                 confidence["utility_available_count"] = self.policy.utility_confidence
+            if second in spike_by_second and snapshot.get("spike_state") in (None, "unknown"):
+                snapshot["spike_state"] = "carried_by_player"
+                confidence["spike_state"] = self.policy.spike_carried_confidence
         item.snapshots.sort(key=lambda s: float(s["time_sec"]))
         for event in item.events:
             second = int(event["time_sec"])
             if event["type"] == "state_snapshot" and (
                 second in alive_by_second or second in utility_by_second
+                or second in spike_by_second
             ) and second in self._refs:
                 refs = event["attributes"]["evidence_provenance"]["evidence_refs"]
                 if self._refs[second] not in refs:
                     refs.append(self._refs[second])
         self._snapshot_events(item, added)
         stats.update({"alive_seconds": len(alive_by_second),
-                      "utility_seconds": len(utility_by_second)})
+                      "utility_seconds": len(utility_by_second),
+                      "spike_carried_seconds": len(spike_by_second)})
         report.counts["alive_seconds"] += len(alive_by_second)
         report.counts["utility_seconds"] += len(utility_by_second)
+        report.counts["spike_carried_seconds"] += len(spike_by_second)
 
     def _snapshot_events(self, item: RoundPromotion, added: int) -> None:
         """One state_snapshot Event per snapshot second (existing ones are kept)."""

@@ -222,6 +222,29 @@ def test_side_comes_from_own_spike_sightings_and_the_half_structure():
     assert [r.round_meta.get("side") for r in result.rounds] == ["attack", "attack"]
 
 
+def test_the_spike_header_in_the_own_hud_makes_the_recorder_the_carrier():
+    t = Timeline(140)
+    add_round(t, 1, 0, ally=0, enemy=0, won=False)
+    add_round(t, 2, 66, ally=0, enemy=1, won=True)
+    feature_records = records(140, lambda s: (5, 5))
+    for second in (25, 26):
+        feature_records[second] = observation(second, spike=True)
+    # A single faint sighting proves nothing; another agent's HUD is not the recorder's.
+    faint = observation(90, spike=True)
+    feature_records[90] = SecondRecord(
+        replace(faint.observation, spike_score=0.5), None, None, 0)
+    feature_records[100] = observation(100, spike=True, agent="Jett")
+    feature_records[101] = observation(101, spike=True, agent="Jett")
+    result, report = augment(t.bundle(), feature_records)
+    carried = {int(s["time_sec"]) for r in result.rounds for s in r.snapshots
+               if s.get("spike_state") == "carried_by_player"}
+    assert carried == {25}  # 26 is unchanged and recent: no new snapshot second
+    assert report.rejected["spike_carried_unconfirmed"] == 1
+    assert report.counts["spike_carried_seconds"] == 2
+    assert facts_of(result, 1)["spike_carried_by_player"] == [True]
+    assert "spike_carried_by_player" not in facts_of(result, 2)  # never False either
+
+
 def test_utility_on_another_agents_hud_is_not_the_recorders():
     feature_records = records(140, lambda s: (5, 5))
     for second in range(20, 40):
