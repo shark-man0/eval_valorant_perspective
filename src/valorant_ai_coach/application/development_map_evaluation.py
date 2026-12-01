@@ -18,7 +18,9 @@ are used (confirmed Round, own live view, corroborated or temporally supported,
 calibrated confidence >= 0.60). Each becomes, at its own second:
 
 * ``spatial_context_available = true`` with the position's calibrated confidence;
-* ``zone_id = <zone>`` only when the candidate attached a Zone (never guessed).
+* ``zone_id = <zone>`` only when the candidate attached a Zone (never guessed): the
+  Map owner's verified Zone (``zone_layer: verified``) first, otherwise the unverified
+  callout region the position is inside (``zone_layer: callout_unverified``, #199).
 
 ``position_hold``, ``position_change`` and ``site_entry`` candidates become Events of
 the same type at their first second. Every item carries a ``dev-map-`` id and
@@ -46,7 +48,11 @@ from valorant_ai_coach.rules.policy_runtime import (
 )
 from valorant_ai_coach.rules.selector import RuleSelector
 
-SCHEMAS = {"development_map_position_candidates_v1", "development_map_position_candidates_v2"}
+SCHEMAS = {
+    "development_map_position_candidates_v1",
+    "development_map_position_candidates_v2",
+    "development_map_position_candidates_v3",  # #199: callout regions, site entries
+}
 PREFIX = "dev-map-"
 SOURCE = "development_map_candidates"
 EVENT_TYPES = ("position_hold", "position_change", "site_entry")
@@ -79,8 +85,16 @@ def load_candidates(path: Path, *, timeline_sha256: str) -> dict[str, Any]:
     return data
 
 
+def _span(item: Mapping[str, Any]) -> tuple[int, int]:
+    """First and last second of a candidate event (a site entry spans before..after)."""
+    first = item.get("start_sec", item.get("before_sec"))
+    last = item.get("end_sec", item.get("after_sec", first))
+    return int(first), int(last)
+
+
 def _event(kind: str, round_no: int, item: Mapping[str, Any]) -> dict[str, Any]:
-    second = int(item.get("start_sec", item.get("after_sec", 0)))
+    # A hold or change is placed at its first second; a site entry when it is observed.
+    second = int(item["after_sec"]) if "after_sec" in item else _span(item)[0]
     attributes = {
         key: value for key, value in item.items()
         if key not in {"type", "round_no", "confidence", "evidence_refs"}
@@ -126,17 +140,20 @@ def round_items(
                 "qualification": DEVELOPMENT_QUALIFICATION, "evidence": evidence}
         facts.append({"fact_id": f"{PREFIX}F{second}-spatial",
                       "key": "spatial_context_available", "value": True, **base})
-        if position.get("zone_id"):
-            counts["positions_with_zone"] += 1
+        zone, layer = position.get("zone_id"), "verified"
+        if not zone and position.get("callout_zone_status") == "inside":
+            zone, layer = position.get("callout_zone_id"), "callout_unverified"
+        if zone:
+            counts[f"positions_with_zone_{layer}"] += 1
             facts.append({"fact_id": f"{PREFIX}F{second}-zone", "key": "zone_id",
-                          "value": str(position["zone_id"]), **base})
+                          "value": str(zone), **base,
+                          "evidence": {**evidence, "zone_layer": layer}})
     events: list[dict[str, Any]] = []
     for item in candidates.get("events", []):
         kind = str(item.get("type"))
         if kind not in EVENT_TYPES or item.get("round_no") != round_no:
             continue
-        first = int(item.get("start_sec", item.get("after_sec", -1)))
-        last = int(item.get("end_sec", first))
+        first, last = _span(item)
         if not (start_sec <= first and last <= end_sec):
             counts["events_outside_round_window"] += 1
             continue

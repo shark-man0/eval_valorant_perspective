@@ -113,7 +113,7 @@ def test_round_items_use_eligible_positions_of_this_round_only():
     assert {e["type"] for e in events} == {"position_change", "position_hold"}
     assert all(e["event_id"].startswith("dev-map-")
                and e["attributes"]["qualification"] == "development_only" for e in events)
-    assert counts["positions"] == 6 and counts["positions_with_zone"] == 1
+    assert counts["positions"] == 6 and counts["positions_with_zone_verified"] == 1
     # The window decides too: a candidate of the round outside the window is left out.
     _, events, counts = dme.round_items(_candidates(), 2, 100.0, 113.0)
     assert counts["events_outside_round_window"] == 1
@@ -160,3 +160,24 @@ def test_without_a_spatial_fact_the_rule_stays_missing_on_both_sides():
     row = dme.evaluate_round(analysis, empty, selector, REGISTRY["rules"], 100.0, 120.0)
     assert row["formal"]["POS-01"]["missing"] == ["spatial_context_available"]
     assert row["development"]["POS-01"]["status"] == "missing_facts"
+
+
+def test_v3_candidates_add_callout_zones_and_site_entries_with_their_layer():
+    data = _candidates(schema="development_map_position_candidates_v3")
+    data["positions"][2].update(zone_id=None, callout_zone_status="inside",
+                                callout_zone_id="bind_a_short")
+    data["positions"][3].update(callout_zone_status="boundary", callout_zone_id="bind_a_bath")
+    data["events"].append({"type": "site_entry", "round_no": 2, "before_sec": 113,
+                           "after_sec": 115, "site": "A", "zone_id": "bind_a_site",
+                           "from_zone_id": "bind_a_short", "confidence": 0.7976,
+                           "evidence_refs": ["sample:y"]})
+    facts, events, counts = dme.round_items(data, 2, 100.0, 120.0)
+    zones = [(f["value"], f["evidence"]["zone_layer"]) for f in facts if f["key"] == "zone_id"]
+    assert zones == [("bind_a_short", "callout_unverified")]  # boundary is not inside
+    entry = next(e for e in events if e["type"] == "site_entry")
+    assert entry["time_sec"] == 115.0 and entry["attributes"]["site"] == "A"
+    assert counts["event_site_entry"] == 1
+    # The entry must lie wholly inside the Round.
+    _, events, counts = dme.round_items(data, 2, 114.0, 120.0)
+    assert counts["events_outside_round_window"] >= 1
+    assert not [e for e in events if e["type"] == "site_entry"]
