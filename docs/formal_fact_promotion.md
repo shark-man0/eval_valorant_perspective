@@ -84,6 +84,7 @@ python scripts/measure_formal_promotion.py --timeline NAME=PATH --replay NAME=PA
 | `utility_available_count` | アビリティHUD（C・Q・E） | HUDのエージェントが本人のエージェントと一致し、前後の秒と同じ個数であること。信頼度0.85。 |
 | `first_death_by_player` / `first_kill_by_player` | 上部バーの減少、キルフィード | 下記の撃破順を参照。 |
 | `side` | 本人視点のスパイク所持表示、前後半の入れ替わり（#155 `side.py`） | 矛盾があれば付けない。延長戦は付けない。 |
+| `spike_carried_by_player`（`true` のみ） | 本人視点のスパイク所持表示 | 共通タイムラインが本人視点・生存を観測し、HUDのエージェントが本人の秒で、表示がはっきりしている（0.9以上）か前後の秒にもあるとき、その秒のスナップショットを `carried_by_player` にする。表示がないことは所持していない証拠にならないため `false` は付けない。信頼度0.85。 |
 | `player_role` | 本人エージェント（知識基盤 #96） | 本人のエージェントは、共通タイムラインの本人視点の秒でHUDのエージェントを多数決して決める。60フレーム以上かつ60%以上の一致が必要。 |
 
 ### 撃破順
@@ -96,6 +97,8 @@ python scripts/measure_formal_promotion.py --timeline NAME=PATH --replay NAME=PA
 - 同じ区間に別の減少がある場合は、双方に割り当てたキルフィード項目の出現時刻が異なるときだけ順序を決める。決まらなければ順序不明として撃破順の証拠を付けない。
 - 本人死亡を減少に対応付けられなかったRoundでは、撃破の一覧が完全とは言えないため、`kill` Eventの証拠種別を `top_bar_partial` にする。
 - FactBuilder は、撃破順の証拠を持つRoundで最初の撃破が本人以外なら `first_death_by_player=false` を導出する。順序不明（`order_ambiguous`）の撃破からは `first_death_by_player` も `first_kill_by_player` も導出しない。
+- 本人死亡が減少に対応付けられなかった（`self_death_only`）Roundでも、本人が生存を観測された最後の秒（`last_self_alive_sec`）以前に読めた上部バーの減少があれば、その撃破は本人死亡より前なので `first_death_by_player=false` を導出する。そのRoundに本人の復活があるとき、またはキルフィードが本人の被撃破を別の減少に置いた（`kill_feed_attribution` が `conflict`）ときは導出しない。
+- 撃破の一覧が完全なRoundで、本人死亡が最初の撃破であり、そのRoundに本人の復活がないときは、最初のキルは敵のものなので `first_kill_by_player=false` を導出する。
 
 ### キルフィードと上部バーの不一致の原因と対策
 
