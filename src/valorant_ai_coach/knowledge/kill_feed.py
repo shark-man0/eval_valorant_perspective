@@ -45,10 +45,12 @@ KILLER_MIN_SCORE = 0.7
 # DEVELOPMENT (36 development recordings, 1080p): local-player frame lines are
 # about 2 px thick and 70-230 px long, 26-40 px apart (band height).
 FRAME_MIN_RUN = 70
+VICTIM_FRAME_MIN_RUN = 50  # the victim end's frame spans the victim half only
 FRAME_GAP = (26, 40)
 FRAME_MAX_THICKNESS = 3.2  # frame-coloured pixels per column in a 3-row line window
 FRAME_OUTSIDE_MAX = 0.3  # share of a line's columns with frame colour 2-6 rows away
 FRAME_BAND_OVERLAP = 0.6  # share of the band's height inside the frame
+VICTIM_HUE_MAX = 50
 VICTIM_END = 30  # a frame ending this close to the feed's right edge is on the victim end
 
 
@@ -77,7 +79,7 @@ def _frame_colour(hsv: NDArray[np.uint8], victim_end: bool = False) -> NDArray[n
     paler over the red half, so its colour range is wider there."""
     hue, sat, val = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
     if victim_end:
-        return (hue >= 20) & (hue <= 50) & (sat >= 40) & (val >= 165)
+        return (hue >= 20) & (hue <= VICTIM_HUE_MAX) & (sat >= 40) & (val >= 165)
     return (hue >= 26) & (hue <= 46) & (sat >= 50) & (val >= 180)
 
 
@@ -87,34 +89,38 @@ def _runs(row: NDArray[np.bool_], min_length: int) -> list[tuple[int, int]]:
     return [(int(a), int(b)) for a, b in zip(starts, ends, strict=True) if b - a >= min_length]
 
 
-def _frame_lines(colour: NDArray[np.bool_]) -> list[tuple[int, int, int]]:
-    """Thin horizontal lines of frame colour: (row, x0, x1)."""
+def _frame_lines(colour: NDArray[np.bool_], min_run: int = FRAME_MIN_RUN,
+                 ) -> list[tuple[int, int, int, bool, bool]]:
+    """Thin horizontal lines of frame colour: (row, x0, x1, clear above, clear
+    below). A frame's top line has no frame colour a few rows above it and its
+    bottom line none a few rows below it; the side towards the band may hold a
+    yellowish portrait."""
     closed = cv2.morphologyEx(colour.astype(np.uint8), cv2.MORPH_CLOSE,
                               np.ones((1, 7), np.uint8)).astype(bool)
-    lines: list[tuple[int, int, int]] = []
+    lines: list[tuple[int, int, int, bool, bool]] = []
     for y in range(4, closed.shape[0] - 6):
-        for a, b in _runs(closed[y], FRAME_MIN_RUN):
-            if any(abs(y - ly) <= 2 and abs(a - la) < 15 for ly, la, _ in lines):
+        for a, b in _runs(closed[y], min_run):
+            if any(abs(y - line[0]) <= 2 and abs(a - line[1]) < 15 for line in lines):
                 continue  # the same line, read again one row lower
             core = closed[y:y + 3, a:b]
-            if (
-                core.any(axis=0).mean() > 0.9
-                and core.sum() / (b - a) <= FRAME_MAX_THICKNESS
-                and closed[y - 4:y - 2, a:b].any(axis=0).mean() < FRAME_OUTSIDE_MAX
-                and closed[y + 3:y + 6, a:b].any(axis=0).mean() < FRAME_OUTSIDE_MAX
-            ):
-                lines.append((y, a, b))
+            if core.any(axis=0).mean() <= 0.9 or core.sum() / (b - a) > FRAME_MAX_THICKNESS:
+                continue
+            above = closed[y - 4:y - 2, a:b].any(axis=0).mean() < FRAME_OUTSIDE_MAX
+            below = closed[y + 3:y + 6, a:b].any(axis=0).mean() < FRAME_OUTSIDE_MAX
+            if above or below:
+                lines.append((y, a, b, bool(above), bool(below)))
     return lines
 
 
-def _frames(colour: NDArray[np.bool_], width: int) -> list[tuple[int, int, str]]:
-    """Local-player frames: (top row, bottom row, end) for every pair of frame
-    lines one band height apart with overlapping extents."""
-    lines = _frame_lines(colour)
+def _frames(colour: NDArray[np.bool_], width: int, min_run: int = FRAME_MIN_RUN,
+            ) -> list[tuple[int, int, str]]:
+    """Local-player frames: (top row, bottom row, end) for every top line and
+    bottom line one band height apart with overlapping extents."""
+    lines = _frame_lines(colour, min_run)
     out = []
-    for ya, a0, a1 in lines:
-        for yb, b0, b1 in lines:
-            if not FRAME_GAP[0] <= yb - ya <= FRAME_GAP[1]:
+    for ya, a0, a1, clear_above, _ in lines:
+        for yb, b0, b1, _, clear_below in lines:
+            if not (clear_above and clear_below and FRAME_GAP[0] <= yb - ya <= FRAME_GAP[1]):
                 continue
             if min(a1, b1) - max(a0, b0) >= 0.6 * min(a1 - a0, b1 - b0):
                 end = "victim" if min(a1, b1) >= width - VICTIM_END else "killer"
@@ -188,8 +194,8 @@ class KillFeedReader:
         ally, enemy = _team_masks(hsv)
         width = full.shape[1]
         frames = [f for f in _frames(_frame_colour(hsv), width) if f[2] == "killer"]
-        frames += [f for f in _frames(_frame_colour(hsv, victim_end=True), width)
-                   if f[2] == "victim"]
+        frames += [f for f in _frames(_frame_colour(hsv, victim_end=True), width,
+                                      VICTIM_FRAME_MIN_RUN) if f[2] == "victim"]
         closed = cv2.morphologyEx((ally | enemy).astype(np.uint8), cv2.MORPH_CLOSE,
                                   np.ones(BAND_CLOSE, np.uint8))
         bands = _bands(closed.mean(axis=1).astype(np.float64))

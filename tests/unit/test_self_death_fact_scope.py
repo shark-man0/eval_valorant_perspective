@@ -116,3 +116,36 @@ def test_no_first_kill_inference_without_a_complete_first_death(change):
     package, _ = _round(attributes, kills)
     facts = FactBuilder().build(package)
     assert not [f for f in facts if f.key == "first_kill_by_player" and f.value is False]
+
+
+def _kill(event_id, time, actor, feed_sec, victim="enemy"):
+    return {"event_id": event_id, "type": "kill", "actor": actor, "time_sec": float(time),
+            "confidence": 0.85,
+            "attributes": {"victim_team": victim, "feed_sec": feed_sec,
+                           "drop_bracket_sec": [time - 1, time],
+                           "evidence_provenance": {"elimination_coverage":
+                                                   "top_bar_alive_counts"}}}
+
+
+def _first_kill_facts(kills):
+    package = load_case("TC-029")
+    package["events"] = kills
+    package["deterministic_facts"] = []
+    return [f.value for f in FactBuilder().build(package) if f.key == "first_kill_by_player"]
+
+
+def test_a_teammate_kill_first_in_a_complete_round_means_not_the_first_kill():
+    assert _first_kill_facts([_kill("mate", 40, "ally", 40.5),
+                              _kill("mine", 45, "player", 45.5)]) == [False, False]
+
+
+def test_kills_of_one_kill_feed_read_at_the_same_time_have_no_order():
+    # Two drops in one top-bar interval, both entries first read together.
+    assert _first_kill_facts([_kill("mine", 40, "player", 40.5),
+                              _kill("mate", 40, "ally", 40.5)]) == []
+
+
+def test_a_kill_feed_order_against_the_top_bar_order_leaves_it_unknown():
+    # The top bar reads the recorder's kill first, the kill feed the ally's death.
+    assert _first_kill_facts([_kill("mine", 40, "player", 41.5),
+                              _kill("ally-death", 42, "enemy", 39.5, victim="ally")]) == []
