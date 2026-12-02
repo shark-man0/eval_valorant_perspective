@@ -366,6 +366,39 @@ def test_one_feed_entry_serves_only_one_elimination():
     assert report.counts["eliminations_without_feed"] == 2  # second enemy, recorder
 
 
+def test_an_ally_entry_read_twice_without_the_frame_names_a_teammate():
+    def bar(second: int) -> tuple[int, int]:
+        if second < 30:
+            return (5, 5)
+        if second < 46:
+            return (5, 4)
+        return (4, 4) if second < 66 else (5, 5)
+
+    teammate = (FeedKill("ally", "enemy", "Jett", False, False),)
+    feature_records = records(140, bar)
+    feature_records[30] = observation(30, bar=(5, 4), feed=teammate)
+    feature_records[31] = observation(31, bar=(5, 4), feed=teammate)
+    result, report = augment(two_rounds_bundle(), feature_records)
+    kill = next(e for e in result.rounds[0].events if e["type"] == "kill")
+    assert kill["actor"] == "ally" and report.counts["kills_by_teammate"] == 1
+    assert kill["attributes"]["kill_feed_attribution"] == "teammate_unframed"
+    assert facts_of(result, 1)["first_kill_by_player"] == [False]
+
+    # Read once only, or with the frame in the next read: no teammate attribution.
+    once = records(140, bar)
+    once[30] = observation(30, bar=(5, 4), feed=teammate)
+    framed_later = records(140, bar)
+    framed_later[30] = observation(30, bar=(5, 4), feed=teammate)
+    framed_later[31] = observation(31, bar=(5, 4), feed=(
+        FeedKill("ally", "enemy", "Jett", True, False),))
+    for feature_records in (once, framed_later):
+        result, report = augment(two_rounds_bundle(), feature_records)
+        kill = next(e for e in result.rounds[0].events if e["type"] == "kill")
+        assert kill["actor"] != "ally" and report.counts["kills_by_teammate"] == 0
+        assert "first_kill_by_player" not in facts_of(result, 1) or facts_of(
+            result, 1)["first_kill_by_player"] == [True]
+
+
 def test_feed_entries_without_a_top_bar_drop_are_phantom_and_name_nobody():
     phantom = (FeedKill("ally", "enemy", "Jett", True, False),)
     feature_records = records(140, recorder_dies_first)

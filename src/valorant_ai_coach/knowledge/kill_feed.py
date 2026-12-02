@@ -8,6 +8,14 @@ portraits. The victim portrait is always inside the fixed kill-feed region
 (entries are right-aligned); the killer portrait can be cut off by long names,
 in which case the killer is left unknown rather than guessed.
 
+The local player's own entries carry a thin pale-yellow frame around the local
+player's half of the band (killer half when the local player killed, victim half
+when the local player died) and an arrow outside that end. The frame is read as
+two thin parallel lines hugging the band's top and bottom edge; a frame that ends
+at the right edge of the feed is on the victim end (entries are right-aligned),
+otherwise on the killer end. A thick yellowish background is not a frame line:
+rows a few pixels outside a line must be free of frame colour.
+
 Entries are development observations. They become candidate kill events only
 after de-duplication over time (an entry stays on screen for several seconds).
 """
@@ -23,13 +31,25 @@ from numpy.typing import NDArray
 from .assets import ReferenceAssets
 from .catalog import GameKnowledge
 
+READER_VERSION = "kill_feed_v2"
 FEED_BOX = (1440, 45, 1918, 188)  # x0, y0, x1, y1 in 1920x1080 pixels
 MIN_BAND_HEIGHT = 18
+# A band taller than one entry is a feed region the team colours cannot separate
+# (e.g. a teal background): the whole read is unreadable.
+MAX_BAND_HEIGHT = 44
 BAND_FILL = 0.25
+# Team colour is closed over text and icons (white) before rows are counted.
+BAND_CLOSE = (3, 15)  # (rows, columns)
 PORTRAIT_SIZES = ((52, 26), (60, 30), (68, 34))  # (w, h) candidates at 1080p
 KILLER_MIN_SCORE = 0.7
-HIGHLIGHT_FILL = 0.03  # DEVELOPMENT: highlighted entries mostly 0.04-0.13, others <= 0.02
-VICTIM_END_WIDTH = 100
+# DEVELOPMENT (36 development recordings, 1080p): local-player frame lines are
+# about 2 px thick and 70-230 px long, 26-40 px apart (band height).
+FRAME_MIN_RUN = 70
+FRAME_GAP = (26, 40)
+FRAME_MAX_THICKNESS = 3.2  # frame-coloured pixels per column in a 3-row line window
+FRAME_OUTSIDE_MAX = 0.3  # share of a line's columns with frame colour 2-6 rows away
+FRAME_BAND_OVERLAP = 0.6  # share of the band's height inside the frame
+VICTIM_END = 30  # a frame ending this close to the feed's right edge is on the victim end
 
 
 @dataclass(frozen=True)
@@ -52,10 +72,54 @@ def _team_masks(hsv: NDArray[np.uint8]) -> tuple[NDArray[np.bool_], NDArray[np.b
     return ally, enemy
 
 
-def _highlight(hsv: NDArray[np.uint8]) -> NDArray[np.bool_]:
-    """The game's local-player frame: saturated yellow."""
+def _frame_colour(hsv: NDArray[np.uint8], victim_end: bool = False) -> NDArray[np.bool_]:
+    """The game's local-player frame: pale yellow. On the victim end the frame is
+    paler over the red half, so its colour range is wider there."""
     hue, sat, val = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
-    return (hue >= 20) & (hue <= 35) & (sat > 90) & (val > 150)
+    if victim_end:
+        return (hue >= 20) & (hue <= 50) & (sat >= 40) & (val >= 165)
+    return (hue >= 26) & (hue <= 46) & (sat >= 50) & (val >= 180)
+
+
+def _runs(row: NDArray[np.bool_], min_length: int) -> list[tuple[int, int]]:
+    edges = np.diff(np.concatenate([[0], row.astype(np.int8), [0]]))
+    starts, ends = np.where(edges == 1)[0], np.where(edges == -1)[0]
+    return [(int(a), int(b)) for a, b in zip(starts, ends, strict=True) if b - a >= min_length]
+
+
+def _frame_lines(colour: NDArray[np.bool_]) -> list[tuple[int, int, int]]:
+    """Thin horizontal lines of frame colour: (row, x0, x1)."""
+    closed = cv2.morphologyEx(colour.astype(np.uint8), cv2.MORPH_CLOSE,
+                              np.ones((1, 7), np.uint8)).astype(bool)
+    lines: list[tuple[int, int, int]] = []
+    for y in range(4, closed.shape[0] - 6):
+        for a, b in _runs(closed[y], FRAME_MIN_RUN):
+            if any(abs(y - ly) <= 2 and abs(a - la) < 15 for ly, la, _ in lines):
+                continue  # the same line, read again one row lower
+            core = closed[y:y + 3, a:b]
+            if (
+                core.any(axis=0).mean() > 0.9
+                and core.sum() / (b - a) <= FRAME_MAX_THICKNESS
+                and closed[y - 4:y - 2, a:b].any(axis=0).mean() < FRAME_OUTSIDE_MAX
+                and closed[y + 3:y + 6, a:b].any(axis=0).mean() < FRAME_OUTSIDE_MAX
+            ):
+                lines.append((y, a, b))
+    return lines
+
+
+def _frames(colour: NDArray[np.bool_], width: int) -> list[tuple[int, int, str]]:
+    """Local-player frames: (top row, bottom row, end) for every pair of frame
+    lines one band height apart with overlapping extents."""
+    lines = _frame_lines(colour)
+    out = []
+    for ya, a0, a1 in lines:
+        for yb, b0, b1 in lines:
+            if not FRAME_GAP[0] <= yb - ya <= FRAME_GAP[1]:
+                continue
+            if min(a1, b1) - max(a0, b0) >= 0.6 * min(a1 - a0, b1 - b0):
+                end = "victim" if min(a1, b1) >= width - VICTIM_END else "killer"
+                out.append((ya, yb, end))
+    return out
 
 
 def _bands(fill: NDArray[np.float64]) -> list[tuple[int, int]]:
@@ -72,10 +136,14 @@ def _bands(fill: NDArray[np.float64]) -> list[tuple[int, int]]:
 
 
 class KillFeedReader:
-    def __init__(self, knowledge: GameKnowledge, assets: ReferenceAssets) -> None:
-        self.names = tuple(agent.name for agent in knowledge.agents)
+    def __init__(self, knowledge: GameKnowledge | None = None,
+                 assets: ReferenceAssets | None = None) -> None:
+        """Without reference assets, entries are read without portrait identities."""
+        agents = knowledge.agents if knowledge is not None and assets is not None else ()
+        self.names = tuple(agent.name for agent in agents)
         self.templates: list[list[NDArray[np.float32]]] = []
-        for agent in knowledge.agents:
+        for agent in agents:
+            assert assets is not None
             icon = assets.image(agent.asset_id("killfeedportrait"))
             alpha = icon[:, :, 3:4].astype(np.float32) / 255.0
             gray = cv2.cvtColor(icon[:, :, :3], cv2.COLOR_BGR2GRAY).astype(np.float32)[:, :, None]
@@ -108,43 +176,63 @@ class KillFeedReader:
         return best_name, best
 
     def read(self, crop: NDArray[np.uint8]) -> list[FeedEntry]:
+        """Entries of a readable feed; an unreadable feed reads as empty."""
+        return self.read_or_none(crop) or []
+
+    def read_or_none(self, crop: NDArray[np.uint8]) -> list[FeedEntry] | None:
+        """Entries, or None when the feed region is unreadable (a band taller than
+        one entry)."""
         full = self.to_full(crop)
         hsv = np.asarray(cv2.cvtColor(full, cv2.COLOR_BGR2HSV), dtype=np.uint8)
         gray = cv2.cvtColor(full, cv2.COLOR_BGR2GRAY).astype(np.float32)
         ally, enemy = _team_masks(hsv)
-        yellow = _highlight(hsv)
+        width = full.shape[1]
+        frames = [f for f in _frames(_frame_colour(hsv), width) if f[2] == "killer"]
+        frames += [f for f in _frames(_frame_colour(hsv, victim_end=True), width)
+                   if f[2] == "victim"]
+        closed = cv2.morphologyEx((ally | enemy).astype(np.uint8), cv2.MORPH_CLOSE,
+                                  np.ones(BAND_CLOSE, np.uint8))
+        bands = _bands(closed.mean(axis=1).astype(np.float64))
+        if any(bottom - top > MAX_BAND_HEIGHT for top, bottom in bands):
+            return None
         entries = []
-        for top, bottom in _bands((ally | enemy).mean(axis=1)):
-            band = (ally | enemy)[top:bottom]
-            columns = np.where(band.mean(axis=0) > 0.3)[0]
+        for top, bottom in bands:
+            columns = np.where(closed[top:bottom].mean(axis=0) > 0.5)[0]
             if len(columns) < 40:
                 continue
             x0, x1 = int(columns.min()), int(columns.max()) + 1
             span = x1 - x0
             left = slice(x0, x0 + span // 4)
-            # Victim name area: just left of the victim portrait (the local
-            # player's entry adds a yellow frame and arrow on the right).
+            # Victim name area: just left of the victim portrait.
             right = slice(max(x0, x1 - 150), max(x0 + 1, x1 - 100))
             def team(columns: slice, top: int = top, bottom: int = bottom) -> str:
                 ally_px = ally[top:bottom, columns].sum()
                 return "ally" if ally_px >= enemy[top:bottom, columns].sum() else "enemy"
 
-            killer_team, victim_team = team(left), team(right)
-            pad = 4
-            y0, y1 = max(0, top - pad), min(full.shape[0], bottom + pad)
-            victim, victim_score = self._match(
-                gray[y0:y1, max(0, x1 - 100):min(full.shape[1], x1 + 4)])
+            # A frame belongs to the band it overlaps by most of the band's height
+            # (the framed half is paler, so the band's own top or bottom can be read
+            # a few rows inside the frame).
+            ends = {
+                end for ya, yb, end in frames
+                if min(yb, bottom) - max(ya, top) >= FRAME_BAND_OVERLAP * (bottom - top)
+            }
+            recorder_killer, recorder_victim = "killer" in ends, "victim" in ends
+            # The local player is on the recorder's team: the framed half is "ally"
+            # whatever its (paler) fill reads.
+            killer_team = "ally" if recorder_killer else team(left)
+            victim_team = "ally" if recorder_victim else team(right)
+            victim, victim_score = (None, 0.0)
             killer, killer_score = (None, 0.0)
-            if x0 > 3:  # killer portrait fully inside the region
-                killer, killer_score = self._match(gray[y0:y1, max(0, x0 - 4):x0 + 80])
-                if killer_score < KILLER_MIN_SCORE:
-                    killer = None
-            y0h, y1h = max(0, top - 3), min(full.shape[0], bottom + 3)
-            # Entries are right-aligned: the victim end (with the local player's
-            # frame and arrow) is the right edge of the region, whatever x1 is.
-            right_mark = float(yellow[y0h:y1h, full.shape[1] - VICTIM_END_WIDTH:].mean())
-            left_mark = float(yellow[y0h:y1h, max(0, x0 - 12):x0 + 90].mean())
+            if self.templates:
+                pad = 4
+                y0, y1 = max(0, top - pad), min(full.shape[0], bottom + pad)
+                victim, victim_score = self._match(
+                    gray[y0:y1, max(0, x1 - 100):min(full.shape[1], x1 + 4)])
+                if x0 > 3:  # killer portrait fully inside the region
+                    killer, killer_score = self._match(gray[y0:y1, max(0, x0 - 4):x0 + 80])
+                    if killer_score < KILLER_MIN_SCORE:
+                        killer = None
             entries.append(FeedEntry((top + bottom) // 2, killer_team, victim_team,
                                      killer, killer_score, victim, victim_score,
-                                     right_mark >= HIGHLIGHT_FILL, left_mark >= HIGHLIGHT_FILL))
+                                     recorder_victim, recorder_killer))
         return entries
