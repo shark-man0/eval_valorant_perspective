@@ -42,7 +42,7 @@ class TrackRules:
     link_bonus: float = 1.0
     skip_decay: float = 0.08
     jump_cost: float = 2.5
-    min_score: float = 0.15
+    min_score: float = 0.5
     anchor_score: float = 0.7
 
 

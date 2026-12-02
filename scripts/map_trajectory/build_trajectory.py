@@ -102,10 +102,12 @@ def main(argv: list[str] | None = None) -> int:
     observation = next(o for segment in old["segments"] for o in segment)
     map_id, reference_sha = observation["map_id"], observation["reference_sha256"]
     atlas = cv2.imread(str(args.atlas), cv2.IMREAD_UNCHANGED)
+    if atlas is None:
+        raise SystemExit("Atlas could not be read")
     if hashlib.sha256(args.atlas.read_bytes()).hexdigest() != old["canonical_pass"].get(
             "atlas_sha256", hashlib.sha256(args.atlas.read_bytes()).hexdigest()):
         raise SystemExit("Atlas differs from the canonical report's")
-    modes = RegistrationModes(map_id, reference_sha, _atlas_mask(atlas))
+    modes = RegistrationModes(map_id, reference_sha, _atlas_mask(np.asarray(atlas, np.uint8)))
     for mode in old["canonical_pass"]["registration_modes"]:
         modes.modes.append(np.asarray(mode["matrix"], np.float64))
         modes.support.append(int(mode["support"]))
@@ -183,10 +185,11 @@ def main(argv: list[str] | None = None) -> int:
     tally: Counter[str] = Counter()
     for key, record in records.items():
         tick = int(samples[key]["sample"]["native_pts_tick"])
-        row = at_tick.get(tick)
+        found = at_tick.get(tick)
         new = dict(record)
         library = [p["roi_px"] for p in record.get("library", [])]
-        if row is not None and row.get("map_reference_px"):
+        if found is not None and found.get("map_reference_px"):
+            row = found
             near = [p for p in library if math.dist(p, row["roi_px"]) <= 6]
             if library and not near:
                 new["chosen"], new["conflict"] = None, True

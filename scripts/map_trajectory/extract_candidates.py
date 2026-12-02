@@ -11,8 +11,8 @@ multiples of 3072 at the 1/15360 time base). Each frame keeps:
 - at whole seconds, whether the minimap pixels equal the timeline's recorded ROI hash
   (only where the timeline was converted the same way; BT.709 limited range is assumed).
 
-Work is split into windows (own-live runs of at most 60 s) written as ``w<start>.npz``; a rerun skips
-finished windows. Nothing is interpolated, scored or qualified here.
+Work is split into windows (own-live runs of at most 60 s) written as ``w<start>.npz``;
+a rerun skips finished windows. Nothing is interpolated, scored or qualified here.
 """
 
 from __future__ import annotations
@@ -25,7 +25,6 @@ import subprocess
 import threading
 import time
 from pathlib import Path
-from typing import Any
 
 import cv2
 import numpy as np
