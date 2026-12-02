@@ -39,3 +39,80 @@ def test_unscoped_legacy_events_keep_existing_fact_contract(proof):
     first = next(f for f in FactBuilder().build(package) if f.key == "first_death_by_player")
     assert first.value is True
     assert first.confidence == min(death["confidence"], .9)
+
+
+def _round(death_attributes, kills):
+    package = load_case("TC-029")
+    death = next(e for e in package["events"] if e["type"] == "player_death")
+    death = deepcopy(death)
+    death["time_sec"] = 77.0
+    death["attributes"].update(death_attributes)
+    package["events"] = [*kills, death]
+    package["deterministic_facts"] = []
+    return package, death
+
+
+def _drop(event_id, high, victim="ally"):
+    return {"event_id": event_id, "type": "kill", "actor": "unknown" if victim == "enemy"
+            else "enemy", "time_sec": float(high), "confidence": 0.85,
+            "attributes": {"victim_team": victim, "drop_bracket_sec": [high - 1, high],
+                           "evidence_provenance": {"elimination_coverage": "top_bar_partial"}}}
+
+
+SELF_ONLY = {"evidence_provenance": {"elimination_coverage": "self_death_only"},
+             "last_self_alive_sec": 73}
+
+
+@pytest.mark.parametrize("victim", ["ally", "enemy"])
+def test_a_drop_read_while_the_recorder_was_seen_alive_means_not_the_first_death(victim):
+    package, death = _round(SELF_ONLY, [_drop("drop-62", 62, victim)])
+    first = [f for f in FactBuilder().build(package) if f.key == "first_death_by_player"]
+    assert [f.value for f in first] == [False]
+    assert "drop-62" in first[0].provenance_event_ids
+    assert first[0].confidence == min(death["confidence"], 0.9, 0.85)
+
+
+def test_a_kill_feed_conflict_on_the_death_blocks_the_inference():
+    package, _ = _round({**SELF_ONLY, "kill_feed_attribution": "conflict"},
+                        [_drop("drop-62", 62)])
+    assert not any(f.key == "first_death_by_player" for f in FactBuilder().build(package))
+
+
+def test_a_drop_read_after_the_last_alive_reading_proves_nothing():
+    package, _ = _round(SELF_ONLY, [_drop("drop-75", 75)])
+    assert not any(f.key == "first_death_by_player" for f in FactBuilder().build(package))
+
+
+def test_a_revive_in_the_round_blocks_the_inference():
+    revived = {"event_id": "death-50", "type": "player_death", "actor": "player",
+               "time_sec": 50.0, "confidence": 0.9,
+               "attributes": {"revived_at_sec": 58,
+                              "evidence_provenance": {"elimination_coverage": "self_death_only"}}}
+    package, _ = _round(SELF_ONLY, [revived, _drop("drop-62", 62)])
+    assert not any(f.key == "first_death_by_player" for f in FactBuilder().build(package))
+
+
+COMPLETE = {"evidence_provenance": {"elimination_coverage": "top_bar_alive_counts"},
+            "last_self_alive_sec": 76}
+
+
+def test_the_recorder_dying_first_in_a_complete_round_means_not_the_first_kill():
+    package, _ = _round(COMPLETE, [])
+    facts = FactBuilder().build(package)
+    assert [f.value for f in facts if f.key == "first_death_by_player"] == [True]
+    assert [f.value for f in facts if f.key == "first_kill_by_player"] == [False]
+
+
+@pytest.mark.parametrize("change", ["revived", "partial", "earlier"])
+def test_no_first_kill_inference_without_a_complete_first_death(change):
+    attributes = deepcopy(COMPLETE)
+    kills = []
+    if change == "revived":
+        attributes["revived_at_sec"] = 90
+    elif change == "partial":
+        attributes["evidence_provenance"] = {"elimination_coverage": "top_bar_partial"}
+    else:
+        kills = [_drop("drop-62", 62, "enemy")]
+    package, _ = _round(attributes, kills)
+    facts = FactBuilder().build(package)
+    assert not [f for f in facts if f.key == "first_kill_by_player" and f.value is False]

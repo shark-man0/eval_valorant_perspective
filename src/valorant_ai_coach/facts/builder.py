@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping, Sequence
 from copy import deepcopy
 from typing import Any, Literal
 
@@ -281,7 +281,19 @@ class FactBuilder:
                     isinstance(death_proof, dict)
                     and death_proof.get("elimination_coverage") == "self_death_only"
                 ):
-                    # This producer proves self Death, not elimination order.
+                    # This producer proves self Death, not elimination order: the
+                    # recorder may still be shown not to have died first, by another
+                    # elimination read while the recorder was observed alive.
+                    before = self._eliminations_seen_alive(events, attributes)
+                    if before:
+                        add(
+                            "first_death_by_player",
+                            False,
+                            min([confidence, 0.9, *(float(e["confidence"]) for e in before)]),
+                            "derived_code",
+                            timestamp,
+                            [*provenance, *(str(e["event_id"]) for e in before)],
+                        )
                     continue
                 earlier_eliminations = [
                     candidate
@@ -296,6 +308,25 @@ class FactBuilder:
                     timestamp,
                     provenance,
                 )
+                if (
+                    not earlier_eliminations
+                    and isinstance(death_proof, dict)
+                    and death_proof.get("elimination_coverage")
+                    in {"kill_feed", "top_bar_alive_counts"}
+                    and not attributes.get("order_ambiguous")
+                    and "revived_at_sec" not in attributes
+                ):
+                    # The Round's whole elimination list is known and the recorder's
+                    # own death is its first entry, with no revive: the first kill
+                    # of the Round was the enemy's, so it was not the recorder's.
+                    add(
+                        "first_kill_by_player",
+                        False,
+                        min(confidence, 0.9),
+                        "derived_code",
+                        timestamp,
+                        provenance,
+                    )
             elif event_type == "kill":
                 earlier_eliminations = [
                     candidate
@@ -525,6 +556,42 @@ class FactBuilder:
         if not math.isfinite(value) or not 0.0 <= value <= 1.0:
             return 0.0
         return float(value)
+
+    @staticmethod
+    def _eliminations_seen_alive(
+        events: Sequence[Mapping[str, Any]], death: Mapping[str, Any]
+    ) -> list[Mapping[str, Any]]:
+        """Eliminations of others shown before the recorder's death.
+
+        A top-bar drop first read at second ``h`` happened by ``h``. When the recorder
+        was still observed alive at ``last_self_alive_sec >= h``, that elimination came
+        before the recorder's death, whatever the rest of the Round's order is.
+        """
+        alive = death.get("last_self_alive_sec")
+        if not isinstance(alive, int | float) or isinstance(alive, bool):
+            return []
+        if death.get("kill_feed_attribution") in {"conflict", "ambiguous"}:
+            # The kill feed puts the recorder's death elsewhere: the timeline's
+            # last alive reading is not trusted for ordering.
+            return []
+        if any(
+            event.get("type") == "player_death"
+            and "revived_at_sec" in event.get("attributes", {})
+            for event in events
+        ):
+            # An earlier drop may be the recorder's own death before a revive.
+            return []
+        out = []
+        for event in events:
+            bracket = event.get("attributes", {}).get("drop_bracket_sec")
+            if (
+                event.get("type") == "kill"
+                and isinstance(bracket, list | tuple)
+                and len(bracket) == 2
+                and float(bracket[1]) <= float(alive)
+            ):
+                out.append(event)
+        return out
 
     @staticmethod
     def _freeze(value: Any) -> Any:
