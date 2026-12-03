@@ -19,7 +19,7 @@ the shared one-second timeline, and the readings of our development readers:
 counts with the same native sample identity, to add the reserve to rows written
 before it was read (``rules.second_series.load_second_records`` merges them).
 ``--feed-only`` likewise writes just the kill feed, read at full resolution by the
-current kill-feed reader (``kill_feed_v2``: the local player's frame), so rows
+current kill-feed reader (``kill_feed_v3``: the local player's frame, all rows), so rows
 written by an older reader get the newer feed without a full re-extraction. The
 reference assets are optional there: without them entries carry no portrait
 identities.
@@ -46,14 +46,14 @@ from valorant_ai_coach.knowledge import load_game_knowledge
 from valorant_ai_coach.knowledge.ammo_reader import AMMO_ROI, AmmoReader
 from valorant_ai_coach.knowledge.assets import ReferenceAssets
 from valorant_ai_coach.knowledge.hud_abilities import AbilityHudReader
-from valorant_ai_coach.knowledge.kill_feed import READER_VERSION, KillFeedReader
+from valorant_ai_coach.knowledge.kill_feed import FEED_BOX, READER_VERSION, KillFeedReader
 from valorant_ai_coach.knowledge.score_reader import ScoreReader
 from valorant_ai_coach.knowledge.spike_carrier import TALL_INVENTORY_ROI, SpikeCarrierReader
 from valorant_ai_coach.knowledge.top_bar import read_top_bar, spike_planted_indicator
 
 TOP_BAR_ROI = (385, 0, 1540, 100)
 ABILITY_ROI = (745, 975, 1175, 1062)
-KILL_FEED_ROI = (1440, 45, 1918, 188)
+KILL_FEED_ROI = FEED_BOX
 KILL_FEED_SCALE = 1.0  # the local-player frame lines are 2 px thick
 MOTION_SIZE = (480, 270)
 # Playfield mask at MOTION_SIZE: drop top bar, minimap, kill feed, bottom HUD,
