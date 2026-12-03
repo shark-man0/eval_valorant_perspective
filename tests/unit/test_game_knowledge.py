@@ -304,8 +304,8 @@ def test_kill_feed_entry_teams_and_local_player_highlight(knowledge) -> None:
     teal, red = (160, 190, 40), (60, 60, 220)  # BGR
     feed = np.zeros((height, width, 3), np.uint8)
     entry(feed, 10, teal, red, "killer")  # the recorder killed an opponent
-    entry(feed, 56, red, teal, "victim")  # an opponent killed the recorder
-    entry(feed, 102, teal, red)  # a teammate killed an opponent
+    entry(feed, 50, red, teal, "victim")  # an opponent killed the recorder
+    entry(feed, 90, teal, red)  # a teammate killed an opponent
     reader = KillFeedReader(knowledge, _SyntheticAssets())
     entries = reader.read(feed)
     assert [(e.killer_team, e.victim_team) for e in entries] == [
@@ -317,23 +317,36 @@ def test_kill_feed_entry_teams_and_local_player_highlight(knowledge) -> None:
         (True, None), (False, None), (False, None)]
     # The weapon icon: the widest white silhouette between the portraits.
     weapon = feed.copy()
-    weapon[110:124, 150:228] = (255, 255, 255)  # a rifle-sized icon, 78 px
-    weapon[112:122, 120:126] = (255, 255, 255)  # a name glyph
+    weapon[98:112, 150:228] = (255, 255, 255)  # a rifle-sized icon, 78 px
+    weapon[100:110, 120:126] = (255, 255, 255)  # a name glyph
     assert [e.weapon_width for e in reader.read(weapon)][2] == 78
     # A thick yellowish background along a band is not a frame.
     background = np.zeros((height, width, 3), np.uint8)
     background[:, :] = frame_bgr
-    entry(background, 56, teal, red)
+    entry(background, 10, teal, red)
     assert [e.recorder_killer for e in reader.read(background)] == [False]
     half = cv2.resize(feed, None, fx=0.75, fy=0.75, interpolation=cv2.INTER_AREA)
     assert len(reader.read(half)) == 3
     # The framed half is paler: its top rows do not read as team colour, and the
     # frame still belongs to the band it overlaps.
     pale = np.zeros((height, width, 3), np.uint8)
-    entry(pale, 56, teal, red, "killer")
-    pale[56:66, 60:260] = (150, 160, 140)
+    entry(pale, 10, teal, red, "killer")
+    pale[10:20, 60:260] = (150, 160, 140)
     assert [e.recorder_killer for e in reader.read(pale)] == [True]
     # A teal background merges the entries into one band: the feed is unreadable.
     merged = np.zeros((height, width, 3), np.uint8)
     merged[:, :] = teal
     assert reader.read_or_none(merged) is None and reader.read(merged) == []
+    # The list runs from the first row down to its first gap: the top bar above it
+    # and the background after it are not entries; six rows are read.
+    listed = feed.copy()
+    listed[0:6, 0:300] = red  # the top bar's edge above the first row
+    for top in (130, 170, 210):
+        entry(listed, top, red, teal)
+    assert len(reader.read(listed)) == 6
+    gap = feed.copy()
+    entry(gap, 170, red, teal)  # after a gap: background, not an entry
+    assert len(reader.read(gap)) == 3
+    empty = np.zeros((height, width, 3), np.uint8)
+    entry(empty, 90, teal, red)  # nothing in the first row: no list
+    assert reader.read_or_none(empty) == []

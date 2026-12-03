@@ -31,8 +31,16 @@ from numpy.typing import NDArray
 from .assets import ReferenceAssets
 from .catalog import GameKnowledge
 
-READER_VERSION = "kill_feed_v2"
-FEED_BOX = (1440, 45, 1918, 188)  # x0, y0, x1, y1 in 1920x1080 pixels
+READER_VERSION = "kill_feed_v3"
+# x0, y0, x1, y1 in 1920x1080 pixels: six entry rows from the first one's top.
+FEED_BOX = (1440, 85, 1918, 330)
+# DEVELOPMENT (36 development recordings): the first entry's top is 10 px below the
+# box top and entries follow about 39-40 px apart, 6 px from one to the next. The
+# list is read from the first row down to its first gap; what lies above the first
+# row (the top bar) or after the gap (the background, the death recap) is not feed.
+FIRST_ROW_TOP = 10
+ROW_PITCH = 40
+ROW_GAP_MAX = 12
 MIN_BAND_HEIGHT = 18
 # A band taller than one entry is a feed region the team colours cannot separate
 # (e.g. a teal background): the whole read is unreadable.
@@ -108,6 +116,28 @@ def _weapon_width(hsv: NDArray[np.uint8], top: int, bottom: int, x0: int, x1: in
     ]
     widest = max(widths, default=0)
     return widest if widest >= WEAPON_MIN_WIDTH else None
+
+
+def _feed_list(bands: list[tuple[int, int]]) -> list[tuple[int, int]] | None:
+    """The bands that are feed entries: from the first row down, each starting
+    within ``ROW_GAP_MAX`` of the previous one's bottom. None when the list cannot
+    be read: a band taller than one entry in it, or a band over the first row's top
+    that runs into the first row."""
+    listed: list[tuple[int, int]] = []
+    for top, bottom in bands:
+        if not listed:
+            if top < FIRST_ROW_TOP - 6:
+                if bottom > FIRST_ROW_TOP + 4:
+                    return None  # the background covers the first row
+                continue  # the top bar above the feed
+            if top >= FIRST_ROW_TOP + ROW_PITCH:
+                return []  # no entry in the first row: the rest is background
+        elif top - listed[-1][1] > ROW_GAP_MAX:
+            break  # the end of the list
+        if bottom - top > MAX_BAND_HEIGHT:
+            return None
+        listed.append((top, bottom))
+    return listed
 
 
 def _runs(row: NDArray[np.bool_], min_length: int) -> list[tuple[int, int]]:
@@ -213,8 +243,7 @@ class KillFeedReader:
         return self.read_or_none(crop) or []
 
     def read_or_none(self, crop: NDArray[np.uint8]) -> list[FeedEntry] | None:
-        """Entries, or None when the feed region is unreadable (a band taller than
-        one entry)."""
+        """Entries, or None when the feed list is unreadable (see ``_feed_list``)."""
         full = self.to_full(crop)
         hsv = np.asarray(cv2.cvtColor(full, cv2.COLOR_BGR2HSV), dtype=np.uint8)
         gray = cv2.cvtColor(full, cv2.COLOR_BGR2GRAY).astype(np.float32)
@@ -225,14 +254,15 @@ class KillFeedReader:
                                       VICTIM_FRAME_MIN_RUN) if f[2] == "victim"]
         closed = cv2.morphologyEx((ally | enemy).astype(np.uint8), cv2.MORPH_CLOSE,
                                   np.ones(BAND_CLOSE, np.uint8))
-        bands = _bands(closed.mean(axis=1).astype(np.float64))
-        if any(bottom - top > MAX_BAND_HEIGHT for top, bottom in bands):
+        listed = _feed_list([
+            (top, bottom) for top, bottom in _bands(closed.mean(axis=1).astype(np.float64))
+            if (closed[top:bottom].mean(axis=0) > 0.5).sum() >= 40
+        ])
+        if listed is None:
             return None
         entries = []
-        for top, bottom in bands:
+        for top, bottom in listed:
             columns = np.where(closed[top:bottom].mean(axis=0) > 0.5)[0]
-            if len(columns) < 40:
-                continue
             x0, x1 = int(columns.min()), int(columns.max()) + 1
             span = x1 - x0
             left = slice(x0, x0 + span // 4)
