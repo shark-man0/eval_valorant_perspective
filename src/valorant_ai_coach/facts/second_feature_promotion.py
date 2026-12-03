@@ -60,6 +60,7 @@ from valorant_ai_coach.rules.second_series import (
 )
 from valorant_ai_coach.rules.side import ATTACK, SideObservation, infer_sides
 
+from .enemy_economy import EcoEstimate, RoundHistory, estimate_half, weapon_evidence
 from .timeline_promotion import (
     _OBSERVED,
     FORMAL_QUALIFICATION,
@@ -96,6 +97,7 @@ class FeedArrival:
     # Position of the new entry in its read (0 = top). New entries are added at the
     # bottom, so of two entries first read together the upper one came first.
     row: int = 0
+    weapon_px: int | None = None  # the new entry's weapon icon width
 
 
 _OTHER_TEAM = {"ally": "enemy", "enemy": "ally"}
@@ -178,9 +180,13 @@ def feed_arrivals(
         assert now.feed is not None and after.feed is not None
         return not now.feed[row].recorder_killer and not after.feed[same].recorder_killer
 
+    def weapon(sec: float, row: int) -> int | None:
+        feed = reads[index[sec]].feed
+        return None if feed is None else feed[row].weapon_px
+
     out = [
         FeedArrival(sec, "elimination", team, _OTHER_TEAM[team],
-                    unframed=unframed(sec, team, row), row=row)
+                    unframed=unframed(sec, team, row), row=row, weapon_px=weapon(sec, row))
         for sec, team, row in eliminations
     ]
     for sec, side, row in _arrivals(series, highlight, repeat_sec):
@@ -215,6 +221,8 @@ class SecondFeaturePolicy:
     score_min_reads: int
     score_min_share: float
     enemy_eco_confidence: float
+    enemy_eco_history_confidence: float
+    enemy_eco_feed_confidence: float
     ammo_min_confidence: float
     shot_confidence: float
     shot_pause_sec: float
@@ -250,6 +258,8 @@ class SecondFeaturePolicy:
             score_min_reads=int(raw["score_min_reads"]),
             score_min_share=float(raw["score_min_share"]),
             enemy_eco_confidence=float(raw["enemy_eco_confidence"]),
+            enemy_eco_history_confidence=float(raw["enemy_eco_history_confidence"]),
+            enemy_eco_feed_confidence=float(raw["enemy_eco_feed_confidence"]),
             ammo_min_confidence=float(raw["ammo_min_confidence"]),
             shot_confidence=float(raw["shot_confidence"]),
             shot_pause_sec=float(raw["shot_pause_sec"]),
@@ -261,6 +271,7 @@ class SecondFeaturePolicy:
         )
         for name in (
             "alive_confidence", "utility_confidence", "kill_confidence", "enemy_eco_confidence",
+            "enemy_eco_history_confidence", "enemy_eco_feed_confidence",
             "shot_confidence", "utility_used_confidence",
         ):
             if not 0.0 < getattr(policy, name) <= 1.0:
@@ -1084,6 +1095,11 @@ class SecondFeaturePromoter:
             report.counts["kill_events"] += 1
             if actor == "player":
                 report.counts["kills_by_recorder"] += 1
+        stats["enemy_weapon_px"] = [
+            px for arrival in assigned.values()
+            if feed_new[arrival].killer_team == "enemy"
+            and (px := feed_new[arrival].weapon_px) is not None
+        ]
         stats["kill_events"] = sum(1 for e in item.events if e["type"] == "kill")
         stats["top_bar_drops"] = len(drops)
         stats["top_bar_eliminations"] = len(units)
@@ -1687,6 +1703,127 @@ class SecondFeaturePromoter:
             }
             report.counts["enemy_eco_rounds"] += 1
             report.per_round.setdefault(number, {})["enemy_eco_likely"] = True
+        self._enemy_economy_from_history(confirmed, scores, knowledge, full_buy, report)
+
+    def _enemy_economy_from_history(
+        self, confirmed: Mapping[int, RoundPromotion],
+        scores: Mapping[int, tuple[tuple[int, int], tuple[str, ...]]],
+        knowledge: Any, full_buy: int, report: SecondFeatureReport,
+    ) -> None:
+        """``enemy_eco_likely`` as a likelihood from the half's Round history
+        (``facts.enemy_economy``): who won each Round, how many enemies survived and
+        how many allies they killed. Rounds the credit upper bound already called
+        keep that value."""
+        per_half = int(knowledge.rule("regulation_rounds_per_half"))
+        rules = {
+            key: knowledge.rule(key) for key in (
+                "team_size", "round_win_credits", "round_loss_credits", "kill_credits",
+                "spike_plant_credits", "credits_cap", "credits_half_start",
+            )
+        }
+
+        known = sorted(scores)
+
+        def result(number: int) -> str | None:
+            """From the nearest scores before and after the Round: known when every
+            Round between them went to the same team (a Round between two read
+            scores need not be confirmed itself)."""
+            before = max((n for n in known if n <= number), default=None)
+            after = min((n for n in known if n > number), default=None)
+            if before is not None and after is not None:
+                (a0, e0), (a1, e1) = scores[before][0], scores[after][0]
+                rounds = after - before
+                if (a1 - a0, e1 - e0) == (rounds, 0):
+                    return "win"
+                if (a1 - a0, e1 - e0) == (0, rounds):
+                    return "loss"
+                return None
+            item = confirmed.get(number)
+            value = None if item is None else item.round_meta.get("round_result")
+            return value if value in {"win", "loss"} else None
+
+        def history(number: int) -> RoundHistory:
+            stats = report.per_round.get(number, {})
+            total, allies = stats.get("top_bar_eliminations"), stats.get("ally_eliminations")
+            item = confirmed.get(number)
+            side = None if item is None else item.round_meta.get("side")
+            known = isinstance(total, int) and isinstance(allies, int)
+            return RoundHistory(
+                number, result(number),
+                allies if isinstance(allies, int) and known else None,
+                total - allies if isinstance(total, int) and isinstance(allies, int) else None,
+                None if side not in {"attack", "defense"} else side == "defense",
+            )
+
+        estimates: list[EcoEstimate] = []
+        for half_start in (1, per_half + 1):
+            numbers = list(range(half_start, half_start + per_half))
+            estimates += estimate_half(
+                [history(n) for n in numbers], rules, half_start=half_start,
+                full_buy=full_buy,
+            )
+        estimates += [
+            EcoEstimate(n, False, "overtime_fixed_credits", None, None)
+            for n in sorted(confirmed) if n > 2 * per_half
+        ]
+        observed = {}
+        for number in confirmed:
+            if number in {1, per_half + 1} or number > 2 * per_half:
+                continue  # pistol Rounds and overtime: every buy is fixed
+            seen = weapon_evidence(report.per_round.get(number, {}).get("enemy_weapon_px", []))
+            if seen is not None:
+                observed[number] = seen
+        for index, estimate in enumerate(estimates):
+            seen = observed.pop(estimate.number, None)
+            if seen is None:
+                continue
+            if estimate.enemy_eco_likely not in (None, seen[0]):
+                report.counts["enemy_eco_history_vs_kill_feed_disagree"] += 1
+            elif estimate.enemy_eco_likely is not None:
+                report.counts["enemy_eco_history_vs_kill_feed_agree"] += 1
+            estimates[index] = EcoEstimate(
+                estimate.number, seen[0], seen[1], estimate.enemy_average_credits,
+                estimate.enemy_kept_weapons, observed=True,
+            )
+        estimates += [
+            EcoEstimate(number, seen[0], seen[1], None, None, observed=True)
+            for number, seen in observed.items()
+        ]
+        for estimate in estimates:
+            if estimate.number not in confirmed:
+                continue
+            if estimate.enemy_eco_likely is None:
+                report.counts["enemy_eco_undecided"] += 1
+                continue
+            item = confirmed[estimate.number]
+            target = next(
+                (e for e in item.events if e["type"] == "buy_phase"),
+                next((e for e in item.events if e["type"] == "round_start"), None),
+            )
+            if target is None:
+                report.rejected["enemy_eco_no_round_event"] += 1
+                continue
+            if "enemy_economy" in target["attributes"]:
+                continue  # the credit upper bound already called this Round
+            target["attributes"]["enemy_economy"] = {
+                "enemy_eco_likely": estimate.enemy_eco_likely,
+                "confidence": (
+                    self.policy.enemy_eco_feed_confidence if estimate.observed
+                    else self.policy.enemy_eco_history_confidence
+                ),
+                "method": "kill_feed_weapons" if estimate.observed else "round_history_estimate",
+                "enemy_weapon_px": report.per_round.get(estimate.number, {}).get(
+                    "enemy_weapon_px", []),
+                "reason": estimate.reason,
+                "enemy_average_credits_estimate": estimate.enemy_average_credits,
+                "enemy_kept_weapons": estimate.enemy_kept_weapons,
+                "full_buy_min_cost": full_buy,
+                "rule_source": "community_economy_references",
+            }
+            report.counts[
+                "enemy_eco_likely_rounds" if estimate.enemy_eco_likely
+                else "enemy_eco_unlikely_rounds"
+            ] += 1
 
     # -- revive and DOWNED ----------------------------------------------------------------
 

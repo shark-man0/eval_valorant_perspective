@@ -179,14 +179,14 @@ class FactBuilder:
             confidence = float(event.get("confidence", 0.0))
             provenance = (event_id,)
             economy_estimate = attributes.get("enemy_economy")
-            if isinstance(economy_estimate, dict) and economy_estimate.get(
-                "enemy_eco_likely"
-            ) is True:
-                # Upper bound of the enemy's credits from the score chain and the
-                # game's credit rules; never asserted False.
+            if isinstance(economy_estimate, dict) and isinstance(
+                economy_estimate.get("enemy_eco_likely"), bool
+            ):
+                # A likelihood from the score chain and the game's credit rules
+                # (the credit upper bound, or the half's Round history).
                 add(
                     "enemy_eco_likely",
-                    True,
+                    economy_estimate["enemy_eco_likely"],
                     min(confidence, float(economy_estimate.get("confidence", 0.0))),
                     "derived_code",
                     timestamp,

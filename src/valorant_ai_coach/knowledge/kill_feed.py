@@ -51,6 +51,13 @@ FRAME_MAX_THICKNESS = 3.2  # frame-coloured pixels per column in a 3-row line wi
 FRAME_OUTSIDE_MAX = 0.3  # share of a line's columns with frame colour 2-6 rows away
 FRAME_BAND_OVERLAP = 0.6  # share of the band's height inside the frame
 VICTIM_HUE_MAX = 50
+# The weapon icon is the widest white silhouette in the band, between the two
+# portraits (white hair or masks read as white) and at least this tall; name glyphs
+# are separate shapes.
+WEAPON_MIN_HEIGHT = 7
+WEAPON_MIN_WIDTH = 20
+VICTIM_PORTRAIT_WIDTH = 55
+KILLER_PORTRAIT_WIDTH = 50
 VICTIM_END = 30  # a frame ending this close to the feed's right edge is on the victim end
 
 
@@ -65,6 +72,7 @@ class FeedEntry:
     victim_score: float
     recorder_victim: bool = False  # local-player highlight on the victim end
     recorder_killer: bool = False  # local-player highlight on the killer end
+    weapon_width: int | None = None  # width (px at 1080p) of the kill's weapon icon
 
 
 def _team_masks(hsv: NDArray[np.uint8]) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
@@ -81,6 +89,25 @@ def _frame_colour(hsv: NDArray[np.uint8], victim_end: bool = False) -> NDArray[n
     if victim_end:
         return (hue >= 20) & (hue <= VICTIM_HUE_MAX) & (sat >= 40) & (val >= 165)
     return (hue >= 26) & (hue <= 46) & (sat >= 50) & (val >= 180)
+
+
+def _weapon_width(hsv: NDArray[np.uint8], top: int, bottom: int, x0: int, x1: int,
+                  ) -> int | None:
+    """Width of the band's weapon icon: its widest white silhouette between the
+    killer portrait (left end) and the victim portrait (right end)."""
+    centre = (top + bottom) // 2
+    y0, y1 = max(0, centre - 15), min(hsv.shape[0], centre + 15)
+    band = hsv[y0:y1]
+    white = ((band[:, :, 1] < 70) & (band[:, :, 2] > 185)).astype(np.uint8)
+    count, _, stats, _ = cv2.connectedComponentsWithStats(white, connectivity=8)
+    widths = [
+        int(stats[i, cv2.CC_STAT_WIDTH]) for i in range(1, count)
+        if stats[i, cv2.CC_STAT_HEIGHT] >= WEAPON_MIN_HEIGHT
+        and stats[i, cv2.CC_STAT_LEFT] >= x0 + KILLER_PORTRAIT_WIDTH
+        and stats[i, cv2.CC_STAT_LEFT] + stats[i, cv2.CC_STAT_WIDTH] < x1 - VICTIM_PORTRAIT_WIDTH
+    ]
+    widest = max(widths, default=0)
+    return widest if widest >= WEAPON_MIN_WIDTH else None
 
 
 def _runs(row: NDArray[np.bool_], min_length: int) -> list[tuple[int, int]]:
@@ -240,5 +267,6 @@ class KillFeedReader:
                         killer = None
             entries.append(FeedEntry((top + bottom) // 2, killer_team, victim_team,
                                      killer, killer_score, victim, victim_score,
-                                     recorder_victim, recorder_killer))
+                                     recorder_victim, recorder_killer,
+                                     _weapon_width(hsv, top, bottom, x0, x1)))
         return entries
