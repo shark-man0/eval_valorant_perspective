@@ -289,16 +289,46 @@ def test_kill_feed_entry_teams_and_local_player_highlight(knowledge) -> None:
     from valorant_ai_coach.knowledge.kill_feed import FEED_BOX, KillFeedReader
 
     width, height = FEED_BOX[2] - FEED_BOX[0], FEED_BOX[3] - FEED_BOX[1]
+    frame_bgr = (128, 210, 194)  # the local player's pale-yellow frame
+
+    def entry(feed, top, killer, victim, framed=None):
+        feed[top:top + 32, 60:260] = killer
+        feed[top:top + 32, 260:470] = victim
+        if framed == "killer":  # two 2-px lines along the killer half
+            feed[top - 2:top, 60:260] = frame_bgr
+            feed[top + 32:top + 34, 60:260] = frame_bgr
+        elif framed == "victim":  # ... or along the victim half, to the right edge
+            feed[top - 2:top, 260:width] = frame_bgr
+            feed[top + 32:top + 34, 260:width] = frame_bgr
+
+    teal, red = (160, 190, 40), (60, 60, 220)  # BGR
     feed = np.zeros((height, width, 3), np.uint8)
-    feed[40:72, 60:260] = (160, 190, 40)  # killer half: teal (recorder's team), BGR
-    feed[40:72, 260:470] = (60, 60, 220)  # victim half: red (opponents)
-    feed[90:122, 60:260] = (60, 60, 220)  # second entry: enemy killed ...
-    feed[90:122, 260:470] = (160, 190, 40)  # ... a teammate
-    feed[86:126, 380:478:3] = (40, 220, 240)  # local-player frame (yellow) on the victim end
+    entry(feed, 10, teal, red, "killer")  # the recorder killed an opponent
+    entry(feed, 56, red, teal, "victim")  # an opponent killed the recorder
+    entry(feed, 102, teal, red)  # a teammate killed an opponent
     reader = KillFeedReader(knowledge, _SyntheticAssets())
     entries = reader.read(feed)
-    assert [(e.killer_team, e.victim_team) for e in entries] == [("ally", "enemy"),
-                                                                 ("enemy", "ally")]
-    assert [e.recorder_victim for e in entries] == [False, True]
+    assert [(e.killer_team, e.victim_team) for e in entries] == [
+        ("ally", "enemy"), ("enemy", "ally"), ("ally", "enemy")]
+    assert [(e.recorder_killer, e.recorder_victim) for e in entries] == [
+        (True, False), (False, True), (False, False)]
+    # Without reference assets the entries are read without portrait identities.
+    assert [(e.recorder_killer, e.victim) for e in KillFeedReader().read(feed)] == [
+        (True, None), (False, None), (False, None)]
+    # A thick yellowish background along a band is not a frame.
+    background = np.zeros((height, width, 3), np.uint8)
+    background[:, :] = frame_bgr
+    entry(background, 56, teal, red)
+    assert [e.recorder_killer for e in reader.read(background)] == [False]
     half = cv2.resize(feed, None, fx=0.75, fy=0.75, interpolation=cv2.INTER_AREA)
-    assert len(reader.read(half)) == 2
+    assert len(reader.read(half)) == 3
+    # The framed half is paler: its top rows do not read as team colour, and the
+    # frame still belongs to the band it overlaps.
+    pale = np.zeros((height, width, 3), np.uint8)
+    entry(pale, 56, teal, red, "killer")
+    pale[56:66, 60:260] = (150, 160, 140)
+    assert [e.recorder_killer for e in reader.read(pale)] == [True]
+    # A teal background merges the entries into one band: the feed is unreadable.
+    merged = np.zeros((height, width, 3), np.uint8)
+    merged[:, :] = teal
+    assert reader.read_or_none(merged) is None and reader.read(merged) == []

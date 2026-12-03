@@ -116,3 +116,94 @@ def test_no_first_kill_inference_without_a_complete_first_death(change):
     package, _ = _round(attributes, kills)
     facts = FactBuilder().build(package)
     assert not [f for f in facts if f.key == "first_kill_by_player" and f.value is False]
+
+
+def _kill(event_id, time, actor, feed_sec, victim="enemy"):
+    return {"event_id": event_id, "type": "kill", "actor": actor, "time_sec": float(time),
+            "confidence": 0.85,
+            "attributes": {"victim_team": victim, "feed_sec": feed_sec,
+                           "drop_bracket_sec": [time - 1, time],
+                           "evidence_provenance": {"elimination_coverage":
+                                                   "top_bar_alive_counts"}}}
+
+
+def _first_kill_facts(kills):
+    package = load_case("TC-029")
+    package["events"] = kills
+    package["deterministic_facts"] = []
+    return [f.value for f in FactBuilder().build(package) if f.key == "first_kill_by_player"]
+
+
+def test_a_teammate_kill_first_in_a_complete_round_means_not_the_first_kill():
+    assert _first_kill_facts([_kill("mate", 40, "ally", 40.5),
+                              _kill("mine", 45, "player", 45.5)]) == [False, False]
+
+
+def test_kills_of_one_kill_feed_read_at_the_same_time_have_no_order():
+    # Two drops in one top-bar interval, both entries first read together.
+    assert _first_kill_facts([_kill("mine", 40, "player", 40.5),
+                              _kill("mate", 40, "ally", 40.5)]) == []
+
+
+def test_a_kill_feed_order_against_the_top_bar_order_leaves_it_unknown():
+    # The top bar reads the recorder's kill first, the kill feed the ally's death.
+    assert _first_kill_facts([_kill("mine", 40, "player", 41.5),
+                              _kill("ally-death", 42, "enemy", 39.5, victim="ally")]) == []
+
+
+def _drop_kill(event_id, low, high, actor, victim, feed_sec=None, coverage="top_bar_partial",
+               ambiguous=False):
+    event = _kill(event_id, high, actor, feed_sec, victim=victim)
+    event["attributes"]["order_ambiguous"] = ambiguous
+    event["attributes"]["drop_bracket_sec"] = [low, high]
+    event["attributes"]["evidence_provenance"]["elimination_coverage"] = coverage
+    if feed_sec is None:
+        del event["attributes"]["feed_sec"]
+    return event
+
+
+def test_an_ally_death_first_on_the_top_bar_is_not_the_recorders_first_kill():
+    # The recorder's death was not matched to a drop (partial), but every drop is a
+    # kill Event: an ally died first, whoever it was.
+    assert _first_kill_facts([_drop_kill("ally-down", 38, 40, "enemy", "ally"),
+                              _drop_kill("mine", 44, 45, "player", "enemy", 45.5)]) == [
+        False, False]
+
+
+def test_simultaneous_eliminations_none_by_the_recorder_mean_not_the_first_kill():
+    assert _first_kill_facts([_drop_kill("ally-down", 38, 40, "enemy", "ally"),
+                              _drop_kill("mate", 38, 40, "ally", "enemy", 40.5)]) == [False]
+
+
+def test_simultaneous_eliminations_with_an_unnamed_or_recorder_kill_stay_unknown():
+    assert _first_kill_facts([_drop_kill("ally-down", 38, 40, "enemy", "ally"),
+                              _drop_kill("unnamed", 38, 40, "unknown", "enemy")]) == []
+    assert _first_kill_facts([_drop_kill("ally-down", 38, 40, "enemy", "ally", ambiguous=True),
+                              _drop_kill("mine", 39, 41, "player", "enemy",
+                                         ambiguous=True)]) == []
+
+
+def test_kills_without_the_top_bar_drop_list_give_no_round_level_fact():
+    assert _first_kill_facts([_drop_kill("ally-down", 38, 40, "enemy", "ally",
+                                    coverage="self_death_only")]) == []
+
+
+def test_two_entries_first_read_together_are_ordered_by_their_rows():
+    ally_down = _drop_kill("ally-down", 38, 40, "enemy", "ally", 40.5)
+    mine = _drop_kill("mine", 38, 40, "player", "enemy", 40.5)
+    ally_down["attributes"]["kill_feed_killer_team"] = "enemy"
+    mine["attributes"]["kill_feed_killer_team"] = "ally"
+    ally_down["attributes"]["feed_row"], mine["attributes"]["feed_row"] = 0, 1
+    assert _first_kill_facts([ally_down, mine]) == [False]
+    ally_down["attributes"]["feed_row"], mine["attributes"]["feed_row"] = 1, 0
+    assert _first_kill_facts([ally_down, mine]) == [True]
+
+
+def test_two_entries_of_one_killer_team_in_one_read_have_no_order():
+    # Which of the two ally-killer entries is the recorder's is not known from rows.
+    mate = _drop_kill("mate", 38, 40, "unknown", "enemy", 40.5)
+    mine = _drop_kill("mine", 38, 40, "player", "enemy", 40.5)
+    for kill, row in ((mate, 1), (mine, 0)):
+        kill["attributes"]["kill_feed_killer_team"] = "ally"
+        kill["attributes"]["feed_row"] = row
+    assert _first_kill_facts([mine, mate]) == []

@@ -295,11 +295,9 @@ class FactBuilder:
                             [*provenance, *(str(e["event_id"]) for e in before)],
                         )
                     continue
-                earlier_eliminations = [
-                    candidate
-                    for candidate in events[:index]
-                    if candidate["type"] in {"kill", "player_death"}
-                ]
+                earlier_eliminations = self._earlier_eliminations(events, index)
+                if earlier_eliminations is None:
+                    continue  # the elimination order around this death is not known
                 add(
                     "first_death_by_player",
                     not earlier_eliminations,
@@ -328,11 +326,9 @@ class FactBuilder:
                         provenance,
                     )
             elif event_type == "kill":
-                earlier_eliminations = [
-                    candidate
-                    for candidate in events[:index]
-                    if candidate["type"] in {"kill", "player_death"}
-                ]
+                order = self._earlier_eliminations(events, index)
+                order_known = order is not None
+                earlier_eliminations = order or []
                 by_player = str(event.get("actor", "")) == "player"
                 proof = attributes.get("evidence_provenance")
                 # Every elimination of the Round is an Event (kill feed or top-bar
@@ -342,8 +338,9 @@ class FactBuilder:
                     and proof.get("elimination_coverage") in {"kill_feed", "top_bar_alive_counts"}
                     # Two eliminations read in the same interval without an order.
                     and not attributes.get("order_ambiguous")
+                    and order_known
                 )
-                if by_player and not attributes.get("order_ambiguous"):
+                if by_player and not attributes.get("order_ambiguous") and order_known:
                     add(
                         "first_kill_by_player",
                         not earlier_eliminations,
@@ -537,6 +534,20 @@ class FactBuilder:
             for field in ("score_ally", "score_enemy"):
                 add(field, snapshot.get(field), self._source_confidence(snapshot, field),
                     "hud", timestamp)
+        first = self._first_eliminations(events)
+        if first and not any(
+            fact.key == "first_kill_by_player" and fact.value is True for fact in generated
+        ) and all(str(event.get("actor", "")) in {"ally", "enemy"} for event in first):
+            # Every elimination that may be the Round's first is a kill the recorder
+            # did not make (an ally's kill or an ally's death), whatever their order.
+            add(
+                "first_kill_by_player",
+                False,
+                min(min(float(e.get("confidence", 0.0)) for e in first), 0.9),
+                "derived_code",
+                min(float(e["time_sec"]) for e in first),
+                tuple(str(e["event_id"]) for e in first),
+            )
         return generated
 
     def enrich(self, round_package: dict[str, Any]) -> dict[str, Any]:
@@ -556,6 +567,91 @@ class FactBuilder:
         if not math.isfinite(value) or not 0.0 <= value <= 1.0:
             return 0.0
         return float(value)
+
+    @staticmethod
+    def _feed_before(a: dict[str, Any], b: dict[str, Any]) -> bool | None:
+        """Whether ``a``'s kill-feed entry appeared before ``b``'s (None: not known).
+        Entries first read in different reads are ordered by the read; in one read,
+        entries with different killer teams by their row (new entries are added at
+        the bottom). Two entries of one killer team in one read are interchangeable."""
+        a_attr, b_attr = a.get("attributes", {}), b.get("attributes", {})
+        a_sec, b_sec = a_attr.get("feed_sec"), b_attr.get("feed_sec")
+        if a_sec is None or b_sec is None:
+            return None
+        if float(a_sec) != float(b_sec):
+            return float(a_sec) < float(b_sec)
+        a_row, b_row = a_attr.get("feed_row"), b_attr.get("feed_row")
+        if (
+            a_row is None or b_row is None or a_row == b_row
+            or a_attr.get("kill_feed_killer_team") == b_attr.get("kill_feed_killer_team")
+        ):
+            return None
+        return int(a_row) < int(b_row)
+
+    @staticmethod
+    def _first_eliminations(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The kills that may be the Round's first elimination, when the Round's
+        kills are its whole top-bar drop list: each kill whose drop interval no
+        other kill's interval (or, for overlapping intervals, kill-feed entry)
+        precedes. Empty when the list is not known to be whole. The recorder's own
+        death is one of the ally drops, so it never adds a kill by the recorder."""
+        kills = [e for e in events if e["type"] == "kill"]
+        if not kills:
+            return []
+        for kill in kills:
+            attributes = kill.get("attributes", {})
+            proof = attributes.get("evidence_provenance")
+            if not (
+                isinstance(proof, dict)
+                and proof.get("elimination_coverage")
+                in {"top_bar_alive_counts", "top_bar_partial"}
+                and isinstance(attributes.get("drop_bracket_sec"), list)
+            ):
+                return []
+
+        def before(a: dict[str, Any], b: dict[str, Any]) -> bool:
+            a_low, a_high = a["attributes"]["drop_bracket_sec"]
+            b_low, b_high = b["attributes"]["drop_bracket_sec"]
+            if a_high <= b_low:
+                return True
+            overlap = a_low < b_high and b_low < a_high
+            return bool(overlap and FactBuilder._feed_before(a, b))
+
+        return [k for k in kills if not any(before(o, k) for o in kills if o is not k)]
+
+    @staticmethod
+    def _earlier_eliminations(
+        events: list[dict[str, Any]], index: int,
+    ) -> list[dict[str, Any]] | None:
+        """Eliminations before ``events[index]``, or None when their order is not
+        known. The top-bar time orders them; two at the same time are ordered by
+        their kill-feed entries (or as the producer listed them when one has no
+        entry); a kill-feed order against the top-bar order, or two entries from the
+        same kill-feed read at the same time, leave the order unknown."""
+        event = events[index]
+        time = float(event["time_sec"])
+        has_feed = event.get("attributes", {}).get("feed_sec") is not None
+        earlier = []
+        for other_index, other in enumerate(events):
+            if other_index == index or other["type"] not in {"kill", "player_death"}:
+                continue
+            other_time = float(other["time_sec"])
+            by_feed = FactBuilder._feed_before(other, event)
+            both_feed = has_feed and other.get("attributes", {}).get("feed_sec") is not None
+            if other_time == time:
+                if by_feed is not None:
+                    before = by_feed
+                elif both_feed:
+                    return None  # read in the same kill-feed read: no order
+                else:
+                    before = other_index < index  # as the producer ordered them
+            else:
+                before = other_time < time
+                if by_feed is not None and by_feed != before:
+                    return None
+            if before:
+                earlier.append(other)
+        return earlier
 
     @staticmethod
     def _eliminations_seen_alive(

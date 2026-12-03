@@ -366,6 +366,39 @@ def test_one_feed_entry_serves_only_one_elimination():
     assert report.counts["eliminations_without_feed"] == 2  # second enemy, recorder
 
 
+def test_an_ally_entry_read_twice_without_the_frame_names_a_teammate():
+    def bar(second: int) -> tuple[int, int]:
+        if second < 30:
+            return (5, 5)
+        if second < 46:
+            return (5, 4)
+        return (4, 4) if second < 66 else (5, 5)
+
+    teammate = (FeedKill("ally", "enemy", "Jett", False, False),)
+    feature_records = records(140, bar)
+    feature_records[30] = observation(30, bar=(5, 4), feed=teammate)
+    feature_records[31] = observation(31, bar=(5, 4), feed=teammate)
+    result, report = augment(two_rounds_bundle(), feature_records)
+    kill = next(e for e in result.rounds[0].events if e["type"] == "kill")
+    assert kill["actor"] == "ally" and report.counts["kills_by_teammate"] == 1
+    assert kill["attributes"]["kill_feed_attribution"] == "teammate_unframed"
+    assert facts_of(result, 1)["first_kill_by_player"] == [False]
+
+    # Read once only, or with the frame in the next read: no teammate attribution.
+    once = records(140, bar)
+    once[30] = observation(30, bar=(5, 4), feed=teammate)
+    framed_later = records(140, bar)
+    framed_later[30] = observation(30, bar=(5, 4), feed=teammate)
+    framed_later[31] = observation(31, bar=(5, 4), feed=(
+        FeedKill("ally", "enemy", "Jett", True, False),))
+    for feature_records in (once, framed_later):
+        result, report = augment(two_rounds_bundle(), feature_records)
+        kill = next(e for e in result.rounds[0].events if e["type"] == "kill")
+        assert kill["actor"] != "ally" and report.counts["kills_by_teammate"] == 0
+        assert "first_kill_by_player" not in facts_of(result, 1) or facts_of(
+            result, 1)["first_kill_by_player"] == [True]
+
+
 def test_feed_entries_without_a_top_bar_drop_are_phantom_and_name_nobody():
     phantom = (FeedKill("ally", "enemy", "Jett", True, False),)
     feature_records = records(140, recorder_dies_first)
@@ -805,3 +838,26 @@ def test_a_utility_hold_is_traced_and_gaps_or_view_changes_reject_it():
     Timeline_seconds[105]["camera_state"] = {"value": "REMOTE", "status": "OBSERVED"}
     result, report = augment(bundle, _utility_records({s: 0.0 for s in range(100, 140)}))
     assert _uses(result) == [] and report.rejected["utility_hold_view_interrupted"] == 1
+
+
+def test_new_entries_of_one_read_are_ordered_by_row_and_judged_one_by_one():
+    from valorant_ai_coach.facts.second_feature_promotion import feed_arrivals
+
+    mine_old = FeedKill("ally", "enemy", "Jett", True, False)  # the recorder's earlier kill
+    mate = FeedKill("ally", "enemy", "Sova", False, False)
+    enemy = FeedKill("enemy", "ally", "Fade", False, False)
+    series = [
+        observation(10, feed=(mine_old,)).observation,
+        observation(11, feed=(mine_old, enemy, mate)).observation,  # two new entries
+        observation(12, feed=(mine_old, enemy, mate)).observation,
+    ]
+    arrivals = [a for a in feed_arrivals(series) if a.kind == "elimination"]
+    assert [(a.sec, a.killer_team, a.row) for a in arrivals] == [
+        (10.4, "ally", 0), (11.4, "enemy", 1), (11.4, "ally", 2)]
+    # The older framed entry on screen does not hide that the new one has no frame.
+    assert [a.unframed for a in arrivals] == [False, False, True]
+    # Framed in the next read: the recorder's own kill.
+    framed = [*series[:2], observation(12, feed=(
+        mine_old, enemy, FeedKill("ally", "enemy", "Sova", True, False))).observation]
+    assert [a.unframed for a in feed_arrivals(framed) if a.kind == "elimination"] == [
+        False, False, False]

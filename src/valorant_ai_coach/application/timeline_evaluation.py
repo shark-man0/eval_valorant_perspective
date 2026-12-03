@@ -1348,6 +1348,7 @@ def run(
     development_map_candidates_path: Path | None = None,
     engagement_motion_path: Path | None = None,
     ammo_path: Path | None = None,
+    feed_path: Path | None = None,
     development_map_facts_path: Path | None = None,
 ) -> dict[str, Any]:
     bundle = load_bundle(timeline_path, replay_path, lean=True)
@@ -1408,7 +1409,7 @@ def run(
     features = None
     if second_features_path is not None:
         features = (
-            load_records(second_features_path, ammo_path),
+            load_records(second_features_path, ammo_path, feed_path),
             records_source_sha256(second_features_path),
         )
     evaluation = evaluate_timeline(
@@ -1523,6 +1524,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                           help="#155 extract_second_features.py の出力（.jsonl / .jsonl.gz）")
     evaluate.add_argument("--ammo", type=Path,
                           help="#169 extract_second_features.py --ammo-only の出力（予備弾数）")
+    evaluate.add_argument("--feed", type=Path,
+                          help="extract_second_features.py --feed-only の出力（フィード再読）")
     evaluate.add_argument("--engagement-motion", type=Path,
                           help="#169 extract_engagement_motion.py の出力（初弾のフレーム特定）")
     evaluate.add_argument("--development-map-report", type=Path,
@@ -1555,6 +1558,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         development_map_candidates_path=args.development_map_candidates,
         engagement_motion_path=args.engagement_motion,
         ammo_path=args.ammo,
+        feed_path=args.feed,
         development_map_facts_path=args.development_map_facts,
     )
     print(
