@@ -137,7 +137,8 @@ def feed_record(reader: KillFeedReader, part: np.ndarray) -> list[dict[str, Any]
              "killer": e.killer, "victim": e.victim,
              "victim_score": round(e.victim_score, 3),
              "recorder_victim": e.recorder_victim,
-             "recorder_killer": e.recorder_killer}
+             "recorder_killer": e.recorder_killer,
+             "weapon_px": e.weapon_width}
             for e in entries]
 
 

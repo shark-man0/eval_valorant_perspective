@@ -513,14 +513,16 @@ def test_enemy_eco_after_a_won_pistol_round_from_the_credit_upper_bound():
     assert facts_of(result, 2)["enemy_eco_likely"] == [True]
     assert report.counts["enemy_eco_rounds"] == 1
     # The pistol round itself is never called an eco.
-    assert "enemy_eco_likely" not in facts_of(result, 1)
+    assert facts_of(result, 1)["enemy_eco_likely"] == [False]
 
 
-def test_no_enemy_eco_after_a_lost_pistol_round_and_never_false():
+def test_no_enemy_eco_after_a_lost_pistol_round_the_enemy_bonus_round():
     result, report = augment(_eco_bundle(False), _eco_records((0, 1)))
     assert report.counts["enemy_eco_rounds"] == 0
     assert report.counts["economy_rounds_not_after_won_pistol"] == 1
-    assert "enemy_eco_likely" not in facts_of(result, 2)
+    # The enemy won the pistol Round: its next Round is a bonus Round, not an eco.
+    assert facts_of(result, 2)["enemy_eco_likely"] == [False]
+    assert facts_of(result, 1)["enemy_eco_likely"] == [False]  # the pistol Round
 
 
 def test_full_buy_bound_matches_the_knowledge_base():
@@ -861,3 +863,32 @@ def test_new_entries_of_one_read_are_ordered_by_row_and_judged_one_by_one():
         mine_old, enemy, FeedKill("ally", "enemy", "Sova", True, False))).observation]
     assert [a.unframed for a in feed_arrivals(framed) if a.kind == "elimination"] == [
         False, False, False]
+
+
+def test_enemy_kills_with_sidearms_only_make_an_eco_likely_whatever_the_history():
+    def bar(second: int) -> tuple[int, int]:
+        return (4, 5) if 104 <= second < 140 else (5, 5)
+
+    def feature_records(px: int) -> list[SecondRecord]:
+        out = records(140, bar)
+        for second in range(66, 96):
+            out[second] = observation(second, score=(0, 1))
+        for second in range(0, 30):
+            out[second] = observation(second, score=(0, 0))
+        killed = (FeedKill("enemy", "ally", "Jett", False, False, px),)
+        for second in (104, 105):
+            out[second] = observation(second, bar=(4, 5), feed=killed)
+        return out
+
+    # The enemy won the pistol Round (its next Round is a bonus Round), but its only
+    # kill in the feed was made with a Classic.
+    result, report = augment(_eco_bundle(False), feature_records(27))
+    buy = next(e for e in result.rounds[1].events if e["type"] == "buy_phase")
+    economy = buy["attributes"]["enemy_economy"]
+    assert (economy["enemy_eco_likely"], economy["method"]) == (True, "kill_feed_weapons")
+    assert economy["enemy_weapon_px"] == [27] and economy["confidence"] == 0.75
+    assert report.counts["enemy_eco_history_vs_kill_feed_disagree"] == 1
+    # With a rifle the feed agrees with the history: not an eco.
+    result, report = augment(_eco_bundle(False), feature_records(78))
+    assert facts_of(result, 2)["enemy_eco_likely"] == [False]
+    assert report.counts["enemy_eco_history_vs_kill_feed_agree"] == 1

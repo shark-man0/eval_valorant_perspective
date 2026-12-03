@@ -100,7 +100,8 @@ def _feed(
     return tuple(
         FeedKill(e["killer_team"], e["victim_team"],
                  e["victim"] if (e.get("victim_score") or 0) >= VICTIM_MIN_SCORE else None,
-                 bool(e["recorder_killer"]), bool(e["recorder_victim"]))
+                 bool(e["recorder_killer"]), bool(e["recorder_victim"]),
+                 e.get("weapon_px") if isinstance(e.get("weapon_px"), int) else None)
         for e in entries)
 
 
