@@ -90,9 +90,12 @@ class FeedArrival:
     victim_team: str
     recorder_killer: bool = False
     recorder_victim: bool = False
-    # An ally elimination entry read in two consecutive reads with no local-player
-    # frame on any killer end of the feed: the killer was a teammate.
+    # An ally elimination entry read in two consecutive reads without the local
+    # player's frame: the killer was a teammate.
     unframed: bool = False
+    # Position of the new entry in its read (0 = top). New entries are added at the
+    # bottom, so of two entries first read together the upper one came first.
+    row: int = 0
 
 
 _OTHER_TEAM = {"ally": "enemy", "enemy": "ally"}
@@ -100,18 +103,26 @@ _OTHER_TEAM = {"ally": "enemy", "enemy": "ally"}
 
 def _arrivals(
     series: Sequence[Observation], keys: Any, repeat_sec: float,
-) -> list[tuple[float, Any]]:
-    out: list[tuple[float, Any]] = []
+) -> list[tuple[float, Any, int]]:
+    """(sec, key, row) of each new entry: the last entries of a key in a read whose
+    count exceeds the most seen in the previous ``repeat_sec`` seconds (new entries
+    are added at the bottom of the feed)."""
+    out: list[tuple[float, Any, int]] = []
     history: list[tuple[float, Counter[Any]]] = []
     for obs in series:
         if obs.feed is None:
             continue
         history = [(t, c) for t, c in history if obs.sec - t <= repeat_sec]
-        now: Counter[Any] = Counter(key for kill in obs.feed for key in keys(kill))
-        for key, count in sorted(now.items(), key=lambda kv: str(kv[0])):
+        rows: dict[Any, list[int]] = {}
+        for row, kill in enumerate(obs.feed):
+            for key in keys(kill):
+                rows.setdefault(key, []).append(row)
+        for key, positions in sorted(rows.items(), key=lambda kv: str(kv[0])):
             before = max((c[key] for _, c in history), default=0)
-            out.extend((obs.sec, key) for _ in range(count - before))
-        history.append((obs.sec, now))
+            new = len(positions) - before
+            if new > 0:
+                out.extend((obs.sec, key, row) for row in positions[-new:])
+        history.append((obs.sec, Counter({key: len(p) for key, p in rows.items()})))
     return out
 
 
@@ -142,35 +153,43 @@ def feed_arrivals(
 
     reads = [obs for obs in series if obs.feed is not None]
     index = {obs.sec: i for i, obs in enumerate(reads)}
+    eliminations = _arrivals(series, killer, repeat_sec)
+    ally_arrivals = {sec for sec, team, _ in eliminations if team == "ally"}
 
-    def unframed(sec: float, team: str) -> bool:
-        """The arrival's read and the next one (within ``repeat_sec``): no killer end
-        framed anywhere in the feed, and at least as many ally entries in the next
-        read, so the new entry was read twice without the local player's frame."""
+    def ally_rows(obs: Observation) -> list[int]:
+        return [row for row, kill in enumerate(obs.feed or ()) if killer(kill) == ["ally"]]
+
+    def unframed(sec: float, team: str, row: int) -> bool:
+        """The new ally entry and the same entry in the next read (within
+        ``repeat_sec``) carry no local-player frame. The same entry is found by its
+        rank from the bottom among the ally entries, so the next read must add no
+        ally entry and lose none."""
         if team != "ally":
             return False
         i = index[sec]
         if i + 1 >= len(reads) or reads[i + 1].sec - sec > repeat_sec:
             return False
-        now, after = reads[i].feed or (), reads[i + 1].feed or ()
-        if any(kill.recorder_killer for kill in (*now, *after)):
+        now, after = reads[i], reads[i + 1]
+        now_rows, after_rows = ally_rows(now), ally_rows(after)
+        if after.sec in ally_arrivals or len(after_rows) != len(now_rows):
             return False
-        return sum(k.killer_team == "ally" for k in after) >= sum(
-            k.killer_team == "ally" for k in now
-        )
+        rank = len(now_rows) - 1 - now_rows.index(row)
+        same = after_rows[len(after_rows) - 1 - rank]
+        assert now.feed is not None and after.feed is not None
+        return not now.feed[row].recorder_killer and not after.feed[same].recorder_killer
 
     out = [
         FeedArrival(sec, "elimination", team, _OTHER_TEAM[team],
-                    unframed=unframed(sec, team))
-        for sec, team in _arrivals(series, killer, repeat_sec)
+                    unframed=unframed(sec, team, row), row=row)
+        for sec, team, row in eliminations
     ]
-    for sec, side in _arrivals(series, highlight, repeat_sec):
+    for sec, side, row in _arrivals(series, highlight, repeat_sec):
         out.append(FeedArrival(
             sec, "highlight", "enemy" if side == "victim" else "ally",
             "ally" if side == "victim" else "enemy",
-            recorder_killer=side == "killer", recorder_victim=side == "victim",
+            recorder_killer=side == "killer", recorder_victim=side == "victim", row=row,
         ))
-    return sorted(out, key=lambda a: (a.sec, a.kind))
+    return sorted(out, key=lambda a: (a.sec, a.kind, a.row))
 
 
 @dataclass(frozen=True, slots=True)
@@ -498,9 +517,9 @@ class SecondFeaturePromoter:
                 counts["recorder_kill_has_shot"][
                     "found" if any(low - 3 <= s["time_sec"] <= high for s in shots) else "missed"
                 ] += 1
-            feed_secs = [
-                float(e["attributes"]["feed_sec"]) for e in kills
-                if "feed_sec" in e["attributes"]
+            feed_orders = [
+                (float(e["attributes"]["feed_sec"]), int(e["attributes"].get("feed_row", 0)))
+                for e in kills if "feed_sec" in e["attributes"]
             ]
             for death in deaths:
                 attribution = death["attributes"].get("kill_feed_attribution")
@@ -517,7 +536,8 @@ class SecondFeaturePromoter:
                 if "feed_sec" not in proof:
                     counts["first_death_vs_kill_feed"]["undetermined"] += 1
                     continue
-                feed_first = all(float(proof["feed_sec"]) < sec for sec in feed_secs)
+                mine = (float(proof["feed_sec"]), int(proof.get("feed_row", 0)))
+                feed_first = all(mine < order for order in feed_orders)
                 counts["first_death_vs_kill_feed"][
                     "agree" if feed_first == first else "disagree"
                 ] += 1
@@ -898,17 +918,23 @@ class SecondFeaturePromoter:
         ]
         assigned, highlighted = self._assign_feed(feed_new, drops, units, item, report, stats)
 
-        def unit_sec(unit: tuple[int, int]) -> float | None:
+        def unit_order(unit: tuple[int, int]) -> tuple[float, int] | None:
             arrival = assigned.get(unit)
-            return None if arrival is None else feed_new[arrival].sec
+            return None if arrival is None else (feed_new[arrival].sec, feed_new[arrival].row)
+
+        def ordered(a: tuple[int, int], b: tuple[int, int]) -> bool:
+            # Two assigned entries are ordered when first read in different reads, or
+            # in one read with different killer teams (the upper entry came first).
+            # Two new entries of one killer team in one read are interchangeable, so
+            # which drop each belongs to, and their order, is not known.
+            first, second = assigned.get(a), assigned.get(b)
+            if first is None or second is None:
+                return False
+            x, y = feed_new[first], feed_new[second]
+            return x.sec != y.sec or (x.killer_team != y.killer_team and x.row != y.row)
 
         def resolved(unit: tuple[int, int], others: Sequence[tuple[int, int]]) -> bool:
-            # The feed orders two eliminations read in the same top-bar interval only
-            # when both entries were assigned and first appeared in different reads.
-            mine = unit_sec(unit)
-            return mine is not None and all(
-                (theirs := unit_sec(other)) is not None and theirs != mine for other in others
-            )
+            return all(ordered(unit, other) for other in others)
 
         def overlapping(index: int) -> list[tuple[int, int]]:
             low, high = drops[index][0], drops[index][1]
@@ -987,8 +1013,8 @@ class SecondFeaturePromoter:
             provenance = death["attributes"]["evidence_provenance"]
             provenance["elimination_coverage"] = "top_bar_alive_counts"
             provenance["elimination_sec"] = high
-            if (feed_sec := unit_sec(unit)) is not None:
-                provenance["feed_sec"] = feed_sec
+            if (order := unit_order(unit)) is not None:
+                provenance["feed_sec"], provenance["feed_row"] = order
             refs = provenance["evidence_refs"]
             for ref in (self._refs.get(high), self._feed_refs.get(assigned.get(unit, -1))):
                 if ref and ref not in refs:
@@ -1039,6 +1065,7 @@ class SecondFeaturePromoter:
             }
             if entry is not None:
                 attributes["feed_sec"] = entry.sec
+                attributes["feed_row"] = entry.row
                 attributes["kill_feed_killer_team"] = entry.killer_team
             if actor == "ally":
                 attributes["kill_feed_attribution"] = "teammate_unframed"
@@ -1701,18 +1728,20 @@ class SecondFeaturePromoter:
         )
 
 
-def _event_order(event: Mapping[str, Any]) -> tuple[float, float, int]:
+def _event_order(event: Mapping[str, Any]) -> tuple[float, float, int, int]:
     """Time order; a death matched to a top-bar drop sits at that drop's second, so
     FactBuilder reads the elimination order from the list order. Within one second
-    an elimination with an assigned kill-feed entry is ordered by that entry."""
+    an elimination with an assigned kill-feed entry is ordered by that entry (its
+    read, then its row in that read)."""
     attributes = event.get("attributes") or {}
     provenance = attributes.get("evidence_provenance") or {}
     when = float(provenance.get("elimination_sec", event["time_sec"]))
     feed = provenance.get("feed_sec", attributes.get("feed_sec"))
+    row = int(provenance.get("feed_row", attributes.get("feed_row", 0)))
     rank = {"round_start": 0, "buy_phase": 1, "player_death": 2, "kill": 3}.get(
         str(event["type"]), 4 if event["type"] != "round_end" else 9
     )
-    return when, float(feed) if feed is not None else math.inf, rank
+    return when, float(feed) if feed is not None else math.inf, row, rank
 
 
 def _first_elimination(death: Mapping[str, Any], kills: Sequence[Mapping[str, Any]]) -> bool:
