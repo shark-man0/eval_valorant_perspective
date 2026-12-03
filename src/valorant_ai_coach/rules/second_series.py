@@ -69,28 +69,65 @@ def _rows(path: Path) -> list[dict[str, Any]]:
             if line.strip()]
 
 
-def load_second_records(path: Path, ammo_path: Path | None = None) -> list[SecondRecord]:
+def _sample_key(row: dict[str, Any]) -> tuple[int, str]:
+    sample = row.get("sample") or {}
+    return (int(sample.get("native_pts_tick", -1)), str(sample.get("acquired_frame_sha256")))
+
+
+_NO_REREAD: list[dict[str, Any]] = []
+
+
+def _feed(
+    row: dict[str, Any], newer: list[dict[str, Any]] | None,
+) -> tuple[FeedKill, ...] | None:
+    """The row's kill feed (None: unreadable); ``newer`` (a ``--feed-only`` re-read of
+    the same sample, None when that read found the feed unreadable) replaces it. A
+    re-read without portrait identities keeps the older read's victim identity only
+    when both reads have the same entries' teams in the same order."""
+    if newer is None or (newer is _NO_REREAD and "feed" in row and row["feed"] is None):
+        return None
+    entries = row.get("feed") or []
+    if newer is not _NO_REREAD:
+        older = entries
+        same = [(e["killer_team"], e["victim_team"]) for e in older] == [
+            (e["killer_team"], e["victim_team"]) for e in newer
+        ]
+        entries = [
+            {**e, "victim": old.get("victim"), "victim_score": old.get("victim_score", 0)}
+            if same and e.get("victim") is None else e
+            for e, old in zip(newer, older if same else newer, strict=True)
+        ]
+    return tuple(
+        FeedKill(e["killer_team"], e["victim_team"],
+                 e["victim"] if (e.get("victim_score") or 0) >= VICTIM_MIN_SCORE else None,
+                 bool(e["recorder_killer"]), bool(e["recorder_victim"]))
+        for e in entries)
+
+
+def load_second_records(
+    path: Path, ammo_path: Path | None = None, feed_path: Path | None = None,
+) -> list[SecondRecord]:
     """Rows of ``extract_second_features.py``; ``ammo_path`` (``--ammo-only`` rows)
-    adds the reserve count to rows written before it was read. Rows are matched
-    by native sample identity (PTS tick and encoded-packet SHA-256)."""
+    adds the reserve count to rows written before it was read, and ``feed_path``
+    (``--feed-only`` rows) replaces the kill feed by a newer reader's read. Rows are
+    matched by native sample identity (PTS tick and encoded-packet SHA-256)."""
     rows = _rows(path)
     rows.sort(key=lambda r: r["sec"])
     reserve: dict[tuple[int, str], int | None] = {}
     if ammo_path is not None and ammo_path.exists():
         for extra in _rows(ammo_path):
-            sample = extra["sample"]
-            reserve[(int(sample["native_pts_tick"]), sample["acquired_frame_sha256"])] = \
-                extra.get("reserve")
+            reserve[_sample_key(extra)] = extra.get("reserve")
+    feeds: dict[tuple[int, str], list[dict[str, Any]] | None] = {}
+    if feed_path is not None and feed_path.exists():
+        for extra in _rows(feed_path):
+            feeds[_sample_key(extra)] = extra.get("feed")
     out = []
     for row in rows:
         hud = row.get("hud") or {}
         alive = row.get("alive") or [None, None]
         score = row.get("score") or [None, None]
-        feed = tuple(
-            FeedKill(e["killer_team"], e["victim_team"],
-                     e["victim"] if e.get("victim_score", 0) >= VICTIM_MIN_SCORE else None,
-                     bool(e["recorder_killer"]), bool(e["recorder_victim"]))
-            for e in row.get("feed") or [])
+        key = _sample_key(row)
+        feed = _feed(row, feeds.get(key, _NO_REREAD))
         observation = Observation(
             float(row["sec"]), bool(hud.get("present")), hud.get("agent"),
             float(hud.get("agent_score", 0.0)), tuple(hud.get("charges") or (0, 0, 0, 0)),
@@ -98,8 +135,6 @@ def load_second_records(path: Path, ammo_path: Path | None = None) -> list[Secon
             spike_carried=row.get("spike_carried"), spike_score=row.get("spike_score"),
             score=(score[0], score[1]), timer=row.get("timer"))
         residual, tracked = _motion(row)
-        sample = row.get("sample") or {}
-        key = (int(sample.get("native_pts_tick", -1)), str(sample.get("acquired_frame_sha256")))
         out.append(SecondRecord(observation, row.get("magazine"), residual, tracked,
                                 row.get("reserve", reserve.get(key))))
     return out

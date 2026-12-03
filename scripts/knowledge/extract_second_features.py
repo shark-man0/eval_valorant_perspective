@@ -18,6 +18,11 @@ the shared one-second timeline, and the readings of our development readers:
 ``--ammo-only`` decodes keyframes only and writes just the magazine and reserve
 counts with the same native sample identity, to add the reserve to rows written
 before it was read (``rules.second_series.load_second_records`` merges them).
+``--feed-only`` likewise writes just the kill feed, read at full resolution by the
+current kill-feed reader (``kill_feed_v2``: the local player's frame), so rows
+written by an older reader get the newer feed without a full re-extraction. The
+reference assets are optional there: without them entries carry no portrait
+identities.
 
 The run is resumable: it appends to ``<out>/<video_id>.jsonl`` and starts after
 the last written keyframe, stopping before ``--budget`` seconds so it fits a
@@ -41,7 +46,7 @@ from valorant_ai_coach.knowledge import load_game_knowledge
 from valorant_ai_coach.knowledge.ammo_reader import AMMO_ROI, AmmoReader
 from valorant_ai_coach.knowledge.assets import ReferenceAssets
 from valorant_ai_coach.knowledge.hud_abilities import AbilityHudReader
-from valorant_ai_coach.knowledge.kill_feed import KillFeedReader
+from valorant_ai_coach.knowledge.kill_feed import READER_VERSION, KillFeedReader
 from valorant_ai_coach.knowledge.score_reader import ScoreReader
 from valorant_ai_coach.knowledge.spike_carrier import TALL_INVENTORY_ROI, SpikeCarrierReader
 from valorant_ai_coach.knowledge.top_bar import read_top_bar, spike_planted_indicator
@@ -49,7 +54,7 @@ from valorant_ai_coach.knowledge.top_bar import read_top_bar, spike_planted_indi
 TOP_BAR_ROI = (385, 0, 1540, 100)
 ABILITY_ROI = (745, 975, 1175, 1062)
 KILL_FEED_ROI = (1440, 45, 1918, 188)
-KILL_FEED_SCALE = 0.75
+KILL_FEED_SCALE = 1.0  # the local-player frame lines are 2 px thick
 MOTION_SIZE = (480, 270)
 # Playfield mask at MOTION_SIZE: drop top bar, minimap, kill feed, bottom HUD,
 # the weapon model and the centre crosshair.
@@ -123,6 +128,35 @@ class AmmoReaders:
                 "reserve": self.ammo.read_reserve(ammo).value}
 
 
+def feed_record(reader: KillFeedReader, part: np.ndarray) -> list[dict[str, Any]] | None:
+    """The feed's entries, or None when the feed region is unreadable."""
+    entries = reader.read_or_none(part)
+    if entries is None:
+        return None
+    return [{"killer_team": e.killer_team, "victim_team": e.victim_team,
+             "killer": e.killer, "victim": e.victim,
+             "victim_score": round(e.victim_score, 3),
+             "recorder_victim": e.recorder_victim,
+             "recorder_killer": e.recorder_killer}
+            for e in entries]
+
+
+class FeedReaders:
+    """``--feed-only``: the kill feed at full resolution, no followers needed."""
+
+    followers = 0
+
+    def __init__(self, cache: Path | None) -> None:
+        assets = None
+        if cache is not None and cache.exists():
+            assets = ReferenceAssets.load(cache)
+        self.feed = KillFeedReader(load_game_knowledge() if assets else None, assets)
+
+    def read(self, frame: np.ndarray, after: list[np.ndarray]) -> dict[str, Any]:
+        return {"feed": feed_record(self.feed, crop(frame, KILL_FEED_ROI)),
+                "feed_reader": READER_VERSION}
+
+
 class Readers:
     followers = 2
 
@@ -153,12 +187,8 @@ class Readers:
             "hud": {"present": hud.hud_present, "agent": self.names.get(hud.agent_uuids[best]),
                     "agent_score": round(float(hud.agent_scores[best]), 3),
                     "charges": [round(s.charge_fraction, 3) for s in hud.slots]},
-            "feed": [{"killer_team": e.killer_team, "victim_team": e.victim_team,
-                      "killer": e.killer, "victim": e.victim,
-                      "victim_score": round(e.victim_score, 3),
-                      "recorder_victim": e.recorder_victim,
-                      "recorder_killer": e.recorder_killer}
-                     for e in self.feed.read(crop(frame, KILL_FEED_ROI, KILL_FEED_SCALE))],
+            "feed": feed_record(self.feed, crop(frame, KILL_FEED_ROI, KILL_FEED_SCALE)),
+            "feed_reader": READER_VERSION,
             "spike_score": round(spike.score, 3),
             "spike_carried": spike.carried,
             "magazine": self.ammo.read(crop(frame, AMMO_ROI)).value,
@@ -169,7 +199,7 @@ class Readers:
 
 
 def run(video: Path, video_id: str, source_sha256: str, out: Path,
-        readers: Readers | AmmoReaders, budget: float) -> dict[str, Any]:
+        readers: Readers | AmmoReaders | FeedReaders, budget: float) -> dict[str, Any]:
     import av  # development-time dependency
 
     started = time.monotonic()
@@ -260,21 +290,30 @@ def run(video: Path, video_id: str, source_sha256: str, out: Path,
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--cache", type=Path, required=True)
+    parser.add_argument("--cache", type=Path, help="reference assets (optional with --feed-only)")
     parser.add_argument("--videos", type=Path, required=True, help="lines: video_id=path")
     parser.add_argument("--hashes", type=Path, required=True, help="video_id -> sha256 JSON")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--budget", type=float, default=150.0)
     parser.add_argument("--ammo-only", action="store_true",
                         help="keyframes only: magazine and reserve counts")
+    parser.add_argument("--feed-only", action="store_true",
+                        help="keyframes only: the kill feed at full resolution")
     parser.add_argument("ids", nargs="*")
     args = parser.parse_args()
+    if args.cache is None and not args.feed_only:
+        parser.error("--cache is required unless --feed-only is given")
     args.out.mkdir(parents=True, exist_ok=True)
     videos = dict(line.split("=", 1) for line in
                   args.videos.read_text(encoding="utf-8").splitlines() if "=" in line)
     hashes = json.loads(args.hashes.read_text(encoding="utf-8"))
-    readers: Readers | AmmoReaders = (AmmoReaders(args.cache) if args.ammo_only
-                                      else Readers(args.cache))
+    readers: Readers | AmmoReaders | FeedReaders
+    if args.feed_only:
+        readers = FeedReaders(args.cache)
+    elif args.ammo_only:
+        readers = AmmoReaders(args.cache)
+    else:
+        readers = Readers(args.cache)
     started = time.monotonic()
     for video_id in args.ids or sorted(videos):
         marker = args.out / f"{video_id}.done"

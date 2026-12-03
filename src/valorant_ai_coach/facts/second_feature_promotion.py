@@ -90,6 +90,9 @@ class FeedArrival:
     victim_team: str
     recorder_killer: bool = False
     recorder_victim: bool = False
+    # An ally elimination entry read in two consecutive reads with no local-player
+    # frame on any killer end of the feed: the killer was a teammate.
+    unframed: bool = False
 
 
 _OTHER_TEAM = {"ally": "enemy", "enemy": "ally"}
@@ -137,8 +140,28 @@ def feed_arrivals(
             return ["killer"]
         return []
 
+    reads = [obs for obs in series if obs.feed is not None]
+    index = {obs.sec: i for i, obs in enumerate(reads)}
+
+    def unframed(sec: float, team: str) -> bool:
+        """The arrival's read and the next one (within ``repeat_sec``): no killer end
+        framed anywhere in the feed, and at least as many ally entries in the next
+        read, so the new entry was read twice without the local player's frame."""
+        if team != "ally":
+            return False
+        i = index[sec]
+        if i + 1 >= len(reads) or reads[i + 1].sec - sec > repeat_sec:
+            return False
+        now, after = reads[i].feed or (), reads[i + 1].feed or ()
+        if any(kill.recorder_killer for kill in (*now, *after)):
+            return False
+        return sum(k.killer_team == "ally" for k in after) >= sum(
+            k.killer_team == "ally" for k in now
+        )
+
     out = [
-        FeedArrival(sec, "elimination", team, _OTHER_TEAM[team])
+        FeedArrival(sec, "elimination", team, _OTHER_TEAM[team],
+                    unframed=unframed(sec, team))
         for sec, team in _arrivals(series, killer, repeat_sec)
     ]
     for sec, side in _arrivals(series, highlight, repeat_sec):
@@ -257,9 +280,12 @@ class SecondFeatureReport:
         }
 
 
-def load_records(path: Path, ammo_path: Path | None = None) -> list[SecondRecord]:
+def load_records(
+    path: Path, ammo_path: Path | None = None, feed_path: Path | None = None,
+) -> list[SecondRecord]:
     """Read ``extract_second_features.py`` output (.jsonl or .jsonl.gz); ``ammo_path``
-    (#169 ``--ammo-only`` rows) adds the reserve count by native sample identity."""
+    (#169 ``--ammo-only`` rows) adds the reserve count and ``feed_path``
+    (``--feed-only`` rows) replaces the kill feed, by native sample identity."""
     if path.suffix == ".gz":
         import gzip
         import tempfile
@@ -269,8 +295,8 @@ def load_records(path: Path, ammo_path: Path | None = None) -> list[SecondRecord
         with tempfile.TemporaryDirectory() as directory:
             plain = Path(directory) / "features.jsonl"
             plain.write_text(text, encoding="utf-8")
-            return load_second_records(plain, ammo_path)
-    return load_second_records(path, ammo_path)
+            return load_second_records(plain, ammo_path, feed_path)
+    return load_second_records(path, ammo_path, feed_path)
 
 
 def load_frame_refs(path: Path) -> dict[float, str]:
@@ -990,6 +1016,19 @@ class SecondFeaturePromoter:
                 and self._recorder_live(view, low, high)
             ):
                 actor = "player"
+            elif (
+                team == "enemy" and mark is None and entry is not None and entry.unframed
+                and not any(
+                    a.kind == "highlight" and a.recorder_killer
+                    and low - self.policy.feed_match_window_sec <= a.sec
+                    <= high + self.policy.feed_match_window_sec
+                    for a in feed_new
+                )
+            ):
+                # The feed names a teammate: an ally killer end read twice without the
+                # local player's frame, and no framed killer entry near the drop.
+                actor = "ally"
+                report.counts["kills_by_teammate"] += 1
             attributes: dict[str, Any] = {
                 "victim_team": team,
                 "drop_bracket_sec": [low, high],
@@ -1001,6 +1040,8 @@ class SecondFeaturePromoter:
             if entry is not None:
                 attributes["feed_sec"] = entry.sec
                 attributes["kill_feed_killer_team"] = entry.killer_team
+            if actor == "ally":
+                attributes["kill_feed_attribution"] = "teammate_unframed"
             feed_ref = None if arrival is None else self._feed_refs.get(arrival)
             refs = tuple(dict.fromkeys(
                 ref for ref in (self._refs.get(high), feed_ref) if ref

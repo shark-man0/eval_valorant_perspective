@@ -295,11 +295,9 @@ class FactBuilder:
                             [*provenance, *(str(e["event_id"]) for e in before)],
                         )
                     continue
-                earlier_eliminations = [
-                    candidate
-                    for candidate in events[:index]
-                    if candidate["type"] in {"kill", "player_death"}
-                ]
+                earlier_eliminations = self._earlier_eliminations(events, index)
+                if earlier_eliminations is None:
+                    continue  # the elimination order around this death is not known
                 add(
                     "first_death_by_player",
                     not earlier_eliminations,
@@ -328,11 +326,9 @@ class FactBuilder:
                         provenance,
                     )
             elif event_type == "kill":
-                earlier_eliminations = [
-                    candidate
-                    for candidate in events[:index]
-                    if candidate["type"] in {"kill", "player_death"}
-                ]
+                order = self._earlier_eliminations(events, index)
+                order_known = order is not None
+                earlier_eliminations = order or []
                 by_player = str(event.get("actor", "")) == "player"
                 proof = attributes.get("evidence_provenance")
                 # Every elimination of the Round is an Event (kill feed or top-bar
@@ -342,8 +338,9 @@ class FactBuilder:
                     and proof.get("elimination_coverage") in {"kill_feed", "top_bar_alive_counts"}
                     # Two eliminations read in the same interval without an order.
                     and not attributes.get("order_ambiguous")
+                    and order_known
                 )
-                if by_player and not attributes.get("order_ambiguous"):
+                if by_player and not attributes.get("order_ambiguous") and order_known:
                     add(
                         "first_kill_by_player",
                         not earlier_eliminations,
@@ -556,6 +553,42 @@ class FactBuilder:
         if not math.isfinite(value) or not 0.0 <= value <= 1.0:
             return 0.0
         return float(value)
+
+    @staticmethod
+    def _earlier_eliminations(
+        events: list[dict[str, Any]], index: int,
+    ) -> list[dict[str, Any]] | None:
+        """Eliminations before ``events[index]``, or None when their order is not
+        known. The top-bar time orders them; two at the same time are ordered by
+        their kill-feed entries (or as the producer listed them when one has no
+        entry); a kill-feed order against the top-bar order, or two entries from the
+        same kill-feed read at the same time, leave the order unknown."""
+        event = events[index]
+        time = float(event["time_sec"])
+        feed = event.get("attributes", {}).get("feed_sec")
+        earlier = []
+        for other_index, other in enumerate(events):
+            if other_index == index or other["type"] not in {"kill", "player_death"}:
+                continue
+            other_time = float(other["time_sec"])
+            other_feed = other.get("attributes", {}).get("feed_sec")
+            by_feed = None
+            if feed is not None and other_feed is not None and float(other_feed) != float(feed):
+                by_feed = float(other_feed) < float(feed)
+            if other_time == time:
+                if by_feed is not None:
+                    before = by_feed
+                elif feed is not None and other_feed is not None:
+                    return None  # read in the same kill-feed read: no order
+                else:
+                    before = other_index < index  # as the producer ordered them
+            else:
+                before = other_time < time
+                if by_feed is not None and by_feed != before:
+                    return None
+            if before:
+                earlier.append(other)
+        return earlier
 
     @staticmethod
     def _eliminations_seen_alive(

@@ -68,7 +68,7 @@ def measure(
     inputs: Sequence[tuple[str, str, Path]], output: Path,
     features: Sequence[Path] = (), catalog: Path | None = None,
     coach_model: str | None = None, motion: Sequence[Path] = (), ammo: Sequence[Path] = (),
-    map_facts: Mapping[str, Path] | None = None,
+    map_facts: Mapping[str, Path] | None = None, feed: Sequence[Path] = (),
 ) -> dict[str, Any]:
     """``coach_model`` runs the OpenAI coach (API key required); otherwise the offline
     coach, whose GOOD/IMPROVE are never formal (only Rule Engine decisions are)."""
@@ -77,6 +77,7 @@ def measure(
     by_sha = {str(records_source_sha256(path)): path for path in features}
     motion_by_sha = {_motion_sha(path): path for path in motion}
     ammo_by_sha = {_motion_sha(path): path for path in ammo}
+    feed_by_sha = {_motion_sha(path): path for path in feed}
     rows: list[dict[str, Any]] = []
     for name, kind, path, sha in unique:
         started = time.perf_counter()
@@ -89,6 +90,7 @@ def measure(
             second_features_path=by_sha.get(sha),
             engagement_motion_path=motion_by_sha.get(sha),
             ammo_path=ammo_by_sha.get(sha),
+            feed_path=feed_by_sha.get(sha),
             coach=None if coach_model is None else openai_coach(coach_model),
             development_map_facts_path=(map_facts or {}).get(name),
         )
@@ -262,6 +264,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--replay", type=_pair, action="append", default=[])
     parser.add_argument("--ammo", type=Path, action="append", default=[],
                         help="#169 --ammo-only の出力（SHA-256で自動対応）")
+    parser.add_argument("--feed", type=Path, action="append", default=[],
+                        help="--feed-only の出力（キルフィードの再読、SHA-256で自動対応）")
     parser.add_argument("--motion", type=Path, action="append", default=[],
                         help="#169 extract_engagement_motion.py の出力（SHA-256で自動対応）")
     parser.add_argument("--features", type=Path, action="append", default=[],
@@ -278,7 +282,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not inputs:
         parser.error("--timeline か --replay を1件以上指定してください")
     summary = measure(inputs, args.output, args.features, args.catalog, args.coach_model,
-                      args.motion, args.ammo, dict(args.map_facts))
+                      args.motion, args.ammo, dict(args.map_facts), args.feed)
     print(json.dumps({k: summary[k] for k in ("coach", "inputs", "distinct_sources", "totals",
                                               "independent_signal_checks",
                                               "rules_ready_for_api")},
