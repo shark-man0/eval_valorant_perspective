@@ -57,6 +57,7 @@ class FeedKill:
     victim: str | None
     recorder_killer: bool
     recorder_victim: bool
+    weapon_px: int | None = None  # width of the weapon icon (kill_feed_v2 re-read)
 
 
 @dataclass(frozen=True)

@@ -315,6 +315,11 @@ def test_kill_feed_entry_teams_and_local_player_highlight(knowledge) -> None:
     # Without reference assets the entries are read without portrait identities.
     assert [(e.recorder_killer, e.victim) for e in KillFeedReader().read(feed)] == [
         (True, None), (False, None), (False, None)]
+    # The weapon icon: the widest white silhouette between the portraits.
+    weapon = feed.copy()
+    weapon[110:124, 150:228] = (255, 255, 255)  # a rifle-sized icon, 78 px
+    weapon[112:122, 120:126] = (255, 255, 255)  # a name glyph
+    assert [e.weapon_width for e in reader.read(weapon)][2] == 78
     # A thick yellowish background along a band is not a frame.
     background = np.zeros((height, width, 3), np.uint8)
     background[:, :] = frame_bgr
