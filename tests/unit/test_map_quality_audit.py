@@ -87,3 +87,18 @@ def test_canonical_comparison_uses_the_same_instant_and_retains_pixel_uncertaint
     counts, _ = compare({"segments": [[first]]}, {"segments": [[second]]},
                         {"sample": {"sample": sample}})
     assert counts["pixel_identity_unverified"] == 1
+
+
+def test_ring_center_review_is_measured_without_assigning_unknown_identity():
+    row = point(0, [10, 10])
+    key = row["sample"]["sample_sha256"]
+    report = {"segments": [[row]], "ring_complement": {
+        "added_evidence": {key: {"center_frame_px": [5, 5]}},
+    }}
+    common = {"index": 1, "sample_ref": key, "report_sha256": "f" * 64,
+              "reviewer": "AI_VISUAL", "center_frame_px": [8, 9]}
+    result = review_metrics([{**common, "role": "SELF"}], {1: (report, "f" * 64)})
+    assert result["AI_VISUAL"]["center_errors_px"] == [5]
+    result = review_metrics([{**common, "role": "UNKNOWN"}], {1: (report, "f" * 64)})
+    assert result["AI_VISUAL"]["center_errors_px"] == []
+    assert result["AI_VISUAL"]["wrong_selection_fraction_on_known_reviews"] is None
