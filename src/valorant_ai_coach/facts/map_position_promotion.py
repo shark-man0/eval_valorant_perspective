@@ -38,12 +38,13 @@ What this module decides, and what it refuses to infer:
   position or instantaneous speed is produced: one sample per second cannot show how
   the player moved between samples. The run-speed limit is used only as an upper bound
   to reject impossible neighbours.
-* **Site entry.** A position ``inside`` a plant Zone whose previous position is not in that
-  Zone. The latest earlier position of the run, at most ``entry_lookback_seconds`` before,
-  that is ``inside`` a Zone decides where the player came from: an ``approach``, ``mid``
-  or ``spawn`` Zone, or a Zone of another site, confirms the entry. A ``site_side`` Zone
-  of the same site, or no Zone at all, does not: such arrivals are listed under
-  ``diagnostics.site_arrivals_unconfirmed`` only.
+* **Site entry.** A position definitely in a site (``_site_place``: a plant Zone, a
+  whole-site region of ``SiteAreas`` or a callout "Site" region) whose previous position
+  of the run is not in that site. The latest earlier position of the run, at most
+  ``entry_lookback_seconds`` before, whose place is definite decides where the player
+  came from: an ``approach``, ``mid`` or ``spawn`` region, or another site, confirms the
+  entry. A ``site_side`` region, no definite place, or a run that starts in the site
+  does not: such arrivals are listed under ``diagnostics.site_arrivals_unconfirmed`` only.
 
 Confidence values come from a calibration file
 (``scripts/map_canonical/calibrate_positions.py``): for each support kind, the Wilson 95%
