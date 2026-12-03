@@ -33,7 +33,11 @@ from valorant_ai_coach.temporal.map_canonical_pass import (
     build_report,
     to_reference,
 )
-from valorant_ai_coach.temporal.map_self_marker import MarkerModel, patch_features
+from valorant_ai_coach.temporal.map_self_marker import (
+    MarkerModel,
+    patch_features,
+    refine_centre,
+)
 from valorant_ai_coach.temporal.map_self_trajectory import (
     VERSION,
     Frame,
@@ -153,9 +157,14 @@ def main(argv: list[str] | None = None) -> int:
         if row["candidate"] is not None:
             item.update(roi_px=row["roi_px"], score=round(row["score"], 4), link=row["link"],
                         run=row["run"])
+        if row["measured"]:
+            # The tracked candidate's centre, refined to sub-pixel precision.
+            dx, dy = refine_centre(data["patches"][f, row["candidate"]])
+            item["roi_px"] = [round(row["roi_px"][0] + dx, 2), round(row["roi_px"][1] + dy, 2)]
+            item["candidate_px"] = row["roi_px"]
         if row["measured"] and mode is not None:
             item["map_reference_px"] = [round(v, 2) for v in to_reference(
-                modes.modes[mode], row["roi_px"])]
+                modes.modes[mode], item["roi_px"])]
             counts["measured"] += 1
         elif row["measured"]:
             item["measured"] = False

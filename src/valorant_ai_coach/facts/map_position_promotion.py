@@ -89,6 +89,9 @@ class MapGeometry:
         return cls(map_id, name.strip().lower().replace(" ", "_"), scale)
 
 
+TRACK_METHOD = "self_marker_track"
+
+
 @dataclass(frozen=True)
 class PromotionSettings:
     max_step_m: float = 8.0  # one second of running (6.75 m/s) plus measurement tolerance
@@ -102,6 +105,12 @@ class PromotionSettings:
     # against ground truth; it sets the Zone boundary margin and the extra displacement a
     # change must show.
     method_disagreement_m: float = 1.25
+    # Zone margin for positions read by the learned marker track (``self_marker_track``).
+    # Its sub-pixel centres jitter by about 0.14 m per axis between 5 Hz frames, so
+    # three standard deviations radially are about 0.42 m; 0.6 m leaves room for the
+    # registration. Only 0.2% of tracked positions lie more than 0.55 m off the floor.
+    # Positions of other methods keep ``method_disagreement_m``.
+    track_margin_m: float = 0.6
     # How far back a plant arrival may look for the last definite Zone it came from.
     entry_lookback_seconds: int = 5
 
@@ -372,7 +381,6 @@ def position_candidates(
     rules = settings or PromotionSettings()
     alias = dict(aliases or {})
     zone_set = _Zones(zones) if zones is not None else None
-    margin_px = rules.method_disagreement_m * geometry.reference_px_per_m
     states = {row["timestamp"]: row for row in timeline["seconds"]}
     round_of: dict[int, int] = {}
     for number, start, end in confirmed_rounds:
@@ -416,6 +424,9 @@ def position_candidates(
         confidence = calibration.get(method_key)
         eligible = (support != ISOLATED and confidence is not None
                     and confidence >= rules.min_confidence)
+        margin_m = (rules.track_margin_m if TRACK_METHOD in methods
+                    else rules.method_disagreement_m)
+        margin_px = margin_m * geometry.reference_px_per_m
         if zone_set is not None:
             zone_status, zone_name, margin = zone_set.classify(point, margin_px)
         else:  # the report's own Zone candidate, classified with the report's margin
@@ -453,7 +464,7 @@ def position_candidates(
                 area_margin / geometry.reference_px_per_m, 2)),
             "zone_boundary_distance_m": (None if margin is None
                                          else round(margin / geometry.reference_px_per_m, 2)),
-            "support": support,
+            "zone_margin_m": margin_m, "support": support,
             "support_detail": method_key, "confidence": confidence, "eligible": eligible,
             "spatial_context_available": eligible,
             "evidence_refs": [f"sample:{point['sample']['sample_sha256']}"],

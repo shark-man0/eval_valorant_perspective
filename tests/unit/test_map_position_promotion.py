@@ -445,3 +445,19 @@ def test_entry_from_an_approach_region_into_a_whole_site_region(tmp_path: Path) 
             for e in entries] == [(11, 12, "A", "approach")]
     assert {p["sec"]: p["area_status"] for p in result["positions"]} == {
         10: "inside", 11: "inside", 12: "inside"}
+
+
+def test_tracked_positions_use_the_narrower_track_margin(tmp_path: Path) -> None:
+    areas, overrides = _areas(tmp_path)
+    points = {}
+    for sec, methods in ((10, ["self_marker_track"]), (11, ["map_library_rim"])):
+        point = _point(sec, (31, 20), methods)  # 0.9 m from the A Main / A Site outline
+        point["reference_sha256"] = "ref"
+        points[sec] = point
+    cal = {**CAL, "temporally_supported:self_marker_track": 0.83}
+    result = position_candidates(_report(points), _timeline(range(0, 20)), [(1, 0, 19)],
+                                 GEO, calibration=cal, site_areas=areas,
+                                 role_overrides=overrides)
+    status = {p["sec"]: (p["area_status"], p["zone_margin_m"]) for p in result["positions"]}
+    assert status[10] == ("inside", 0.6)
+    assert status[11] == ("boundary", 1.25)

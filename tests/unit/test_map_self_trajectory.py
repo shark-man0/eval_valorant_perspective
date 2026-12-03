@@ -118,3 +118,14 @@ def test_model_rejects_other_feature_versions(tmp_path: Path) -> None:
         np.savez(handle, feature_version="other", layers=0, mean=np.zeros(1), scale=np.ones(1))
     with pytest.raises(ValueError):
         marker.MarkerModel.load(path)
+
+
+def test_refine_centre_moves_toward_the_ring_by_less_than_a_pixel() -> None:
+    roi = np.full((80, 80, 3), (110, 110, 110), np.uint8)
+    # Ring centred at (40.5, 40) drawn with sub-pixel precision (shift=2: quarter pixels).
+    cv2.circle(roi, (162, 160), 34, (150, 215, 230), 2, lineType=cv2.LINE_AA, shift=2)
+    dx, dy = marker.refine_centre(marker.patch_at(roi, 40, 40))
+    assert 0.2 <= dx <= 0.8 and dy == 0.0
+    centred = np.full((80, 80, 3), (110, 110, 110), np.uint8)
+    cv2.circle(centred, (160, 160), 34, (150, 215, 230), 2, lineType=cv2.LINE_AA, shift=2)
+    assert marker.refine_centre(marker.patch_at(centred, 40, 40)) == (0.0, 0.0)
