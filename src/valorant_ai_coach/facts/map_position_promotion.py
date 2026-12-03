@@ -252,7 +252,8 @@ class SiteAreas:
     do not overlap each other; the older, smaller Zones (plant, interiors) lie inside
     them and keep their own classification, so the two layers form a hierarchy rather
     than a conflict. A point closer than the margin to a site's outline (the outline of
-    the union, not the lines between its parts) is ``boundary``.
+    the union, not the lines between its parts) is ``boundary``. A completion group
+    (``semantic_parent``) is merged into its parent region.
     """
 
     def __init__(self, regions: Sequence[tuple[str, str, str | None, Any]]) -> None:
@@ -270,16 +271,31 @@ class SiteAreas:
         polygons = {m["map_id"]: (m["reference_sha256"], m["polygons"])
                     for m in registry["maps"]}
         by_name = {m["map"]: m["map_id"] for m in roles["maps"]}
-        areas: dict[str, list[tuple[str, str, str | None, Any]]] = {}
+        # A group with a ``semantic_parent`` completes that region (floor the parent
+        # left unassigned): it is merged into the parent, so the seam between them is
+        # not an outline.
+        merged: dict[tuple[str, str], dict[str, Any]] = {}
+        order: list[tuple[str, str]] = []
         for group in roles["groups"]:
+            key = (group["map"], group.get("semantic_parent") or group["name"])
+            if key not in merged:
+                merged[key] = {"map": group["map"], "name": key[1], "role": group["role"],
+                               "site": group.get("site"), "keys": []}
+                order.append(key)
+            elif merged[key]["role"] != group["role"]:
+                raise ValueError(f"Completion of {key[1]} has another role")
+            merged[key]["keys"].extend(group["polygon_keys"])
+        areas: dict[str, list[tuple[str, str, str | None, Any]]] = {}
+        for key in order:
+            group = merged[key]
             map_id = by_name[group["map"]]
             reference, shapes = polygons[map_id]
-            missing = [k for k in group["polygon_keys"] if k not in shapes]
+            missing = [k for k in group["keys"] if k not in shapes]
             if missing:
                 raise ValueError(f"Region {group['name']} names unknown polygons: {missing}")
-            union = unary_union([Polygon(shapes[k]) for k in group["polygon_keys"]])
+            union = unary_union([Polygon(shapes[k]) for k in group["keys"]])
             areas.setdefault(reference, []).append(
-                (group["name"], group["role"], group.get("site"), union))
+                (group["name"], group["role"], group["site"], union))
         overrides: dict[tuple[str, str], tuple[str, str | None]] = {}
         for row in roles["polygon_roles"]:
             overrides[(row["map_id"], row["name"])] = (row["role"], row.get("site"))
@@ -305,12 +321,16 @@ class SiteAreas:
         sites = [g.boundary.distance(here) for _, role, _, g in self.regions
                  if role in ("site", "plant")]
         nearest_site = min(sites, default=None)
-        covering = [(n, r, s) for n, r, s, g in self.regions if g.covers(here)]
+        covering = [(n, r, s, g) for n, r, s, g in self.regions if g.covers(here)]
         if nearest_site is not None and nearest_site < margin_px:
             return "boundary", None, nearest_site
-        if len(covering) == 1:
-            return "inside", covering[0], nearest_site
-        return ("outside_registered" if not covering else "boundary"), None, nearest_site
+        if not covering:
+            return "outside_registered", None, nearest_site
+        # On a line two regions share (not near a site), the region whose interior holds
+        # the point wins, else the first in file order: the roles file's rule.
+        inner = [c for c in covering if c[3].contains(here)]
+        n, r, s, _ = (inner or covering)[0]
+        return "inside", (n, r, s), nearest_site
 
 
 def zone_role(name: str) -> tuple[str, str | None]:

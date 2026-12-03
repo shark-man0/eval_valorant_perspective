@@ -388,6 +388,8 @@ def _areas(tmp_path: Path):
         "A Site (part 02)": [[80, 0], [100, 0], [100, 40], [80, 40]],
         "a_plant": [[60, 10], [70, 10], [70, 30], [60, 30]],
         "Mid Hall": [[200, 0], [240, 0], [240, 40], [200, 40]],
+        "A Site [v5 completion] (v5)": [[100, 0], [110, 0], [110, 40], [100, 40]],
+        "Mid Top": [[240, 0], [280, 0], [280, 40], [240, 40]],
     }}]}
     roles = {
         "maps": [{"map": "Test", "map_id": "map-a"}],
@@ -396,6 +398,12 @@ def _areas(tmp_path: Path):
              "polygon_keys": ["A Main"]},
             {"map": "Test", "name": "A Site", "role": "site", "site": "A",
              "polygon_keys": ["A Site", "A Site (part 02)"]},
+            {"map": "Test", "name": "Mid Hall", "role": "approach", "site": None,
+             "polygon_keys": ["Mid Hall"]},
+            {"map": "Test", "name": "Mid Top", "role": "mid", "site": None,
+             "polygon_keys": ["Mid Top"]},
+            {"map": "Test", "name": "A Site [v5 completion]", "role": "site", "site": "A",
+             "semantic_parent": "A Site", "polygon_keys": ["A Site [v5 completion] (v5)"]},
         ],
         "polygon_roles": [{"map_id": "map-a", "name": "Mid Hall", "role": "approach",
                            "site": "A"}],
@@ -415,6 +423,11 @@ def test_whole_site_regions_are_a_hierarchy_over_the_plant_zone(tmp_path: Path) 
     assert layer.classify((10, 20), 5)[0:2] == ("inside", ("A Main", "approach", "A"))
     assert layer.classify((150, 20), 5)[0] == "outside_registered"
     assert overrides[("map-a", "Mid Hall")] == ("approach", "A")
+    # A completion is merged into its parent: no outline at x = 100.
+    assert layer.classify((100, 20), 5)[0:2] == ("inside", ("A Site", "site", "A"))
+    assert len(layer.regions) == 4
+    # A line shared by two regions away from any site goes to the first in file order.
+    assert layer.classify((240, 20), 5)[0:2] == ("inside", ("Mid Hall", "approach", None))
 
 
 def test_entry_from_an_approach_region_into_a_whole_site_region(tmp_path: Path) -> None:
