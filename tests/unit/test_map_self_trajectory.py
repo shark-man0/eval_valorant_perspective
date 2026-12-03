@@ -129,3 +129,23 @@ def test_refine_centre_moves_toward_the_ring_by_less_than_a_pixel() -> None:
     centred = np.full((80, 80, 3), (110, 110, 110), np.uint8)
     cv2.circle(centred, (160, 160), 34, (150, 215, 230), 2, lineType=cv2.LINE_AA, shift=2)
     assert marker.refine_centre(marker.patch_at(centred, 40, 40)) == (0.0, 0.0)
+
+
+def test_refine_centre_is_not_pulled_by_the_view_pointer() -> None:
+    roi = np.full((80, 80, 3), (110, 110, 110), np.uint8)
+    cv2.circle(roi, (160, 160), 34, (150, 215, 230), 2, lineType=cv2.LINE_AA, shift=2)
+    pointer = np.array([[48, 36], [48, 44], [56, 40]], np.int32)  # view direction: +x
+    cv2.fillPoly(roi, [pointer], (150, 215, 230))
+    x, y, _ = marker.candidate_centres(marker.ring_votes(marker.channels(roi)[0]))[0]
+    dx, dy = marker.refine_centre(marker.patch_at(roi, x, y))
+    assert abs(x + dx - 40) < abs(x - 40) or x == 40
+    assert abs(x + dx - 40) <= 0.5 and abs(y + dy - 40) <= 0.5
+
+
+def test_refine_centre_returns_to_the_portrait_from_a_neighbouring_gold_disc() -> None:
+    roi = np.full((80, 80, 3), (110, 110, 110), np.uint8)
+    cv2.circle(roi, (40, 40), 6, (60, 80, 150), -1)  # portrait
+    cv2.circle(roi, (160, 160), 34, (150, 215, 230), 2, lineType=cv2.LINE_AA, shift=2)
+    cv2.circle(roi, (40, 27), 5, (150, 215, 230), -1)  # pale gold disc above the ring
+    dx, dy = marker.refine_centre(marker.patch_at(roi, 40, 34))  # centre pulled 6 px up
+    assert abs(dx) <= 0.5 and abs(34 + dy - 40) <= 0.6

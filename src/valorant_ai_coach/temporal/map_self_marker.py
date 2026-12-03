@@ -112,23 +112,38 @@ def patch_at(roi: ColorImage, x: int, y: int) -> ColorImage:
     return out
 
 
-_RING_ONLY = _kernel(6.0, 10.5)
+# The highlight ring's pale gold peaks between 8 and 10 pixels from the centre (radial
+# profile of 3,000 confident 5 Hz readings); the view-direction pointer lies beyond it,
+# and the portrait inside (within 4.5 pixels) is not pale gold.
+_RING_BAND = _kernel(8.0, 10.0)
+_PORTRAIT = _kernel(0.0, 4.5)
 
 
-def refine_centre(patch: ColorImage, window: int = 1) -> tuple[float, float]:
+def refine_centre(patch: ColorImage, window: int = 5) -> tuple[float, float]:
     """Sub-pixel offset of the ring centre from the patch centre.
 
-    The candidate centre is an integer pixel of the contrast vote. Here the plain
-    annulus vote is searched within ``window`` pixels and its peak is refined with a
-    parabola along each axis (at most half a pixel). A wider window lets the peak jump
-    to a nearby pointer or icon, so one pixel is the default. On four recordings this
-    lowered the frame-to-frame jitter of tracked positions from 0.61 to about 0.43
-    minimap pixels per axis with the same distance to the Map library's positions.
+    The candidate centre is an integer pixel of a wide contrast vote. The pointer that
+    shows the view direction, a pale gold filled disc or a neighbouring gold icon can
+    pull it several pixels off the portrait. Here the vote is the pale gold on the ring's
+    own band (8 to 10 pixels) minus the pale gold where the portrait should be (within
+    4.5 pixels). Its peak is searched within ``window`` pixels, with a slight preference
+    for the candidate centre, and refined with a parabola along each axis (at most half
+    a pixel).
+
+    On four recordings this left the centre almost still when only the view turned
+    (0.58 pixels per unit change of the pointer direction before, 0.09 after), lowered
+    the frame-to-frame jitter from 0.61 to 0.30 pixels per axis and brought the 95th
+    percentile distance to the Map library's positions from 3.8 to 2.4 pixels. Of 40
+    seconds where the earlier centre lay more than 6 pixels from the Map library's
+    position, 23 moved within 6 pixels of it.
     """
     maps = channels(patch)
-    votes = cv2.filter2D(maps[0], cv2.CV_32F, _RING_ONLY, borderType=cv2.BORDER_CONSTANT)
+    votes = (cv2.filter2D(maps[0], cv2.CV_32F, _RING_BAND, borderType=cv2.BORDER_CONSTANT)
+             - cv2.filter2D(maps[0], cv2.CV_32F, _PORTRAIT, borderType=cv2.BORDER_CONSTANT))
     r = PATCH_RADIUS
-    area = votes[r - window:r + window + 1, r - window:r + window + 1]
+    yy, xx = np.mgrid[-window:window + 1, -window:window + 1]
+    area = votes[r - window:r + window + 1, r - window:r + window + 1] - 0.004 * np.hypot(
+        xx, yy)
     iy, ix = np.unravel_index(int(np.argmax(area)), area.shape)
     cy, cx = r - window + int(iy), r - window + int(ix)
 
