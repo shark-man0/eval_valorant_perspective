@@ -838,3 +838,26 @@ def test_a_utility_hold_is_traced_and_gaps_or_view_changes_reject_it():
     Timeline_seconds[105]["camera_state"] = {"value": "REMOTE", "status": "OBSERVED"}
     result, report = augment(bundle, _utility_records({s: 0.0 for s in range(100, 140)}))
     assert _uses(result) == [] and report.rejected["utility_hold_view_interrupted"] == 1
+
+
+def test_new_entries_of_one_read_are_ordered_by_row_and_judged_one_by_one():
+    from valorant_ai_coach.facts.second_feature_promotion import feed_arrivals
+
+    mine_old = FeedKill("ally", "enemy", "Jett", True, False)  # the recorder's earlier kill
+    mate = FeedKill("ally", "enemy", "Sova", False, False)
+    enemy = FeedKill("enemy", "ally", "Fade", False, False)
+    series = [
+        observation(10, feed=(mine_old,)).observation,
+        observation(11, feed=(mine_old, enemy, mate)).observation,  # two new entries
+        observation(12, feed=(mine_old, enemy, mate)).observation,
+    ]
+    arrivals = [a for a in feed_arrivals(series) if a.kind == "elimination"]
+    assert [(a.sec, a.killer_team, a.row) for a in arrivals] == [
+        (10.4, "ally", 0), (11.4, "enemy", 1), (11.4, "ally", 2)]
+    # The older framed entry on screen does not hide that the new one has no frame.
+    assert [a.unframed for a in arrivals] == [False, False, True]
+    # Framed in the next read: the recorder's own kill.
+    framed = [*series[:2], observation(12, feed=(
+        mine_old, enemy, FeedKill("ally", "enemy", "Sova", True, False))).observation]
+    assert [a.unframed for a in feed_arrivals(framed) if a.kind == "elimination"] == [
+        False, False, False]
