@@ -20,6 +20,7 @@ from typing import Any
 from valorant_ai_coach.facts.map_position_promotion import (
     CalloutCells,
     MapGeometry,
+    SiteAreas,
     position_candidates,
 )
 
@@ -60,8 +61,14 @@ def main() -> None:
     parser.add_argument("--knowledge", type=Path, required=True)
     parser.add_argument("--callout-cells", type=Path,
                         help="callout_cells_index.json from build_callout_cells.py")
+    parser.add_argument("--site-areas", type=Path,
+                        help="Roles file whose groups make whole-site and approach regions")
+    parser.add_argument("--site-area-zones", type=Path,
+                        help="Zone file holding the polygons named by --site-areas")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if bool(args.site_areas) != bool(args.site_area_zones):
+        raise SystemExit("--site-areas and --site-area-zones go together")
 
     report = _load(args.report)
     index = _load(args.index)
@@ -77,12 +84,15 @@ def main() -> None:
     map_id = report["segments"][0][0]["map_id"]
     row = maps[map_id]
     geometry = MapGeometry.from_knowledge(map_id, row[1], row[4])
+    areas, overrides = (SiteAreas.load(args.site_areas, args.site_area_zones)
+                        if args.site_areas else (None, None))
     result = position_candidates(
         report, {"seconds": index["seconds"]}, confirmed_rounds(evaluation), geometry,
         calibration=calibration["confidence"], aliases=plant_aliases(registry),
         zones=zone_polygons(registry),
         callout_cells=(CalloutCells.load_index(args.callout_cells)
-                       if args.callout_cells else None))
+                       if args.callout_cells else None),
+        site_areas=areas, role_overrides=overrides)
     result["provenance"] = {
         "report_sha256": hashlib.sha256(args.report.read_bytes()).hexdigest(),
         "evaluation_sha256": hashlib.sha256(args.evaluation.read_bytes()).hexdigest(),
@@ -91,6 +101,11 @@ def main() -> None:
         "callout_cells_index_sha256": (
             hashlib.sha256(args.callout_cells.read_bytes()).hexdigest()
             if args.callout_cells else None),
+        "site_areas_sha256": (hashlib.sha256(args.site_areas.read_bytes()).hexdigest()
+                              if args.site_areas else None),
+        "site_area_zones_sha256": (
+            hashlib.sha256(args.site_area_zones.read_bytes()).hexdigest()
+            if args.site_area_zones else None),
     }
     args.output.write_text(json.dumps(result, ensure_ascii=False) + "\n", encoding="utf-8")
 

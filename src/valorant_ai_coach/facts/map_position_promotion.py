@@ -159,12 +159,23 @@ def _is_plant(zone_id: str | None) -> bool:
 def _site_place(position: Mapping[str, Any]) -> tuple[str | None, str | None]:
     """Where a position is relative to the sites, from Zones it is definitely inside.
 
-    ``("site", letter)``: in a plant Zone or a callout "Site" region. ``("site_side",
+    ``("site", letter)``: in a plant Zone, a whole-site region or a callout "Site"
+    region. The whole-site and approach regions (``SiteAreas``) come before the
+    unverified callout regions; a point on their outline is undecided. ``("site_side",
     letter)``: in another named part of that site's area. ``("outside", None)``: in an
     approach, mid or spawn region. ``(None, None)``: no definite Zone.
     """
     if position.get("zone_status") == "inside" and position.get("zone_role") == "plant":
         return "site", position.get("zone_site")
+    if position.get("area_status") == "inside":
+        role, letter = position.get("area_role"), position.get("area_site")
+        if role in ("site", "plant"):
+            return "site", letter
+        if role in ("approach", "mid", "spawn"):
+            return "outside", None
+        return "site_side", letter
+    if position.get("area_status") == "boundary":
+        return None, None  # on the line between a site and its approach: undecided
     if position.get("callout_zone_status") == "inside":
         role, letter = position.get("callout_zone_role"), position.get("callout_site")
         if role in ("site", "plant"):
@@ -233,6 +244,75 @@ class CalloutCells:
         return "inside", str(region["name"]), margin
 
 
+class SiteAreas:
+    """Whole-site and approach regions of one reference image, with their roles.
+
+    The regions come from a roles file whose ``groups`` name, per map, the polygons of a
+    Zone file that together make one region (a site, an approach, a spawn). The regions
+    do not overlap each other; the older, smaller Zones (plant, interiors) lie inside
+    them and keep their own classification, so the two layers form a hierarchy rather
+    than a conflict. A point closer than the margin to a site's outline (the outline of
+    the union, not the lines between its parts) is ``boundary``.
+    """
+
+    def __init__(self, regions: Sequence[tuple[str, str, str | None, Any]]) -> None:
+        self.regions = list(regions)  # (name, role, site letter, shapely geometry)
+
+    @classmethod
+    def load(cls, roles_path: Path, zones_path: Path,
+             ) -> tuple[dict[str, SiteAreas], dict[tuple[str, str], tuple[str, str | None]]]:
+        """Regions per reference image and role overrides per (map_id, Zone name)."""
+        from shapely.geometry import Polygon
+        from shapely.ops import unary_union
+
+        roles = json.loads(roles_path.read_text(encoding="utf-8"))
+        registry = json.loads(zones_path.read_text(encoding="utf-8"))
+        polygons = {m["map_id"]: (m["reference_sha256"], m["polygons"])
+                    for m in registry["maps"]}
+        by_name = {m["map"]: m["map_id"] for m in roles["maps"]}
+        areas: dict[str, list[tuple[str, str, str | None, Any]]] = {}
+        for group in roles["groups"]:
+            map_id = by_name[group["map"]]
+            reference, shapes = polygons[map_id]
+            missing = [k for k in group["polygon_keys"] if k not in shapes]
+            if missing:
+                raise ValueError(f"Region {group['name']} names unknown polygons: {missing}")
+            union = unary_union([Polygon(shapes[k]) for k in group["polygon_keys"]])
+            areas.setdefault(reference, []).append(
+                (group["name"], group["role"], group.get("site"), union))
+        overrides: dict[tuple[str, str], tuple[str, str | None]] = {}
+        for row in roles["polygon_roles"]:
+            overrides[(row["map_id"], row["name"])] = (row["role"], row.get("site"))
+        for row in roles.get("reviewed_original_rows", []) + roles.get(
+                "recovered_unplaced_rows", []):
+            map_id = by_name.get(row["map"])
+            if map_id and row.get("role") in ROLES:
+                overrides.setdefault((map_id, row["region"]), (row["role"], row.get("site")))
+        return {reference: cls(regions) for reference, regions in areas.items()}, overrides
+
+    def classify(self, xy: Sequence[float], margin_px: float,
+                 ) -> tuple[str, tuple[str, str, str | None] | None, float | None]:
+        """Region of a point; the distance returned is to the nearest site outline.
+
+        Only a site's outline is uncertain ground: closer to it than the margin, the
+        point may be in the site or just outside it, so it is ``boundary``. Near the
+        outline of an approach that borders no site, the point is outside every site
+        either way, so it keeps its approach.
+        """
+        from shapely.geometry import Point
+
+        here = Point(xy)
+        sites = [g.boundary.distance(here) for _, role, _, g in self.regions
+                 if role in ("site", "plant")]
+        nearest_site = min(sites, default=None)
+        covering = [(n, r, s) for n, r, s, g in self.regions if g.covers(here)]
+        if nearest_site is not None and nearest_site < margin_px:
+            return "boundary", None, nearest_site
+        if len(covering) == 1:
+            return "inside", covering[0], nearest_site
+        return ("outside_registered" if not covering else "boundary"), None, nearest_site
+
+
 def zone_role(name: str) -> tuple[str, str | None]:
     """Role of a Zone and the site letter it belongs to, from its name only."""
     words = [w for w in re.split(r"[^a-z]+", name.lower()) if w]
@@ -261,6 +341,8 @@ def position_candidates(
     calibration: Mapping[str, float], aliases: Mapping[str, str] | None = None,
     settings: PromotionSettings | None = None, zones: ZoneSet | None = None,
     callout_cells: Mapping[str, CalloutCells] | None = None,
+    site_areas: Mapping[str, SiteAreas] | None = None,
+    role_overrides: Mapping[tuple[str, str], tuple[str, str | None]] | None = None,
 ) -> dict[str, Any]:
     """Per-second positions and hold/change/site-entry events, all development-only."""
     if (report.get("schema") != "development_recorder_map_path_v1"
@@ -282,6 +364,15 @@ def position_candidates(
         if len(points) != 1 or points[0].get("map_id") != geometry.map_id:
             continue
         observed[int(row["timestamp"])] = points[0]
+
+    overrides = role_overrides or {}
+
+    def role_of(name: str | None) -> tuple[str | None, str | None]:
+        """Role from the roles file when it names this Zone, else from the name."""
+        if not name:
+            return None, None
+        known = overrides.get((geometry.map_id, name))
+        return known if known is not None else zone_role(alias.get(name, name))
 
     positions: dict[int, dict[str, Any]] = {}
     for second, point in sorted(observed.items()):
@@ -310,15 +401,20 @@ def position_candidates(
         else:  # the report's own Zone candidate, classified with the report's margin
             zone_name = point.get("zone_candidate")
             zone_status, margin = ("inside" if zone_name else "report_unknown"), None
-        role, site = zone_role(alias.get(zone_name, zone_name)) if zone_name else (None, None)
+        role, site = role_of(zone_name)
         cells = (callout_cells or {}).get(point.get("reference_sha256") or "")
         if cells is not None:
             callout_status, callout_name, callout_margin = cells.classify(
                 point["map_reference_px"], margin_px)
         else:
             callout_status, callout_name, callout_margin = "no_callout_cells", None, None
-        callout_role, callout_site = (zone_role(callout_name) if callout_name
-                                      else (None, None))
+        callout_role, callout_site = role_of(callout_name)
+        layer = (site_areas or {}).get(point.get("reference_sha256") or "")
+        if layer is not None:
+            area_status, area, area_margin = layer.classify(point["map_reference_px"],
+                                                            margin_px)
+        else:
+            area_status, area, area_margin = "no_site_areas", None, None
         positions[second] = {
             "sec": second, "round_no": round_no, "map_id": geometry.map_id,
             "map_slug": geometry.slug,
@@ -330,6 +426,11 @@ def position_candidates(
             "callout_site": callout_site,
             "callout_boundary_distance_m": (None if callout_margin is None else round(
                 callout_margin / geometry.reference_px_per_m, 2)),
+            "area_id": _slug(area[0], geometry, {}) if area else None,
+            "area_status": area_status, "area_role": area[1] if area else None,
+            "area_site": area[2] if area else None,
+            "site_outline_distance_m": (None if area_margin is None else round(
+                area_margin / geometry.reference_px_per_m, 2)),
             "zone_boundary_distance_m": (None if margin is None
                                          else round(margin / geometry.reference_px_per_m, 2)),
             "support": support,
@@ -429,7 +530,8 @@ def position_candidates(
                 if _site_place(candidate)[0] is not None:
                     origin = candidate
                     break
-            target = b["zone_id"] if _is_plant(b["zone_id"]) else b["callout_zone_id"]
+            target = (b["zone_id"] if _is_plant(b["zone_id"])
+                      else b.get("area_id") or b["callout_zone_id"])
             if origin is None:
                 unconfirmed_arrival("from_unknown_zone", b["sec"], None, target)
                 continue
@@ -441,8 +543,10 @@ def position_candidates(
                     "type": "site_entry", "round_no": b["round_no"],
                     "before_sec": origin["sec"], "after_sec": b["sec"], "site": letter,
                     "zone_id": target,
-                    "from_zone_id": origin["callout_zone_id"] or origin["zone_id"],
-                    "from_zone_role": origin["callout_zone_role"] or origin["zone_role"],
+                    "from_zone_id": (origin.get("area_id") or origin["callout_zone_id"]
+                                     or origin["zone_id"]),
+                    "from_zone_role": (origin.get("area_role") or origin["callout_zone_role"]
+                                       or origin["zone_role"]),
                     "confidence": min(origin["confidence"], b["confidence"]),
                     "evidence_refs": origin["evidence_refs"] + b["evidence_refs"],
                 })
@@ -462,6 +566,8 @@ def position_candidates(
     for item in positions.values():
         if item["eligible"]:
             key = f"eligible_zone_{item['zone_status']}"
+            counts[key] = counts.get(key, 0) + 1
+            key = f"eligible_area_{item['area_status']}"
             counts[key] = counts.get(key, 0) + 1
     for item in positions.values():
         counts[f"support_{item['support_detail']}"] = (

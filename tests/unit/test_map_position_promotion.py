@@ -375,3 +375,60 @@ def test_callout_regions_follow_the_floor_and_never_cross_a_wall() -> None:
     assert set(np.unique(labels)) == {0, 1}
     boundary = module.boundary_distance(labels)
     assert boundary[15, 15] > boundary[23, 30]
+
+
+def _areas(tmp_path: Path):
+    import json
+
+    from valorant_ai_coach.facts.map_position_promotion import SiteAreas
+
+    zones = {"maps": [{"map_id": "map-a", "reference_sha256": "ref", "polygons": {
+        "A Main": [[0, 0], [40, 0], [40, 40], [0, 40]],
+        "A Site": [[40, 0], [80, 0], [80, 40], [40, 40]],
+        "A Site (part 02)": [[80, 0], [100, 0], [100, 40], [80, 40]],
+        "a_plant": [[60, 10], [70, 10], [70, 30], [60, 30]],
+        "Mid Hall": [[200, 0], [240, 0], [240, 40], [200, 40]],
+    }}]}
+    roles = {
+        "maps": [{"map": "Test", "map_id": "map-a"}],
+        "groups": [
+            {"map": "Test", "name": "A Main", "role": "approach", "site": "A",
+             "polygon_keys": ["A Main"]},
+            {"map": "Test", "name": "A Site", "role": "site", "site": "A",
+             "polygon_keys": ["A Site", "A Site (part 02)"]},
+        ],
+        "polygon_roles": [{"map_id": "map-a", "name": "Mid Hall", "role": "approach",
+                           "site": "A"}],
+    }
+    (tmp_path / "zones.json").write_text(json.dumps(zones), encoding="utf-8")
+    (tmp_path / "roles.json").write_text(json.dumps(roles), encoding="utf-8")
+    return SiteAreas.load(tmp_path / "roles.json", tmp_path / "zones.json")
+
+
+def test_whole_site_regions_are_a_hierarchy_over_the_plant_zone(tmp_path: Path) -> None:
+    areas, overrides = _areas(tmp_path)
+    layer = areas["ref"]
+    # The line between the two parts of A Site is not an outline: 80 is inside.
+    assert layer.classify((80, 20), 5)[0:2] == ("inside", ("A Site", "site", "A"))
+    # The shared outline of A Main and A Site is uncertain ground.
+    assert layer.classify((38, 20), 5)[0] == "boundary"
+    assert layer.classify((10, 20), 5)[0:2] == ("inside", ("A Main", "approach", "A"))
+    assert layer.classify((150, 20), 5)[0] == "outside_registered"
+    assert overrides[("map-a", "Mid Hall")] == ("approach", "A")
+
+
+def test_entry_from_an_approach_region_into_a_whole_site_region(tmp_path: Path) -> None:
+    areas, overrides = _areas(tmp_path)
+    points = {}
+    for sec, x in {10: 10, 11: 20, 12: 55}.items():
+        point = _point(sec, (x, 20), BOTH)
+        point["reference_sha256"] = "ref"
+        points[sec] = point
+    result = position_candidates(_report(points), _timeline(range(0, 20)), [(1, 0, 19)],
+                                 GEO, calibration=CAL, site_areas=areas,
+                                 role_overrides=overrides)
+    entries = [e for e in result["events"] if e["type"] == "site_entry"]
+    assert [(e["before_sec"], e["after_sec"], e["site"], e["from_zone_role"])
+            for e in entries] == [(11, 12, "A", "approach")]
+    assert {p["sec"]: p["area_status"] for p in result["positions"]} == {
+        10: "inside", 11: "inside", 12: "inside"}
