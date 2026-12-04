@@ -24,7 +24,7 @@ What this module decides, and what it refuses to infer:
   (``zone_role``): ``plant``, ``approach`` (main, lobby, long, link and similar ways in),
   ``mid``, ``spawn`` or ``site_side`` (a named part of a site, or a name that does not
   say).
-* **Runs.** Holds, changes and entries are built only from eligible positions of the same
+* **Runs.** Holds, changes, arrivals and entries are built only from eligible positions of the same
   Round whose neighbours are at most ``max_gap_seconds`` apart and whose every timeline
   sample in between is the recorder's own live view (camera ``SELF`` and life ``ALIVE``
   observed). A death, a spectated or replay view or a revive therefore always ends the
@@ -38,13 +38,17 @@ What this module decides, and what it refuses to infer:
   position or instantaneous speed is produced: one sample per second cannot show how
   the player moved between samples. The run-speed limit is used only as an upper bound
   to reject impossible neighbours.
-* **Site entry.** A position definitely in a site (``_site_place``: a plant Zone, a
+* **Site arrival.** A position definitely in a site (``_site_place``: a plant Zone, a
   whole-site region of ``SiteAreas`` or a callout "Site" region) whose previous position
   of the run is not in that site. The latest earlier position of the run, at most
   ``entry_lookback_seconds`` before, whose place is definite decides where the player
   came from: an ``approach``, ``mid`` or ``spawn`` region, or another site, confirms the
-  entry. A ``site_side`` region, no definite place, or a run that starts in the site
+  arrival. A ``site_side`` region, no definite place, or a run that starts in the site
   does not: such arrivals are listed under ``diagnostics.site_arrivals_unconfirmed`` only.
+  An arrival is only a move into a site; it is not what players call an entry.
+* **Entry.** With the Round context (side, plant, planted site; ``round_context``), an
+  arrival into a site the enemy holds or is presumed to hold, then secured: see
+  ``_entries``.
 
 Confidence values come from a calibration file
 (``scripts/map_canonical/calibrate_positions.py``): for each support kind, the Wilson 95%
@@ -65,7 +69,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-SCHEMA = "development_map_position_candidates_v3"
+SCHEMA = "development_map_position_candidates_v4"
 CORROBORATED = "corroborated"
 TEMPORAL = "temporally_supported"
 ISOLATED = "isolated"
@@ -112,6 +116,8 @@ class PromotionSettings:
     # registration. Only 0.2% of tracked positions lie more than 0.55 m off the floor.
     # Positions of other methods keep ``method_disagreement_m``.
     track_margin_m: float = 0.6
+    # An entry is secured when the player stays in the site this many seconds after it.
+    entry_hold_seconds: int = 3
     # How far back a plant arrival may look for the last definite Zone it came from.
     entry_lookback_seconds: int = 5
 
@@ -373,8 +379,10 @@ def position_candidates(
     callout_cells: Mapping[str, CalloutCells] | None = None,
     site_areas: Mapping[str, SiteAreas] | None = None,
     role_overrides: Mapping[tuple[str, str], tuple[str, str | None]] | None = None,
+    round_context: Sequence[Mapping[str, Any]] | None = None,
+    round_results: Mapping[int, str] | None = None,
 ) -> dict[str, Any]:
-    """Per-second positions and hold/change/site-entry events, all development-only."""
+    """Per-second positions and hold/change/arrival/entry events, all development-only."""
     if (report.get("schema") != "development_recorder_map_path_v1"
             or report.get("qualified") is not False or report.get("formal_outputs") != 0
             or "canonical_pass" not in report):
@@ -496,7 +504,7 @@ def position_candidates(
 
     holds: list[dict[str, Any]] = []
     changes: list[dict[str, Any]] = []
-    entries: list[dict[str, Any]] = []
+    site_arrivals: list[dict[str, Any]] = []
     unconfirmed: dict[str, int] = {}
     arrivals: list[dict[str, Any]] = []
     within_disagreement = 0
@@ -547,8 +555,7 @@ def position_candidates(
                 elif moved >= rules.change_min_m:
                     within_disagreement += 1
             cut = hold_end
-        # Site entries: into a site (its plant Zone or its callout "Site" region) from a
-        # place known to be outside that site.
+        # Site arrivals: into a site from a place known to be outside that site.
         for index in range(1, len(run)):
             b = positions[run[index]]
             kind, letter = _site_place(b)
@@ -571,8 +578,8 @@ def position_candidates(
             if origin_kind == "site" and origin_letter == letter:
                 continue  # back into the same site after readings without a Zone
             if origin_kind == "outside" or (origin_letter and origin_letter != letter):
-                entries.append({
-                    "type": "site_entry", "round_no": b["round_no"],
+                site_arrivals.append({
+                    "type": "site_arrival", "round_no": b["round_no"],
                     "before_sec": origin["sec"], "after_sec": b["sec"], "site": letter,
                     "zone_id": target,
                     "from_zone_id": (origin.get("area_id") or origin["callout_zone_id"]
@@ -585,13 +592,19 @@ def position_candidates(
             else:
                 unconfirmed_arrival(f"from_{origin_kind}_zone", b["sec"], origin["sec"],
                                     target)
+    run_of = {second: number for number, run in enumerate(runs) for second in run}
+    entry_events, not_entry = _entries(site_arrivals, positions, run_of, round_context,
+                                       round_results or {}, rules)
     counts = {
         "strict_seconds": len(observed),
         "seconds_in_confirmed_playable_rounds": len(positions),
         "eligible_positions": len(eligible_seconds),
         "eligible_with_zone": sum(1 for s in eligible_seconds if positions[s]["zone_id"]),
         "position_hold": len(holds), "position_change": len(changes),
-        "site_entry": len(entries),
+        "site_arrival": len(site_arrivals),
+        "entry": len(entry_events),
+        "entry_attack": sum(e["kind"] == "attack" for e in entry_events),
+        "entry_retake": sum(e["kind"] == "retake" for e in entry_events),
         "runs": len(runs), "runs_split_by_view_change": broken_by_view,
         "steps_faster_than_running": fast_moves,
     }
@@ -612,11 +625,124 @@ def position_candidates(
         "settings": rules.__dict__, "calibration": dict(calibration),
         "continuous_path_inferred": False, "instantaneous_speed_inferred": False,
         "positions": [positions[s] for s in sorted(positions)],
-        "events": holds + changes + entries, "counts": counts,
+        "events": holds + changes + site_arrivals + entry_events, "counts": counts,
+        "round_context_used": round_context is not None,
         "diagnostics": {"site_arrival_unconfirmed": dict(sorted(unconfirmed.items())),
                         "position_change_within_method_disagreement": within_disagreement,
-                        "site_arrivals_unconfirmed": arrivals},
+                        "site_arrivals_unconfirmed": arrivals,
+                        "arrivals_not_entry": not_entry},
     }
+
+
+def _number(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return None if math.isnan(number) else number
+
+
+def _entries(arrivals: Sequence[Mapping[str, Any]], positions: Mapping[int, dict[str, Any]],
+             run_of: Mapping[int, int], round_context: Sequence[Mapping[str, Any]] | None,
+             results: Mapping[int, str], rules: PromotionSettings,
+             ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Entries: arrivals into a site the enemy holds or is presumed to hold, then secured.
+
+    Players call an *entry* the move into an area the enemy holds, usually a site, and
+    taking it. Walking into a site is not one. From the Round context (recorder's side,
+    plant time range and planted site) an arrival is:
+
+    * an **attack entry** when the recorder attacks and arrives before the spike is
+      planted (the defenders presumably hold the site);
+    * a **retake** when the recorder defends and arrives at the planted site after the
+      plant (the attackers hold it);
+    * not an entry otherwise (a defender moving into a site before the plant, an attacker
+      after it, an unknown side or planted site, or an arrival during the plant's time
+      range).
+
+    It is **secured** when the player stays in that site for ``entry_hold_seconds`` after
+    arriving, in the same run (alive, own view); for an attack entry also when the spike
+    is later planted at that site, and for a retake also when the Round is won. Arrivals
+    that are not entries keep their reason in ``diagnostics.arrivals_not_entry``.
+    """
+    entries: list[dict[str, Any]] = []
+    rejected: list[dict[str, Any]] = []
+    if round_context is None:
+        return entries, rejected
+
+    def context_of(second: int) -> Mapping[str, Any] | None:
+        for row in round_context:
+            start, end = _number(row.get("start_second")), _number(row.get("end_second"))
+            if start is not None and end is not None and start <= second <= end:
+                return row
+        return None
+
+    def held(arrival: Mapping[str, Any]) -> bool:
+        second, site = int(arrival["after_sec"]), arrival["site"]
+        for later in range(second + 1, second + rules.entry_hold_seconds + 1):
+            point = positions.get(later)
+            if (point is None or not point["eligible"] or run_of.get(later) != run_of.get(second)
+                    or _site_place(point) != ("site", site)):
+                return False
+        return True
+
+    for arrival in arrivals:
+        second, site = int(arrival["after_sec"]), arrival["site"]
+        row = context_of(second)
+        side = str((row or {}).get("side") or "UNKNOWN").lower()
+        plant_after = _number((row or {}).get("plant_after_sec"))
+        plant_by = _number((row or {}).get("plant_by_sec"))
+        planted_site = (row or {}).get("plant_site")
+        planted_site = planted_site if planted_site not in (None, "", "UNKNOWN") else None
+        reason, kind = None, None
+        if row is None:
+            reason = "no_round_context"
+        elif side == "attack":
+            if plant_after is not None and second > plant_after:
+                reason = "attack_after_plant" if plant_by is not None and second >= plant_by \
+                    else "during_plant_time_range"
+            else:
+                kind = "attack"
+        elif side == "defense":
+            if plant_by is None:
+                reason = "defense_before_plant" if plant_after is None else "plant_time_unknown"
+            elif second < plant_by:
+                reason = ("defense_before_plant" if plant_after is not None
+                          and second <= plant_after else "during_plant_time_range")
+            elif planted_site is None:
+                reason = "planted_site_unknown"
+            elif planted_site != site:
+                reason = "not_the_planted_site"
+            else:
+                kind = "retake"
+        else:
+            reason = "side_unknown"
+        if kind is None:
+            rejected.append({"after_sec": second, "site": site, "reason": reason,
+                             "side": side})
+            continue
+        secured = []
+        if held(arrival):
+            secured.append(f"held_{rules.entry_hold_seconds}s")
+        if kind == "attack" and planted_site == site and plant_by is not None \
+                and plant_by > second:
+            secured.append("planted_here")
+        if kind == "retake" and results.get(int(arrival["round_no"])) == "win":
+            secured.append("round_won")
+        if not secured:
+            rejected.append({"after_sec": second, "site": site, "reason": "not_secured",
+                             "side": side, "kind": kind})
+            continue
+        entries.append({
+            "type": "entry", "kind": kind, "round_no": arrival["round_no"],
+            "before_sec": arrival["before_sec"], "after_sec": second, "site": site,
+            "zone_id": arrival["zone_id"], "from_zone_id": arrival["from_zone_id"],
+            "from_zone_role": arrival["from_zone_role"], "secured_by": secured,
+            "side": side, "plant_after_sec": plant_after, "plant_by_sec": plant_by,
+            "planted_site": planted_site,
+            "confidence": arrival["confidence"], "evidence_refs": arrival["evidence_refs"],
+        })
+    return entries, rejected
 
 
 def _change(seconds: list[int], positions: Mapping[int, dict[str, Any]],
@@ -642,7 +768,7 @@ def load_candidates_for_evaluation(candidates_path: Path, report_path: Path,
     same canonical timeline. They stay development-only: no rule or score consumes them.
     """
     candidates: dict[str, Any] = json.loads(candidates_path.read_text(encoding="utf-8"))
-    if (candidates.get("schema") != SCHEMA
+    if (candidates.get("schema") not in (SCHEMA, "development_map_position_candidates_v3")
             or candidates.get("qualification") != "development_candidate"
             or candidates.get("formal_outputs") != 0
             or candidates.get("continuous_path_inferred") is not False
@@ -673,7 +799,10 @@ def summarize_round_candidates(candidates: Mapping[str, Any], round_no: int) -> 
         "eligible_position_seconds": len(positions),
         "zone_seconds": dict(sorted(zones.items())),
         "events": dict(sorted(kinds.items())),
-        "site_entries": [{"after_sec": e["after_sec"], "zone_id": e["zone_id"],
-                          "from_zone_id": e["from_zone_id"]}
-                         for e in events if e["type"] == "site_entry"],
+        "site_arrivals": [{"after_sec": e["after_sec"], "zone_id": e["zone_id"],
+                           "from_zone_id": e["from_zone_id"]}
+                          for e in events if e["type"] in ("site_arrival", "site_entry")],
+        "entries": [{"after_sec": e["after_sec"], "kind": e["kind"], "site": e["site"],
+                     "secured_by": e["secured_by"]}
+                    for e in events if e["type"] == "entry"],
     }

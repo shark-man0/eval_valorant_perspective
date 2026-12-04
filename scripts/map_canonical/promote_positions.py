@@ -12,6 +12,7 @@ plant-interior aliases) and the game knowledge file (for the Map scale).
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import json
 from pathlib import Path
@@ -65,6 +66,8 @@ def main() -> None:
                         help="Roles file whose groups make whole-site and approach regions")
     parser.add_argument("--site-area-zones", type=Path,
                         help="Zone file holding the polygons named by --site-areas")
+    parser.add_argument("--round-context", type=Path,
+                        help="round_context_PRIVATE.csv of the same recording (side, plant)")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if bool(args.site_areas) != bool(args.site_area_zones):
@@ -86,13 +89,23 @@ def main() -> None:
     geometry = MapGeometry.from_knowledge(map_id, row[1], row[4])
     areas, overrides = (SiteAreas.load(args.site_areas, args.site_area_zones)
                         if args.site_areas else (None, None))
+    context = None
+    if args.round_context:
+        with args.round_context.open(encoding="utf-8", newline="") as handle:
+            context = [row for row in csv.DictReader(handle)
+                       if row.get("source_id") == index["source"]["source_id"]]
+        if not context:
+            raise SystemExit("The Round context names another recording")
+    results = {int(r["round_no"]): str(r.get("round_result") or "unknown")
+               for r in evaluation["formal_promotion"]["rounds"]}
     result = position_candidates(
         report, {"seconds": index["seconds"]}, confirmed_rounds(evaluation), geometry,
         calibration=calibration["confidence"], aliases=plant_aliases(registry),
         zones=zone_polygons(registry),
         callout_cells=(CalloutCells.load_index(args.callout_cells)
                        if args.callout_cells else None),
-        site_areas=areas, role_overrides=overrides)
+        site_areas=areas, role_overrides=overrides, round_context=context,
+        round_results=results)
     result["provenance"] = {
         "report_sha256": hashlib.sha256(args.report.read_bytes()).hexdigest(),
         "evaluation_sha256": hashlib.sha256(args.evaluation.read_bytes()).hexdigest(),
@@ -101,6 +114,8 @@ def main() -> None:
         "callout_cells_index_sha256": (
             hashlib.sha256(args.callout_cells.read_bytes()).hexdigest()
             if args.callout_cells else None),
+        "round_context_sha256": (hashlib.sha256(args.round_context.read_bytes()).hexdigest()
+                                 if args.round_context else None),
         "site_areas_sha256": (hashlib.sha256(args.site_areas.read_bytes()).hexdigest()
                               if args.site_areas else None),
         "site_area_zones_sha256": (

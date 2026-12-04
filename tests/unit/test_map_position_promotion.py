@@ -123,7 +123,7 @@ def test_hold_change_and_site_entry_without_path_or_speed() -> None:
     assert (change["start_sec"], change["end_sec"]) == (14, 16)
     assert change["displacement_m"] == 12.0
     assert change["to_zone_id"] == "test_map_a_plant"
-    assert events["site_entry"]["zone_id"] == "test_map_a_plant"
+    assert events["site_arrival"]["zone_id"] == "test_map_a_plant"
     assert result["continuous_path_inferred"] is False
     assert result["instantaneous_speed_inferred"] is False
     forbidden = {"path", "trajectory", "speed", "velocity", "speed_mps", "interpolated"}
@@ -171,7 +171,7 @@ def test_arrival_in_a_plant_zone_from_an_unknown_zone_is_not_a_site_entry() -> N
               21: _point(21, (20, 0), BOTH, "A Site (plant)")}
     result = position_candidates(_report(points), _timeline(range(0, 30)), [(1, 0, 29)],
                                  GEO, calibration=CAL)
-    entries = [e for e in result["events"] if e["type"] == "site_entry"]
+    entries = [e for e in result["events"] if e["type"] == "site_arrival"]
     assert [(e["before_sec"], e["from_zone_id"]) for e in entries] == [(20, "test_map_a_main")]
     assert result["diagnostics"]["site_arrival_unconfirmed"] == {"from_unknown_zone": 1}
 
@@ -192,7 +192,7 @@ def test_zone_needs_the_metric_margin_from_every_boundary() -> None:
                       12: ("inside", "test_map_a_site_plant"),
                       13: ("outside_registered", None)}
     # 10 -> 11 -> 12 crosses the boundary; the reading before the boundary decides.
-    entries = [e for e in result["events"] if e["type"] == "site_entry"]
+    entries = [e for e in result["events"] if e["type"] == "site_arrival"]
     assert [(e["before_sec"], e["after_sec"], e["from_zone_id"]) for e in entries] == [
         (10, 12, "test_map_a_main")]
     # From outside every registered Zone, through the boundary: not an entry.
@@ -202,7 +202,7 @@ def test_zone_needs_the_metric_margin_from_every_boundary() -> None:
         point["reference_sha256"] = "ref"
     result = position_candidates(_report(points), _timeline(range(0, 20)), [(1, 0, 19)],
                                  GEO, calibration=CAL, zones=zones)
-    assert not [e for e in result["events"] if e["type"] == "site_entry"]
+    assert not [e for e in result["events"] if e["type"] == "site_arrival"]
     assert result["diagnostics"]["site_arrival_unconfirmed"] == {"from_unknown_zone": 1}
 
 
@@ -237,7 +237,7 @@ def test_site_entry_needs_a_known_zone_outside_the_site(origin: str, confirmed: 
               12: _point(12, (20, 0), BOTH, "A plant core")}
     result = position_candidates(_report(points), _timeline(range(0, 20)), [(1, 0, 19)],
                                  GEO, calibration=CAL)
-    entries = [e for e in result["events"] if e["type"] == "site_entry"]
+    entries = [e for e in result["events"] if e["type"] == "site_arrival"]
     if confirmed:
         assert [(e["before_sec"], e["after_sec"], e["site"]) for e in entries] == [
             (10, 12, "A")]
@@ -252,7 +252,7 @@ def test_entry_origin_older_than_the_lookback_is_unknown() -> None:
     points[17] = _point(17, (10, 0), BOTH, "A plant core")
     result = position_candidates(_report(points), _timeline(range(0, 20)), [(1, 0, 19)],
                                  GEO, calibration=CAL)
-    assert not [e for e in result["events"] if e["type"] == "site_entry"]
+    assert not [e for e in result["events"] if e["type"] == "site_arrival"]
 
 
 def test_a_walk_without_any_large_step_is_a_change_between_holds() -> None:
@@ -341,7 +341,7 @@ def test_callout_regions_give_zones_and_confirm_an_entry_from_an_approach() -> N
     assert status[10] == ("inside", "test_map_a_main")
     assert status[12][0] == "boundary"  # 0.45 m from the A Main / A Site boundary
     assert status[13] == ("inside", "test_map_a_site")
-    entries = [e for e in result["events"] if e["type"] == "site_entry"]
+    entries = [e for e in result["events"] if e["type"] == "site_arrival"]
     assert [(e["before_sec"], e["after_sec"], e["site"], e["from_zone_role"])
             for e in entries] == [(10, 13, "A", "approach")]  # 11 is 0.95 m from a boundary
 
@@ -440,7 +440,7 @@ def test_entry_from_an_approach_region_into_a_whole_site_region(tmp_path: Path) 
     result = position_candidates(_report(points), _timeline(range(0, 20)), [(1, 0, 19)],
                                  GEO, calibration=CAL, site_areas=areas,
                                  role_overrides=overrides)
-    entries = [e for e in result["events"] if e["type"] == "site_entry"]
+    entries = [e for e in result["events"] if e["type"] == "site_arrival"]
     assert [(e["before_sec"], e["after_sec"], e["site"], e["from_zone_role"])
             for e in entries] == [(11, 12, "A", "approach")]
     assert {p["sec"]: p["area_status"] for p in result["positions"]} == {
@@ -461,3 +461,69 @@ def test_tracked_positions_use_the_narrower_track_margin(tmp_path: Path) -> None
     status = {p["sec"]: (p["area_status"], p["zone_margin_m"]) for p in result["positions"]}
     assert status[10] == ("inside", 0.6)
     assert status[11] == ("boundary", 1.25)
+
+
+def _entry_run(tmp_path: Path, context: dict[str, str], *, stay: int = 3,
+               result: str = "loss") -> dict:
+    areas, overrides = _areas(tmp_path)
+    points = {}
+    path = {10: 10, 11: 20, 12: 55} | {12 + k: 55 + k for k in range(1, stay + 1)}
+    for sec, x in path.items():
+        point = _point(sec, (x, 20), BOTH)
+        point["reference_sha256"] = "ref"
+        points[sec] = point
+    row = {"start_second": "0", "end_second": "19", "plant_after_sec": "UNKNOWN",
+           "plant_by_sec": "UNKNOWN", "plant_site": "UNKNOWN"} | context
+    return position_candidates(_report(points), _timeline(range(0, 20)), [(1, 0, 19)],
+                               GEO, calibration=CAL, site_areas=areas,
+                               role_overrides=overrides, round_context=[row],
+                               round_results={1: result})
+
+
+def test_attack_arrival_before_the_plant_held_three_seconds_is_an_entry(tmp_path: Path) -> None:
+    result = _entry_run(tmp_path, {"side": "attack"})
+    entries = [e for e in result["events"] if e["type"] == "entry"]
+    assert [(e["kind"], e["site"], e["secured_by"]) for e in entries] == [
+        ("attack", "A", ["held_3s"])]
+    assert result["counts"]["site_arrival"] == 1 and result["counts"]["entry_attack"] == 1
+
+
+def test_attack_entry_secured_by_a_later_plant_at_that_site(tmp_path: Path) -> None:
+    result = _entry_run(tmp_path, {"side": "attack", "plant_after_sec": "14",
+                                   "plant_by_sec": "15", "plant_site": "A"}, stay=1)
+    entries = [e for e in result["events"] if e["type"] == "entry"]
+    assert [e["secured_by"] for e in entries] == [["planted_here"]]
+
+
+def test_short_attack_arrival_without_plant_is_not_secured(tmp_path: Path) -> None:
+    result = _entry_run(tmp_path, {"side": "attack"}, stay=1)
+    assert not [e for e in result["events"] if e["type"] == "entry"]
+    assert [r["reason"] for r in result["diagnostics"]["arrivals_not_entry"]] == [
+        "not_secured"]
+
+
+@pytest.mark.parametrize(("context", "reason"), [
+    ({"side": "attack", "plant_after_sec": "5", "plant_by_sec": "6", "plant_site": "B"},
+     "attack_after_plant"),
+    ({"side": "defense"}, "defense_before_plant"),
+    ({"side": "defense", "plant_after_sec": "5", "plant_by_sec": "6", "plant_site": "B"},
+     "not_the_planted_site"),
+    ({"side": "defense", "plant_after_sec": "5", "plant_by_sec": "6"},
+     "planted_site_unknown"),
+    ({"side": "UNKNOWN"}, "side_unknown"),
+    ({"side": "attack", "plant_after_sec": "11", "plant_by_sec": "13", "plant_site": "A"},
+     "during_plant_time_range"),
+])
+def test_moves_into_a_site_that_are_not_entries(tmp_path: Path, context: dict[str, str],
+                                                 reason: str) -> None:
+    result = _entry_run(tmp_path, context)
+    assert not [e for e in result["events"] if e["type"] == "entry"]
+    assert [r["reason"] for r in result["diagnostics"]["arrivals_not_entry"]] == [reason]
+
+
+def test_retake_of_the_planted_site_secured_by_winning_the_round(tmp_path: Path) -> None:
+    context = {"side": "defense", "plant_after_sec": "5", "plant_by_sec": "6",
+               "plant_site": "A"}
+    result = _entry_run(tmp_path, context, stay=1, result="win")
+    entries = [e for e in result["events"] if e["type"] == "entry"]
+    assert [(e["kind"], e["secured_by"]) for e in entries] == [("retake", ["round_won"])]

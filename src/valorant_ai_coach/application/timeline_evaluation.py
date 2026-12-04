@@ -1195,16 +1195,21 @@ def render_markdown(report: Mapping[str, Any]) -> str:
                 "", "### 開発用Map候補（評価には使っていません）", "",
                 f"本人位置 {counts['eligible_positions']}秒、Zone付き "
                 f"{counts['eligible_with_zone']}秒、位置の保持 {counts['position_hold']}件、"
-                f"位置の変化 {counts['position_change']}件、サイト進入 {counts['site_entry']}件。",
-                "", "| Round | 本人位置（秒） | Zone付き（秒） | 保持 | 変化 | サイト進入 |",
-                "|---:|---:|---:|---:|---:|---:|",
+                f"位置の変化 {counts['position_change']}件、サイトへの移動 "
+                f"{counts.get('site_arrival', counts.get('site_entry', 0))}件、"
+                f"エントリー {counts.get('entry', 0)}件。",
+                "", "| Round | 本人位置（秒） | Zone付き（秒） | 保持 | 変化 | サイトへの移動 "
+                "| エントリー |",
+                "|---:|---:|---:|---:|---:|---:|---:|",
             ])
             for row in candidates["rounds"]:
                 events = row["events"]
+                arrivals = events.get("site_arrival", events.get("site_entry", 0))
                 lines.append(
                     f"| {row['round_no']} | {row['eligible_position_seconds']} | "
                     f"{sum(row['zone_seconds'].values())} | {events.get('position_hold', 0)} | "
-                    f"{events.get('position_change', 0)} | {events.get('site_entry', 0)} |")
+                    f"{events.get('position_change', 0)} | {arrivals} | "
+                    f"{events.get('entry', 0)} |")
     return "\n".join(lines) + "\n"
 
 
