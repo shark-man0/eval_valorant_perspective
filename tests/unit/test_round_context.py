@@ -265,19 +265,55 @@ def test_icons_off_the_map_floor_are_ignored() -> None:
     assert rc.locate_site(on, [UPRIGHT], game_map, (1024, 1024)).site == "C"
 
 
-def test_defender_marker_must_appear_with_the_plant() -> None:
+def test_defender_marker_must_be_marker_shaped_and_alone() -> None:
     game_map = load_game_knowledge().map(LOTUS)
     x, y = _site_point("B", TURNED)
-    marker = ((x, y, 28, 6, 8, 2.0),)
-    held = [_reading(s, planted=True, mode=1, red=marker) for s in (10, 11)]
-    result = rc.locate_site(held, [UPRIGHT, TURNED], game_map, (1024, 1024), plant_sec=10.03)
+
+    def site(red: tuple[float, ...], seconds: tuple[int, ...] = (30, 31)) -> rc.SiteResult:
+        held = [_reading(s, planted=True, mode=1, red=(red,)) for s in seconds]
+        return rc.locate_site(held, [UPRIGHT, TURNED], game_map, (1024, 1024))
+
+    result = site((x, y, 28, 6, 8, 2.0, 0.05, 2))
     assert (result.site, result.reason) == ("B", "defender_marker")
-    late = rc.locate_site(held, [UPRIGHT, TURNED], game_map, (1024, 1024), plant_sec=5.0)
-    assert late.site == rc.UNKNOWN
-    single = rc.locate_site(held[:1], [UPRIGHT, TURNED], game_map, (1024, 1024),
-                            plant_sec=10.03)
-    assert single.site == rc.UNKNOWN
-    wide = [_reading(s, planted=True, mode=1, red=((x, y, 24, 8, 8, 2.0),))
-            for s in (10, 11)]  # a kill cross is as wide as it is tall
-    assert rc.locate_site(wide, [UPRIGHT, TURNED], game_map, (1024, 1024),
-                          plant_sec=10.03).site == rc.UNKNOWN
+    assert site((x, y, 28, 6, 8, 2.0, 0.05, 2), seconds=(30,)).site == rc.UNKNOWN
+    assert site((x, y, 24, 8, 8, 2.0, 0.05, 2)).site == rc.UNKNOWN  # a kill cross
+    assert site((x, y, 28, 6, 8, 2.0, 0.6, 2)).site == rc.UNKNOWN  # inside an icon
+    assert site((x, y, 28, 6, 8, 2.0, 0.05, 45)).site == rc.UNKNOWN  # a red portrait
+
+
+def test_ring_features_tell_a_lone_marker_from_a_portrait() -> None:
+    roi = np.full((60, 60, 3), 128, np.uint8)
+    roi[26:34, 28:32] = (0, 0, 230)
+    saturation, red = rc.ring_features(roi, 30, 30)
+    assert saturation < rc.RED_RING_MAX_SATURATION and red < rc.RED_RING_MAX_RED
+    roi[18:42, 18:42] = (40, 40, 220)  # coloured surroundings
+    saturation, red = rc.ring_features(roi, 30, 30)
+    assert saturation >= rc.RED_RING_MAX_SATURATION
+
+
+def test_recorder_site_needs_a_clear_majority() -> None:
+    assert rc.recorder_site({10: "A", 11: "A", 12: "B", 13: "B"}, 10, 20) is None
+    result = rc.recorder_site({10: "A", 11: "A", 12: "A", 13: "B"}, 10, 20)
+    assert result is not None and (result.site, result.reason) == ("A", "recorder_on_site")
+    assert rc.recorder_site({10: "A"}, 10, 20) is None
+    assert rc.recorder_site({5: "A", 6: "A"}, 10, 20) is None
+
+
+def test_build_falls_back_to_the_recorders_site(tmp_path: Path) -> None:
+    rows, readings = _match()
+    no_icon = [rc.KeyframeReading(r.sec, r.pts_tick, r.planted_fraction, r.mode, ())
+               for r in readings]
+    candidates = tmp_path / "candidates.json"
+    candidates.write_text(json.dumps({
+        "schema": "development_map_position_candidates_v3", "map_id": LOTUS,
+        "positions": [{"sec": s, "eligible": True, "area_role": "site", "area_site": "A"}
+                      for s in (22, 23, 24)] + [
+            {"sec": 25, "eligible": False, "area_role": "site", "area_site": "C"}]}),
+        encoding="utf-8")
+    positions = rc.load_map_positions(candidates, LOTUS)
+    assert positions == {22: "A", 23: "A", 24: "A"}
+    result = rc.build(rows, _features(no_icon), positions=positions)
+    first = result["contexts"][0]
+    assert (first.plant_site, first.plant_site_reason) == ("A", "recorder_on_site")
+    with pytest.raises(ValueError):
+        rc.load_map_positions(candidates, "another-map")

@@ -27,9 +27,11 @@ Evidence and game knowledge used:
   plant, the defenders' a small red marker. Icons in the planted run are mapped to the
   official map image through the second's placement and kept only on the map's floor
   (the minimap is translucent over the game view). A gold position held for
-  ``SITE_MIN_SECONDS`` distinct seconds, or else a red marker held ``RED_MIN_SECONDS``
-  that appeared with the plant, is the plant; its nearest ``Site`` callout names the
-  site when it is clearly nearer than any other site.
+  ``SITE_MIN_SECONDS`` distinct seconds, or else a red marker (alone on the floor) held
+  ``RED_MIN_SECONDS``, is the plant; its nearest ``Site`` callout names the site when it
+  is clearly nearer than any other site. Without either, the site the recorder stood on
+  after the plant (Map position candidates; defenders mostly go by sound) is used, with
+  its own reason.
 
 Rounds are not confirmed here. Values are development readings (``formal_outputs: 0``);
 anything not decided is ``UNKNOWN``.
@@ -40,6 +42,7 @@ from __future__ import annotations
 import argparse
 import csv
 import gzip
+import hashlib
 import io
 import json
 import math
@@ -89,7 +92,13 @@ RED_MIN_AREA = 12
 RED_MAX_AREA = 45
 RED_MAX_SIZE = (6, 11)  # width, height in minimap pixels; the marker is taller than wide
 RED_MIN_SECONDS = 2
-RED_APPEAR_SEC = 2.0  # the marker must appear within this long after the plant
+# The marker (a red "?") sits alone on the floor; an enemy portrait or an ability icon
+# has coloured pixels around its red parts. Ring around the blob, in minimap pixels:
+RED_RING = (5.0, 10.0)
+RED_RING_MAX_SATURATION = 0.35  # share of saturated pixels in the ring
+RED_RING_MAX_RED = 30  # other red pixels in the ring
+# The recorder's own position after the plant (Map candidates): seconds on one site.
+RECORDER_SITE_MIN_SECONDS = 2
 # A blob counts only on (or within this many reference pixels of) the map's floor:
 # the minimap is translucent over the game view, which can show the same colours.
 FLOOR_MARGIN_PX = 16.0
@@ -114,18 +123,39 @@ class Blob:
     width: int = 0
     height: int = 0
     floor_px: float | None = None
+    ring_saturation: float | None = None  # see ``ring_features``
+    ring_red: int | None = None
 
     @property
     def on_floor(self) -> bool:
         return self.floor_px is None or self.floor_px <= FLOOR_MARGIN_PX
 
+    @property
+    def isolated(self) -> bool:
+        """Alone on the floor, as the defenders' marker is (None: not measured)."""
+        if self.ring_saturation is None or self.ring_red is None:
+            return True
+        return (self.ring_saturation < RED_RING_MAX_SATURATION
+                and self.ring_red < RED_RING_MAX_RED)
+
+    @property
+    def marker_shaped(self) -> bool:
+        """Sized and shaped like the defenders' red marker: taller than wide (a kill
+        cross is as wide as it is tall)."""
+        return self.width <= RED_MAX_SIZE[0] and self.width < self.height <= RED_MAX_SIZE[1]
+
     @classmethod
     def of(cls, values: Sequence[Any]) -> Blob:
-        floor = values[5] if len(values) > 5 else None
+        def optional(index: int) -> Any:
+            return values[index] if len(values) > index else None
+
+        floor, saturation, red = optional(5), optional(6), optional(7)
         return cls(float(values[0]), float(values[1]), int(values[2]),
                    int(values[3]) if len(values) > 3 else 0,
                    int(values[4]) if len(values) > 4 else 0,
-                   None if floor is None else float(floor))
+                   None if floor is None else float(floor),
+                   None if saturation is None else float(saturation),
+                   None if red is None else int(red))
 
 
 BlobValues = tuple[float, float, int, int, int]
@@ -155,6 +185,20 @@ def red_blobs(roi: NDArray[np.uint8]) -> tuple[BlobValues, ...]:
     mask = (((hsv[:, :, 0] <= 8) | (hsv[:, :, 0] >= 170))
             & (hsv[:, :, 1] >= GOLD_MIN_SATURATION) & (hsv[:, :, 2] >= GOLD_MIN_VALUE))
     return tuple(b for b in _blobs(mask, RED_MIN_AREA) if b[2] <= RED_MAX_AREA)
+
+
+def ring_features(roi: NDArray[np.uint8], x: float, y: float) -> tuple[float, int]:
+    """Share of saturated pixels and count of red pixels in the ring ``RED_RING``
+    around (x, y) on a BGR minimap crop."""
+    hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV).astype(np.int16)
+    rows, cols = np.ogrid[: roi.shape[0], : roi.shape[1]]
+    distance = np.hypot(cols - x, rows - y)
+    ring = (distance > RED_RING[0]) & (distance <= RED_RING[1])
+    if not ring.any():
+        return 0.0, 0
+    hue, saturation, value = hsv[:, :, 0][ring], hsv[:, :, 1][ring], hsv[:, :, 2][ring]
+    red = ((hue <= 10) | (hue >= 165)) & (saturation >= 90) & (value >= 90)
+    return round(float((saturation >= 90).mean()), 3), int(red.sum())
 
 
 @dataclass(frozen=True)
@@ -400,14 +444,14 @@ def _held(points: Sequence[tuple[float, float, float]]) -> list[tuple[float, flo
 def locate_site(
     readings: Iterable[KeyframeReading], modes: Sequence[NDArray[np.float64]],
     game_map: GameMap | None, reference_size: tuple[int, int],
-    plant_sec: float | None = None,
 ) -> SiteResult:
     """Site of the spike icon held in place after the plant.
 
     The gold icon (the attackers' view) must be held ``SITE_MIN_SECONDS``. Otherwise the
-    defenders' small red marker is used: held ``RED_MIN_SECONDS`` and first seen within
-    ``RED_APPEAR_SEC`` of the plant (``plant_sec``), so a marker left from earlier in the
-    round is not taken for the spike. Only blobs on the map floor count.
+    defenders' red marker is used: shaped like it (``Blob.marker_shaped``), alone on the
+    floor (``Blob.isolated``) and held ``RED_MIN_SECONDS``. Defenders often learn the
+    site by sound, so the marker can appear well after the plant. Only blobs on the map
+    floor count.
     """
     if game_map is None or not modes:
         return SiteResult(UNKNOWN, "map_unregistered")
@@ -423,18 +467,15 @@ def locate_site(
             rx, ry = _to_reference(matrix, (blob.x, blob.y))
             gold.append((reading.sec, rx / width, ry / height))
         for blob in reading.red:
-            if (blob.on_floor and blob.width <= RED_MAX_SIZE[0]
-                    and blob.width < blob.height <= RED_MAX_SIZE[1]):
+            if blob.on_floor and blob.marker_shaped and blob.isolated:
                 rx, ry = _to_reference(matrix, (blob.x, blob.y))
                 red.append((reading.sec, rx / width, ry / height))
     best, reason = _held(gold), "gold_icon"
     held = len({p[0] for p in best})
     if held < SITE_MIN_SECONDS:
         marker = _held(red)
-        first = min((p[0] for p in marker), default=math.inf)
         seconds = len({p[0] for p in marker})
-        if (plant_sec is not None and seconds >= RED_MIN_SECONDS
-                and first <= plant_sec + RED_APPEAR_SEC):
+        if seconds >= RED_MIN_SECONDS:
             best, reason, held = marker, "defender_marker", seconds
         else:
             return SiteResult(UNKNOWN, "icon_not_held", seconds=held)
@@ -493,9 +534,39 @@ def _visibility(
     return [(a, b) for a, b in out]
 
 
+def recorder_site(positions: Mapping[int, str], start: int, end: int) -> SiteResult | None:
+    """The site the recorder stood on after the plant, from the Map position candidates.
+
+    Defenders mostly find the spike by sound and go to retake it; when the minimap shows
+    no icon, a site the recorder held for ``RECORDER_SITE_MIN_SECONDS`` (twice as long as
+    any other site) is taken. Weaker than an icon: the reason says where it came from.
+    """
+    votes = Counter(positions[s] for s in range(start, end) if s in positions)
+    if not votes:
+        return None
+    ranked = votes.most_common(2)
+    letter, seconds = ranked[0]
+    if seconds < RECORDER_SITE_MIN_SECONDS or (len(ranked) > 1 and ranked[1][1] * 2 > seconds):
+        return None
+    return SiteResult(letter, "recorder_on_site", seconds=seconds)
+
+
+def load_map_positions(path: Path, map_id: str | None) -> dict[int, str]:
+    """Seconds the recorder was on a site (``area_role`` ``site``) in the Map position
+    candidates (``development_map_position_candidates_v3``), keyed by recording second."""
+    with _open_text(path) as handle:
+        document = json.load(handle)
+    if document.get("schema") != "development_map_position_candidates_v3":
+        raise ValueError("Unsupported Map position candidates")
+    if map_id and document.get("map_id") != map_id:
+        raise ValueError("Map position candidates are for another map")
+    return {int(p["sec"]): str(p["area_site"]) for p in document.get("positions", [])
+            if p.get("eligible") and p.get("area_role") == "site" and p.get("area_site")}
+
+
 def build(
     rows: Sequence[Mapping[str, str]], features: MinimapFeatures,
-    knowledge: GameKnowledge | None = None,
+    knowledge: GameKnowledge | None = None, positions: Mapping[int, str] | None = None,
 ) -> dict[str, Any]:
     knowledge = knowledge or load_game_knowledge()
     game_map = knowledge.map(features.map_id) if features.map_id else None
@@ -561,8 +632,11 @@ def build(
             context.plant_by_sec = run.first_sec
             window = [by_second[s] for s in range(int(run.first_sec), span.end)
                       if s in by_second and by_second[s].planted]
-            context.site = locate_site(window, modes, game_map, features.reference_size,
-                                       run.first_sec)
+            context.site = locate_site(window, modes, game_map, features.reference_size)
+            if context.site.site == UNKNOWN and positions:
+                on_site = recorder_site(positions, int(run.first_sec), span.end)
+                if on_site is not None:
+                    context.site = on_site
             context.plant_site, context.plant_site_reason = context.site.site, context.site.reason
 
     first_half = _first_half_side(contexts, knowledge)
@@ -749,6 +823,7 @@ def read_timeline_rows(
 def write_outputs(
     output: Path, rows: Sequence[Mapping[str, str]], features: MinimapFeatures,
     result: Mapping[str, Any], receipt: Mapping[str, Any] | None,
+    inputs: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     output.mkdir(parents=True, exist_ok=True)
     source_id = rows[0]["source_id"] if rows else features.source_id
@@ -785,12 +860,15 @@ def write_outputs(
         "rounds_with_side": sum(c.side != UNKNOWN for c in contexts),
         "plants": sum(c.plant is not None for c in contexts),
         "plants_with_site": sum(c.plant_site != UNKNOWN for c in contexts),
+        "plant_site_reasons": dict(Counter(
+            c.plant_site_reason for c in contexts if c.plant is not None)),
         "plant_runs_outside_rounds": len(result["runs"]) - sum(
             (c.plant is not None) + c.extra_plant_runs for c in contexts),
         "half_structure": dict(Counter(r["half_structure"] for r in table)),
         "keyframes": len(features.readings),
         "keyframes_with_placement": sum(r.mode is not None for r in features.readings),
         "formal_outputs": 0, "qualification": "development_only",
+        "inputs": dict(inputs or {}),
         "extraction": {k: v for k, v in features.header.items()
                        if k not in ("modes", "schema")},
     }
@@ -827,13 +905,20 @@ def main(argv: list[str] | None = None) -> int:
                         help="acquisition.tgz, for the source SHA-256 and native start tick")
     parser.add_argument("--features", type=Path, required=True,
                         help="extract_minimap_features.py output (.jsonl / .jsonl.gz)")
+    parser.add_argument("--map-candidates", type=Path,
+                        help="Map position candidates of the same recording (optional)")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     features = load_features(args.features)
     rows, receipt = read_timeline_rows(args.timeline, features.source_id, args.acquisition)
     check_binding(features, receipt, rows)
-    result = build(rows, features)
-    summary = write_outputs(args.output, rows, features, result, receipt)
+    positions = (load_map_positions(args.map_candidates, features.map_id)
+                 if args.map_candidates else None)
+    result = build(rows, features, positions=positions)
+    inputs = {"map_candidates": None if args.map_candidates is None else {
+        "file": args.map_candidates.name,
+        "sha256": hashlib.sha256(args.map_candidates.read_bytes()).hexdigest()}}
+    summary = write_outputs(args.output, rows, features, result, receipt, inputs)
     print(json.dumps({k: summary[k] for k in (
         "source_id", "map_name", "side_check", "first_half_side", "rounds",
         "rounds_with_side", "plants", "plants_with_site", "half_structure")},

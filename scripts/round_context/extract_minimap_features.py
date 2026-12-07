@@ -46,9 +46,14 @@ from valorant_ai_coach.temporal.map_canonical_pass import (
     to_reference,
 )
 from valorant_ai_coach.temporal.public_map_pixels import PublicMapPixels
-from valorant_ai_coach.temporal.round_context import FEATURES_SCHEMA, gold_blobs, red_blobs
+from valorant_ai_coach.temporal.round_context import (
+    FEATURES_SCHEMA,
+    gold_blobs,
+    red_blobs,
+    ring_features,
+)
 
-EXTRACTOR_VERSION = "minimap_features_v2"
+EXTRACTOR_VERSION = "minimap_features_v3"
 LAYOUT = Path(__file__).resolve().parents[2] / "config" / "hud_layout_1080p_v3.json"
 TOP_BAR_ROI = (385, 0, 1540, 100)
 FIT_EVERY = 5  # keyframes between registration fits
@@ -144,7 +149,9 @@ def decode(video: Path, work: Path, budget: float) -> bool:
             cv2.imwrite(str(crops / f"{int(frame.pts)}.png"), roi)
             out.write(json.dumps({"pts": int(frame.pts), "planted_fraction": round(fraction, 4),
                                   "gold": [list(g) for g in gold_blobs(roi)],
-                                  "red": [list(g) for g in red_blobs(roi)]}) + "\n")
+                                  "red": [list(g) for g in red_blobs(roi)],
+                                  "red_ring": [list(ring_features(roi, g[0], g[1]))
+                                               for g in red_blobs(roi)]}) + "\n")
             if time.perf_counter() - began > budget:
                 return False
     return True
@@ -224,6 +231,15 @@ def main(argv: list[str] | None = None) -> int:
                     for blob in row[key]:
                         distance = modes.distance_to_floor(to_reference(matrix, blob[:2]))
                         blob.append(None if distance == float("inf") else round(distance, 1))
+    for row in rows:
+        # Blob lists: x, y, area, width, height, floor distance (None: not measured),
+        # then for red blobs the ring saturation share and the red count.
+        for key in ("gold", "red"):
+            for blob in row[key]:
+                if len(blob) == 5:
+                    blob.append(None)
+        for blob, ring in zip(row["red"], row.pop("red_ring", []), strict=True):
+            blob.extend(ring)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     partial = args.out.with_name(args.out.name + ".part")
     with gzip.open(partial, "wt", encoding="utf-8") as handle:
