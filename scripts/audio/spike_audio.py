@@ -41,6 +41,14 @@ from valorant_ai_coach.knowledge.catalog import load_game_knowledge
 
 TICKS_PER_SECOND = 15360
 KNOWN_SITE_REASONS = {"gold_icon", "defender_marker"}
+# Without a top-bar plant, a train counts as a plant only when its start was heard and it
+# follows the schedule for at least this many beeps. The low-time warning in the last seconds
+# of a Round also beeps once a second; 2 of the 4 audio-only trains in the 36 recordings were
+# that warning (checked against the top bar in the video). All 4 were found by the comb alone
+# with 2 to 5 beeps on the schedule.
+AUDIO_ONLY_MIN_ON_SCHEDULE = 6
+AUDIO_SITE_REASON = "audio_beeps"
+CONFLICT_REASON = "audio_recorder_conflict"
 MARGIN_GRID = tuple(np.round(np.arange(0.0, 6.01, 0.25), 2))
 TARGET_PRECISION = 0.97
 REFERENCE_SIZE_PX = 1024
@@ -140,12 +148,44 @@ def round_train(rec: Recording, r: Mapping[str, str]) -> SpikeTrain | None:
     return max(inside, key=lambda t: t.heard) if inside else None
 
 
+def _has_top_bar_plant(r: Mapping[str, str]) -> bool:
+    return _float(r.get("plant_by_sec")) is not None
+
+
+def plant_check(r: Mapping[str, str], train: SpikeTrain | None) -> str:
+    """How the top bar and the beeps agree on whether the spike was planted."""
+    top = _has_top_bar_plant(r)
+    if train is None:
+        return "top_bar_only" if top else "neither"
+    if top:
+        return "both"
+    if train.first_beep_cue == "comb" or train.heard < AUDIO_ONLY_MIN_ON_SCHEDULE:
+        return "audio_only_weak"
+    return "audio_only"
+
+
+def merged_site(r: Mapping[str, str], audio_site: str) -> tuple[str, str]:
+    """Plant site from the minimap, then the beeps, then where the recorder stood.
+
+    The order is gold icon > red marker (``defender_marker``) > beeps > recorder on site.
+    When the beeps and the recorder's position name different sites, neither is used.
+    """
+    site, reason = r.get("plant_site", UNKNOWN) or UNKNOWN, r.get("plant_site_reason", "")
+    if reason in KNOWN_SITE_REASONS:
+        return site, reason
+    if audio_site != UNKNOWN:
+        if reason == "recorder_on_site" and site != audio_site:
+            return UNKNOWN, CONFLICT_REASON
+        return audio_site, AUDIO_SITE_REASON
+    return site, reason
+
+
 def round_observations(rec: Recording, r: Mapping[str, str], train: SpikeTrain | None,
                        centres: Mapping[str, Mapping[str, Sequence[float]]]
                        ) -> tuple[list[SiteObservation], str]:
     plant = _float(r.get("plant_by_sec"))
     source = "top_bar"
-    if plant is None and train is not None:
+    if plant is None and train is not None and plant_check(r, train) == "audio_only":
         plant, source = train.first_beep_s, "audio_first_beep"
     if plant is None or rec.reference_db is None:
         return [], "no_plant"
@@ -241,7 +281,8 @@ ROW_FIELDS = (
     "audio_first_beep_cue", "audio_first_beep_minus_plant_by", "audio_last_beep_sec",
     "audio_reached_detonation", "audio_beeps_on_schedule", "audio_site", "audio_site_reason",
     "audio_site_margin", "audio_site_seconds", "audio_site_heard_seconds",
-    "audio_site_plant_time", "site_agreement", "qualification")
+    "audio_site_plant_time", "site_agreement", "plant_check", "merged_plant_site",
+    "merged_plant_site_reason", "qualification")
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -258,6 +299,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             decision = model.classify(obs)
             pb = _float(r.get("plant_by_sec"))
             known = r.get("plant_site_reason") in KNOWN_SITE_REASONS
+            merged = merged_site(r, decision.site)
             agree = ("" if decision.site == UNKNOWN or not known
                      else ("agree" if decision.site == r["plant_site"] else "disagree"))
             rows.append({
@@ -279,6 +321,8 @@ def cmd_run(args: argparse.Namespace) -> int:
                 "audio_site_heard_seconds": decision.heard_seconds,
                 "audio_site_plant_time": plant_source if obs else "",
                 "site_agreement": agree,
+                "plant_check": plant_check(r, train),
+                "merged_plant_site": merged[0], "merged_plant_site_reason": merged[1],
                 "qualification": "development_only" if rec.rid in trained
                 else "development_only_held_out"})
     path = args.out / "spike_audio_rounds_PRIVATE.csv"
@@ -334,6 +378,15 @@ def summarise(rows: Sequence[Mapping[str, Any]], trained: set[str]) -> dict[str,
         "audio_decided": sum(r["audio_site"] != UNKNOWN for r in filled),
         "by_side": dict(Counter(r["side"] for r in filled if r["audio_site"] != UNKNOWN)),
         "reasons": dict(Counter(r["audio_site_reason"] for r in filled))}
+    out["plant_check"] = dict(Counter(r["plant_check"] for r in rows))
+    planted = [r for r in rows if plant(r) or r["plant_check"] == "audio_only"]
+    out["merged_sites"] = {
+        "planted_rounds": len(planted),
+        "known": sum(r["merged_plant_site"] != UNKNOWN for r in planted),
+        "by_side": {side: {"rounds": sum(r["side"] == side for r in planted),
+                           "known": sum(r["side"] == side and r["merged_plant_site"] != UNKNOWN
+                                        for r in planted)} for side in ("attack", "defense")},
+        "reasons": dict(Counter(r["merged_plant_site_reason"] for r in planted))}
     out["headline"] = {
         "audio_trains_in_plant_rounds": det[(True, True)],
         "plant_rounds": det[(True, True)] + det[(True, False)],
