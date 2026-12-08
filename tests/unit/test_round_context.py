@@ -60,6 +60,19 @@ def test_plant_runs_need_two_consecutive_keyframes() -> None:
     assert runs[0].last_sec == pytest.approx(22.03)
 
 
+def test_red_without_the_icon_shape_is_not_a_plant() -> None:
+    effect = (0.6, 0.4)  # red fills the centre box: a screen effect behind the timer
+    icon = (0.6, 0.01)
+    readings = [rc.KeyframeReading(r.sec, r.pts_tick, r.planted_fraction, r.mode,
+                                   icon=(effect if r.sec < 10 else icon) if r.planted else None)
+                for r in (_reading(s, planted=s in (5, 6, 20, 21)) for s in range(30))]
+    (run,) = rc.plant_runs(readings)
+    assert run.first_sec == pytest.approx(20.03)
+    unmeasured = [rc.KeyframeReading(r.sec, r.pts_tick, r.planted_fraction, r.mode)
+                  for r in readings]
+    assert len(rc.plant_runs(unmeasured)) == 2
+
+
 def test_plant_after_is_unknown_when_the_previous_keyframe_is_missing() -> None:
     readings = [_reading(s, planted=s >= 10) for s in range(13) if s != 9]
     (run,) = rc.plant_runs(readings)

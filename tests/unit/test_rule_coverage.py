@@ -620,3 +620,25 @@ def test_engagement_motion_places_the_first_shot_frame() -> None:
     shot = engagement_motion(busy + [frame(40, 24, 1.5, 20), frame(41, 24, 1.5, 20),
                                      frame(42, 24, 1.5, 20)], 10.3, 11.0)
     assert shot is not None and shot.moving_before_shot is True
+
+
+def test_spike_icon_shape_tells_the_icon_from_red_behind_the_timer() -> None:
+    from valorant_ai_coach.knowledge.top_bar import (
+        SPIKE_ICON_TRIANGLE,
+        spike_icon_shape,
+        spike_icon_shaped,
+    )
+
+    x0 = BAR_ORIGIN[0]
+    icon = np.full((100, 1155, 3), 60, np.uint8)
+    corners = np.array([[x - x0, y] for x, y in SPIKE_ICON_TRIANGLE], np.int32)
+    cv2.fillPoly(icon, [corners], (0, 0, 230))
+    cv2.circle(icon, (962 - x0, 45), 10, (40, 40, 40), -1)  # the icon's dark centre
+    assert spike_icon_shaped(*spike_icon_shape(icon))
+    assert spike_planted_indicator(icon)[0]
+
+    effect = np.full((100, 1155, 3), (0, 0, 220), np.uint8)  # red screen behind the bar
+    cv2.putText(effect, "0:03", (930 - x0, 60), cv2.FONT_HERSHEY_SIMPLEX, 1.2,
+                (255, 255, 255), 3)
+    assert spike_planted_indicator(effect)[0]
+    assert not spike_icon_shaped(*spike_icon_shape(effect))
