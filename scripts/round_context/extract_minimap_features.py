@@ -29,17 +29,17 @@ import argparse
 import gzip
 import hashlib
 import json
-import shutil
 import tempfile
 import time
 from fractions import Fraction
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 import cv2
 import numpy as np
 
 from valorant_ai_coach.knowledge.top_bar import spike_icon_shape, spike_planted_indicator
+from valorant_ai_coach.recordings.catalog import _lock_exclusive, sha256_file
 from valorant_ai_coach.temporal.map_canonical_pass import (
     ROI_1080P,
     RegistrationModes,
@@ -61,12 +61,11 @@ ROTATIONS = {"0": None, "cw90": cv2.ROTATE_90_CLOCKWISE,
              "ccw90": cv2.ROTATE_90_COUNTERCLOCKWISE, "180": cv2.ROTATE_180}
 
 
-def file_sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1 << 22), b""):
-            digest.update(block)
-    return digest.hexdigest()
+# Only these names belong to the extractor. Other files may share the source folder.
+DECODE_FILES = ("rows.jsonl", "stream.json", "decoded")
+SHA_FILE = "source_sha256.v2.txt"
+LOCK_FILE = ".minimap-features.lock"
+RESERVED_NAMES = {SHA_FILE, "source_sha256.txt", "crops", LOCK_FILE, *DECODE_FILES}
 
 
 def reference_image(path: Path, rotation: str) -> np.ndarray:
@@ -106,7 +105,7 @@ def frame_fit(matcher: PublicMapPixels, roi: np.ndarray) -> np.ndarray | None:
     return np.asarray(candidates[0]["reference_to_roi_homography_candidate"], dtype=float)
 
 
-def decode(video: Path, work: Path, budget: float) -> bool:
+def decode(video: BinaryIO, work: Path, budget: float) -> bool:
     """Append keyframe rows to ``work/rows.jsonl`` and crops to ``work/crops``.
 
     Resumes after the last written keyframe and stops after ``budget`` seconds; returns
@@ -121,10 +120,9 @@ def decode(video: Path, work: Path, budget: float) -> bool:
     done = [json.loads(line) for line in rows_path.open(encoding="utf-8")] \
         if rows_path.exists() else []
     last = done[-1]["pts"] if done else None
-    # Binary video container, not text: open the file in binary mode and hand the
-    # handle to PyAV (same convention as scripts/knowledge/extract_second_features.py).
+    # PyAV reads the same open file that was hashed for this invocation.
     open_container = av.open
-    with video.open("rb") as raw, open_container(raw) as container, \
+    with open_container(video) as container, \
             rows_path.open("a", encoding="utf-8") as out:
         stream = container.streams.video[0]
         stream.codec_context.skip_frame = "NONKEY"
@@ -147,7 +145,9 @@ def decode(video: Path, work: Path, budget: float) -> bool:
             icon = spike_icon_shape(image[y0:y1, x0:x1])
             left, top, right, bottom = ROI_1080P
             roi = np.ascontiguousarray(image[top:bottom, left:right])
-            cv2.imwrite(str(crops / f"{int(frame.pts)}.png"), roi)
+            crop = crops / f"{int(frame.pts)}.png"
+            if crop.is_symlink() or not cv2.imwrite(str(crop), roi):
+                raise SystemExit(f"Cannot write scratch crop: {crop}")
             out.write(json.dumps({"pts": int(frame.pts), "planted_fraction": round(fraction, 4),
                                   "icon": list(icon),
                                   "gold": [list(g) for g in gold_blobs(roi)],
@@ -157,6 +157,16 @@ def decode(video: Path, work: Path, budget: float) -> bool:
             if time.perf_counter() - began > budget:
                 return False
     return True
+
+
+def overlaps_checkpoint(path: Path, work: Path) -> bool:
+    # Replacing a symlink changes the named entry; reading it uses its target.
+    for candidate in (path.parent.resolve() / path.name, path.resolve()):
+        for part in (candidate, *candidate.parents):
+            if (part.name.casefold() in RESERVED_NAMES and part.parent.is_dir()
+                    and part.parent.samefile(work)):
+                return True
+    return False
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -173,21 +183,60 @@ def main(argv: list[str] | None = None) -> int:
                         help="stop after about this many seconds (rerun to resume)")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
-    began = time.perf_counter()
-    work = args.scratch / args.source_id
+    if Path(args.source_id).name != args.source_id or args.source_id in {"", ".", ".."}:
+        parser.error("--source-id must be a single directory name")
+    work = args.scratch.resolve() / args.source_id
+    if work.is_symlink() or any((work / name).is_symlink() for name in RESERVED_NAMES):
+        parser.error("Scratch checkpoint paths must not be symbolic links")
     work.mkdir(parents=True, exist_ok=True)
-    sha_path = work / "source_sha256.txt"
-    if not sha_path.exists():
-        sha_path.write_text(file_sha256(args.video), encoding="utf-8")
+    inputs = [args.video] if args.reference is None else [args.video, args.reference]
+    for path in [args.out, *inputs]:
+        if overlaps_checkpoint(path, work):
+            parser.error(f"Path overlaps a reserved scratch location: {path}")
+    if args.out.is_dir() or (args.out.exists() and any(
+        path.exists() and args.out.samefile(path) for path in inputs
+    )):
+        parser.error("--out must be a file distinct from the inputs")
+
+    with (work / LOCK_FILE).open("a+b") as lock, args.video.open("rb") as video:
+        try:
+            _lock_exclusive(lock.fileno())
+        except OSError as exc:
+            raise SystemExit("Another extractor is using this scratch checkpoint") from exc
+        return extract(args, work, video)
+
+
+def extract(args: argparse.Namespace, work: Path, video: BinaryIO) -> int:
+    began = time.perf_counter()
+    source_sha = hashlib.file_digest(video, "sha256").hexdigest()
+    video.seek(0)
+    if args.expected_sha256 and source_sha != args.expected_sha256:
+        raise SystemExit("Source bytes differ from the catalog")
+    sha_path = work / SHA_FILE
+    if (work / "source_sha256.txt").exists():
+        # The old decoder could append rows from another video under a valid hash.
+        raise SystemExit("Unverified legacy scratch checkpoint; use a fresh scratch folder")
+    if sha_path.exists():
+        if sha_path.read_text(encoding="utf-8").strip() != source_sha:
+            raise SystemExit("Source bytes differ from the scratch checkpoint")
+    else:
+        if any((work / name).exists() for name in DECODE_FILES):
+            raise SystemExit("Scratch checkpoint has no source hash; use a fresh scratch folder")
+        # Unclaimed crops may belong to someone else. Never overwrite a numbered crop.
+        crops = work / "crops"
+        if crops.exists() and any(p.suffix.lower() == ".png" and p.stem.lstrip("-").isdigit()
+                                  for p in crops.iterdir()):
+            raise SystemExit("Scratch crops have no source hash; use a fresh scratch folder")
+        with tempfile.TemporaryDirectory(dir=work) as folder:
+            pending = Path(folder) / sha_path.name
+            pending.write_text(source_sha, encoding="utf-8")
+            pending.replace(sha_path)
         if time.perf_counter() - began > args.budget / 2:
             print(json.dumps({"source_id": args.source_id, "stage": "hashed"}))
             return 3
-    source_sha = sha_path.read_text(encoding="utf-8").strip()
-    if args.expected_sha256 and source_sha != args.expected_sha256:
-        raise SystemExit("Source bytes differ from the catalog")
     if not (work / "decoded").exists():
         remaining = args.budget - (time.perf_counter() - began)
-        if not decode(args.video, work, remaining):
+        if not decode(video, work, remaining):
             rows = sum(1 for _ in (work / "rows.jsonl").open(encoding="utf-8"))
             print(json.dumps({"source_id": args.source_id, "stage": "decoding",
                               "keyframes": rows}))
@@ -206,7 +255,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.reference is not None and args.map_id:
         image = reference_image(args.reference, args.reference_rotation)
         header.update({
-            "map_id": args.map_id.lower(), "reference_file_sha256": file_sha256(args.reference),
+            "map_id": args.map_id.lower(), "reference_file_sha256": sha256_file(args.reference),
             "reference_rotation": args.reference_rotation,
             "reference_pixel_sha256": hashlib.sha256(image.tobytes()).hexdigest(),
             "reference_size": [int(image.shape[1]), int(image.shape[0])],
@@ -243,13 +292,24 @@ def main(argv: list[str] | None = None) -> int:
         for blob, ring in zip(row["red"], row.pop("red_ring", []), strict=True):
             blob.extend(ring)
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    partial = args.out.with_name(args.out.name + ".part")
-    with gzip.open(partial, "wt", encoding="utf-8") as handle:
-        handle.write(json.dumps(header) + "\n")
-        for row in rows:
-            handle.write(json.dumps(row) + "\n")
-    partial.replace(args.out)
-    shutil.rmtree(work)
+    with tempfile.TemporaryDirectory(dir=args.out.parent) as folder:
+        partial = Path(folder) / args.out.name
+        with gzip.open(partial, "wt", encoding="utf-8") as handle:
+            handle.write(json.dumps(header) + "\n")
+            for row in rows:
+                handle.write(json.dumps(row) + "\n")
+        partial.replace(args.out)
+
+    # Drop the resume cursor before its crops so an interrupted cleanup can re-decode.
+    (work / "decoded").unlink()
+    (work / "rows.jsonl").unlink()
+    crops = work / "crops"
+    for row in rows:
+        (crops / f"{int(row['pts'])}.png").unlink(missing_ok=True)
+    if crops.is_dir() and not any(crops.iterdir()):
+        crops.rmdir()
+    (work / "stream.json").unlink()
+    sha_path.unlink()
     print(json.dumps({k: header[k] for k in ("source_id", "keyframes", "map_id",
                                              "mode_support")}))
     return 0
