@@ -235,6 +235,7 @@ class TimelineEvaluation:
     rule_candidates: tuple[dict[str, int], ...] = field(default_factory=tuple)
     promotion: PromotionResult | None = None
     second_features: dict[str, Any] | None = None
+    spike_plant: dict[str, Any] | None = None
 
 
 # ----------------------------------------------------------------- segmentation
@@ -730,6 +731,8 @@ def evaluate_timeline(
     second_features: tuple[Sequence[Any], str | None] | None = None,
     frame_refs: Mapping[float, str] | None = None,
     motion_frames: Sequence[Any] | None = None,
+    spike_plants: tuple[Sequence[Any], str | None] | None = None,
+    spike_plant_policy: Path | None = None,
 ) -> TimelineEvaluation:
     _require_development_bundle(bundle)
     if not _SAFE_ID.match(match_id):
@@ -743,6 +746,9 @@ def evaluate_timeline(
     feature_report: dict[str, Any] | None = None
     if second_features is not None and promoter is None:
         raise TimelineEvaluationError("特徴量の昇格には共通タイムラインの昇格が必要です")
+    if spike_plants is not None and promoter is None:
+        raise TimelineEvaluationError("設置の昇格には共通タイムラインの昇格が必要です")
+    plant_report: dict[str, Any] | None = None
     if promoter is not None:
         view = TimelineView(bundle)
         promotion = promoter.promote(
@@ -753,6 +759,19 @@ def evaluate_timeline(
             feature_report = SecondFeaturePromoter().augment(
                 bundle, promotion, records, records_sha256=records_sha256,
                 frame_refs=frame_refs, motion_frames=motion_frames,
+            ).to_dict()
+        if spike_plants is not None:
+            # After the second features: the plant's actor uses the Round's side.
+            from valorant_ai_coach.facts.spike_plant_promotion import (
+                SpikePlantPolicy,
+                SpikePlantPromoter,
+            )
+
+            plant_rows, plant_sha256 = spike_plants
+            plant_report = SpikePlantPromoter(SpikePlantPolicy.load(spike_plant_policy)).augment(
+                promotion, plant_rows,
+                timeline_sha256=(bundle.get("source") or {}).get("source_sha256"),
+                rows_sha256=plant_sha256,
             ).to_dict()
         rounds = formal_rounds(rounds, promotion, view)
     packages = tuple(
@@ -793,6 +812,7 @@ def evaluate_timeline(
         rule_candidates=candidates,
         promotion=promotion,
         second_features=feature_report,
+        spike_plant=plant_report,
     )
 
 
@@ -1054,6 +1074,7 @@ def build_report(
             None if evaluation.promotion is None else evaluation.promotion.report()
         ),
         "second_feature_promotion": evaluation.second_features,
+        "spike_plant_promotion": evaluation.spike_plant,
         "scorability": scorability(evaluation),
         "result_tiers": result_tiers,
         "formal_input_counts": {
@@ -1350,6 +1371,8 @@ def run(
     ammo_path: Path | None = None,
     feed_path: Path | None = None,
     development_map_facts_path: Path | None = None,
+    spike_plant_path: Path | None = None,
+    spike_plant_context_path: Path | None = None,
 ) -> dict[str, Any]:
     bundle = load_bundle(timeline_path, replay_path, lean=True)
     _require_development_bundle(bundle)
@@ -1412,6 +1435,18 @@ def run(
             load_records(second_features_path, ammo_path, feed_path),
             records_source_sha256(second_features_path),
         )
+    plants = None
+    if (spike_plant_path is None) != (spike_plant_context_path is None):
+        raise TimelineEvaluationError(
+            "--spike-plant と --spike-plant-context は一緒に指定してください")
+    if spike_plant_path is not None and spike_plant_context_path is not None:
+        from valorant_ai_coach.facts.spike_plant_promotion import (
+            load_plant_rows,
+            round_context_source,
+        )
+
+        plant_source_id, plant_sha256 = round_context_source(spike_plant_context_path)
+        plants = (load_plant_rows(spike_plant_path, plant_source_id), plant_sha256)
     evaluation = evaluate_timeline(
         bundle,
         match_id=match_id,
@@ -1422,6 +1457,8 @@ def run(
         second_features=features,
         frame_refs=load_frame_refs(second_features_path) if second_features_path else None,
         motion_frames=_motion_frames(engagement_motion_path, source),
+        spike_plants=plants,
+        spike_plant_policy=promotion_policy,
     )
     stored_view = None
     if database is not None:
@@ -1534,6 +1571,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                           help="--development-map-report から作った開発用Map位置候補（v2）")
     evaluate.add_argument("--development-map-facts", type=Path,
                           help="開発用評価経路に渡すMap位置候補（正式経路には使わない）")
+    evaluate.add_argument("--spike-plant", type=Path,
+                          help="scripts/audio/spike_audio.py run の Round 表（設置の昇格、試験用）")
+    evaluate.add_argument("--spike-plant-context", type=Path,
+                          help="同じ録画の round_context_summary_PRIVATE.json（元動画の照合）")
     evaluate.add_argument("--coach", choices=("mock", "openai"), default="mock")
     evaluate.add_argument("--model", default="gpt-4o-mini", help="--coach openai のモデルID")
     sub.add_parser("admission-table", help="#25 境界非依存ルールの分類表を出力")
@@ -1560,6 +1601,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         ammo_path=args.ammo,
         feed_path=args.feed,
         development_map_facts_path=args.development_map_facts,
+        spike_plant_path=args.spike_plant,
+        spike_plant_context_path=args.spike_plant_context,
     )
     print(
         json.dumps(

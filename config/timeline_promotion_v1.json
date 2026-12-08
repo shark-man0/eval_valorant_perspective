@@ -74,5 +74,24 @@
     "utility_available_charge": 0.6,
     "utility_spent_charge": 0.1,
     "utility_spent_hold_sec": 8
+  },
+  "spike_plant": {
+    "purpose": "上部バーの設置（#209・#210）と音の検出器（#208）の Round 表から、確定Roundへ spike_planted Event と設置サイトを載せる条件（facts/spike_plant_promotion.py）。--spike-plant を渡したときだけ動く。音と録画者の位置によるサイトは、タイムラインの独立評価の採点を見てから有効にするため、既定では切ってある。",
+    "max_plant_bracket_sec": 2.0,
+    "require_audio_train": true,
+    "plant_confidence": 0.8,
+    "min_audio_margin": 0.0,
+    "site_sources": {
+      "gold_icon": true,
+      "defender_marker": true,
+      "audio_beeps": false,
+      "recorder_on_site": false
+    },
+    "site_confidence": {
+      "gold_icon": 0.8,
+      "defender_marker": 0.75,
+      "audio_beeps": 0.7,
+      "recorder_on_site": 0.6
+    }
   }
 }

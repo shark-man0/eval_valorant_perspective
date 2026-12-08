@@ -1,0 +1,358 @@
+"""Spike plant time and site on Rounds confirmed by ``TimelinePromoter`` (draft, opt-in).
+
+Input is one recording's Round table from ``scripts/audio/spike_audio.py run``
+(``spike_audio_rounds_PRIVATE.csv``): the top-bar plant bracket and minimap site of
+``temporal/round_context`` (#209/#210) joined with the spike beeps and the audio site of
+``audio/`` (#208). Nothing is recognised here; this step only decides which of those
+development readings may become a formal ``spike_planted`` Event on a confirmed Round.
+
+Plant time
+  The top bar's bracket (``plant_after_sec``, ``plant_by_sec``) gives the time. The
+  bracket must be at most ``max_plant_bracket_sec`` wide and inside the confirmed Round
+  window. With ``require_audio_train`` (default), a spike beep train must also have been
+  heard in the Round (``plant_check == "both"``): the top bar alone had 17 false plants
+  out of 514 before #210. Audio-only plants are not promoted.
+
+Plant site
+  Agreed order (#208/#209 threads): gold icon > defender marker > beeps > recorder on
+  site. When the beeps and the recorder's position name different sites the site is
+  ``UNKNOWN`` (``audio_recorder_conflict``). Each source can be switched off in
+  ``config/timeline_promotion_v1.json`` (``spike_plant.site_sources``); a switched-off
+  source leaves the site ``UNKNOWN`` and is counted as ``withheld`` so the effect of
+  switching it on can be read from the report. ``audio_beeps`` and ``recorder_on_site``
+  are off by default until the timeline's independent evaluation is scored.
+
+The plant Event is promoted with or without a site; the site is an attribute
+(``attributes.site``) and ``round_meta.plant_site``. Values are development-calibrated
+(``promoted_from_shared_timeline``), not ``independently_qualified``.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import math
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from valorant_ai_coach.events.source_contract import EventSourceContract
+from valorant_ai_coach.facts.second_feature_promotion import _event_order
+from valorant_ai_coach.facts.timeline_promotion import (
+    EVENT_ID_PREFIX,
+    FORMAL_QUALIFICATION,
+    PromotionError,
+    PromotionResult,
+    RoundPromotion,
+    _sha256_of,
+)
+from valorant_ai_coach.resources import resource_path
+
+VERSION = "spike_plant_promotion_v1"
+UNKNOWN = "UNKNOWN"
+# Agreed priority, highest first.
+SITE_SOURCES = ("gold_icon", "defender_marker", "audio_beeps", "recorder_on_site")
+MINIMAP_SOURCES = frozenset({"gold_icon", "defender_marker"})
+CONFLICT_REASON = "audio_recorder_conflict"
+DEVELOPMENT_QUALIFICATIONS = frozenset({"development_only", "development_only_held_out"})
+
+
+@dataclass(frozen=True, slots=True)
+class SpikePlantPolicy:
+    max_plant_bracket_sec: float
+    require_audio_train: bool
+    plant_confidence: float
+    site_sources: Mapping[str, bool]
+    site_confidence: Mapping[str, float]
+    min_audio_margin: float
+    source_sha256: str = ""
+
+    @classmethod
+    def load(cls, path: Path | None = None) -> SpikePlantPolicy:
+        source = path or resource_path("config/timeline_promotion_v1.json")
+        raw = json.loads(Path(source).read_text(encoding="utf-8"))["spike_plant"]
+        enabled = {name: bool(raw["site_sources"][name]) for name in SITE_SOURCES}
+        confidence = {name: float(raw["site_confidence"][name]) for name in SITE_SOURCES}
+        policy = cls(
+            max_plant_bracket_sec=float(raw["max_plant_bracket_sec"]),
+            require_audio_train=bool(raw["require_audio_train"]),
+            plant_confidence=float(raw["plant_confidence"]),
+            site_sources=enabled,
+            site_confidence=confidence,
+            min_audio_margin=float(raw["min_audio_margin"]),
+            source_sha256=_sha256_of(Path(source)),
+        )
+        for name, value in [("plant_confidence", policy.plant_confidence),
+                            *((f"site_confidence.{k}", v) for k, v in confidence.items())]:
+            if not 0.0 < value <= 1.0:
+                raise PromotionError(f"spike_plant.{name} は (0, 1] で指定してください")
+        return policy
+
+    def with_sources(self, **enabled: bool) -> SpikePlantPolicy:
+        """A copy with some site sources switched on or off (for measurement)."""
+        unknown = set(enabled) - set(SITE_SOURCES)
+        if unknown:
+            raise PromotionError(f"未知の設置サイトの出所です: {sorted(unknown)}")
+        return SpikePlantPolicy(
+            self.max_plant_bracket_sec, self.require_audio_train, self.plant_confidence,
+            {**self.site_sources, **enabled}, self.site_confidence, self.min_audio_margin,
+            self.source_sha256)
+
+
+# ------------------------------------------------------------------------- input
+
+
+@dataclass(frozen=True, slots=True)
+class PlantRow:
+    """One Round of ``spike_audio_rounds_PRIVATE.csv`` (only the columns used here)."""
+
+    source_id: str
+    round_index: str
+    side: str
+    plant_after_sec: float | None
+    plant_by_sec: float | None
+    minimap_site: str
+    minimap_reason: str
+    audio_spike: bool
+    audio_first_beep_sec: float | None
+    audio_site: str
+    audio_site_reason: str
+    audio_site_margin: float | None
+    plant_check: str
+    qualification: str
+
+    @classmethod
+    def from_csv(cls, row: Mapping[str, str]) -> PlantRow:
+        return cls(
+            source_id=row["source_id"], round_index=row["round_index"],
+            side=row.get("side", UNKNOWN) or UNKNOWN,
+            plant_after_sec=_number(row.get("plant_after_sec")),
+            plant_by_sec=_number(row.get("plant_by_sec")),
+            minimap_site=row.get("plant_site") or UNKNOWN,
+            minimap_reason=row.get("plant_site_reason") or "",
+            audio_spike=str(row.get("audio_spike", "")).lower() == "true",
+            audio_first_beep_sec=_number(row.get("audio_first_beep_sec")),
+            audio_site=row.get("audio_site") or UNKNOWN,
+            audio_site_reason=row.get("audio_site_reason") or "",
+            audio_site_margin=_number(row.get("audio_site_margin")),
+            plant_check=row.get("plant_check") or "",
+            qualification=row.get("qualification") or "",
+        )
+
+
+def _number(value: str | None) -> float | None:
+    if value is None or value in ("", UNKNOWN):
+        return None
+    try:
+        number = float(value)
+    except ValueError:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def load_plant_rows(path: Path, source_id: str) -> list[PlantRow]:
+    """Rows of one recording. Every row must be a development reading."""
+    with path.open(encoding="utf-8", newline="") as handle:
+        rows = [PlantRow.from_csv(r) for r in csv.DictReader(handle)
+                if r.get("source_id") == source_id]
+    if not rows:
+        raise PromotionError(f"{path.name} に {source_id} の Round がありません")
+    bad = {r.qualification for r in rows} - DEVELOPMENT_QUALIFICATIONS
+    if bad:
+        raise PromotionError(f"開発用でない行があります: {sorted(bad)}")
+    return rows
+
+
+def round_context_source(path: Path) -> tuple[str, str]:
+    """(source_id, source SHA-256) of ``round_context_summary_PRIVATE.json``."""
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    if doc.get("formal_outputs") != 0:
+        raise PromotionError("Round の値の要約が開発用ではありません")
+    source_id, sha = doc.get("source_id"), doc.get("source_sha256")
+    if not source_id or not sha:
+        raise PromotionError("Round の値の要約に元動画の SHA-256 がありません")
+    if doc.get("timeline_source_sha256") not in (None, sha):
+        raise PromotionError("Round の値が別の元動画のタイムラインから作られています")
+    return str(source_id), str(sha)
+
+
+# ---------------------------------------------------------------------- decisions
+
+
+@dataclass(frozen=True, slots=True)
+class SiteDecision:
+    site: str
+    source: str  # one of SITE_SOURCES, or the reason it stays UNKNOWN
+    withheld: str | None = None  # a switched-off source that would have named a site
+    audio_disagrees: bool = False
+
+
+def decide_site(row: PlantRow, policy: SpikePlantPolicy) -> SiteDecision:
+    """Plant site by the agreed priority; switched-off sources are skipped, not trusted."""
+    enabled = policy.site_sources
+    audio = row.audio_site
+    if (audio != UNKNOWN and row.audio_site_margin is not None
+            and row.audio_site_margin < policy.min_audio_margin):
+        audio = UNKNOWN
+    if row.minimap_reason in MINIMAP_SOURCES and row.minimap_site != UNKNOWN:
+        disagree = audio not in (UNKNOWN, row.minimap_site)
+        if enabled[row.minimap_reason]:
+            return SiteDecision(row.minimap_site, row.minimap_reason, audio_disagrees=disagree)
+        return SiteDecision(UNKNOWN, f"{row.minimap_reason}_disabled",
+                            withheld=row.minimap_reason, audio_disagrees=disagree)
+    recorder = row.minimap_site if row.minimap_reason == "recorder_on_site" else UNKNOWN
+    if audio != UNKNOWN:
+        if recorder not in (UNKNOWN, audio):
+            return SiteDecision(UNKNOWN, CONFLICT_REASON)
+        if enabled["audio_beeps"]:
+            return SiteDecision(audio, "audio_beeps")
+        if recorder != UNKNOWN and enabled["recorder_on_site"]:
+            return SiteDecision(recorder, "recorder_on_site", withheld="audio_beeps")
+        return SiteDecision(UNKNOWN, "audio_beeps_disabled", withheld="audio_beeps")
+    if recorder != UNKNOWN:
+        if enabled["recorder_on_site"]:
+            return SiteDecision(recorder, "recorder_on_site")
+        return SiteDecision(UNKNOWN, "recorder_on_site_disabled", withheld="recorder_on_site")
+    return SiteDecision(UNKNOWN, row.minimap_reason or "no_site")
+
+
+@dataclass(slots=True)
+class SpikePlantReport:
+    counts: Counter[str] = field(default_factory=Counter)
+    abstentions: Counter[str] = field(default_factory=Counter)
+    sites: Counter[str] = field(default_factory=Counter)
+    withheld: Counter[str] = field(default_factory=Counter)
+    per_round: dict[int, dict[str, Any]] = field(default_factory=dict)
+    policy_sha256: str = ""
+    enabled_sources: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "version": VERSION, "qualification": FORMAL_QUALIFICATION,
+            "policy_sha256": self.policy_sha256,
+            "enabled_site_sources": list(self.enabled_sources),
+            "counts": dict(sorted(self.counts.items())),
+            "abstentions": dict(sorted(self.abstentions.items())),
+            "site_sources": dict(sorted(self.sites.items())),
+            "withheld_site_sources": dict(sorted(self.withheld.items())),
+            "per_round": {str(k): v for k, v in sorted(self.per_round.items())},
+        }
+
+
+class SpikePlantPromoter:
+    """Add ``spike_planted`` Events (and the plant site) to confirmed Rounds."""
+
+    def __init__(self, policy: SpikePlantPolicy | None = None) -> None:
+        self.policy = policy or SpikePlantPolicy.load()
+        self.contract = EventSourceContract.load(
+            resource_path("config/event_source_contract_v1.json"))
+
+    def augment(self, result: PromotionResult, rows: Sequence[PlantRow], *,
+                timeline_sha256: str | None, rows_sha256: str | None) -> SpikePlantReport:
+        if not timeline_sha256 or rows_sha256 != timeline_sha256:
+            raise PromotionError("設置の値と共通タイムラインの元動画（SHA-256）が一致しません")
+        report = SpikePlantReport(
+            policy_sha256=self.policy.source_sha256,
+            enabled_sources=tuple(s for s in SITE_SOURCES if self.policy.site_sources[s]))
+        planted = [r for r in rows if r.plant_by_sec is not None
+                   or r.plant_check == "audio_only"]
+        report.counts["rows_with_plant"] = len(planted)
+        used: set[str] = set()
+        for item in result.rounds:
+            if not item.confirmed:
+                continue
+            assert item.window is not None
+            low, high = item.window
+            inside = [r for r in planted
+                      if r.plant_by_sec is not None and low <= r.plant_by_sec <= high + 1]
+            audio_only = [r for r in planted if r.plant_by_sec is None
+                          and r.audio_first_beep_sec is not None
+                          and low <= r.audio_first_beep_sec <= high + 1]
+            if not inside:
+                if audio_only:
+                    self._abstain(item, report, "audio_only_plant")
+                continue
+            if len(inside) > 1:
+                self._abstain(item, report, "several_plants_in_window")
+                continue
+            row = inside[0]
+            if row.round_index in used:
+                self._abstain(item, report, "plant_row_reused")
+                continue
+            used.add(row.round_index)
+            self._promote(item, row, report)
+        return report
+
+    def _abstain(self, item: RoundPromotion, report: SpikePlantReport, reason: str) -> None:
+        item.abstentions[f"spike_planted:{reason}"] += 1
+        report.abstentions[reason] += 1
+
+    def _promote(self, item: RoundPromotion, row: PlantRow, report: SpikePlantReport) -> None:
+        policy = self.policy
+        assert row.plant_by_sec is not None and item.window is not None
+        if row.plant_after_sec is None:
+            self._abstain(item, report, "no_plant_bracket")
+            return
+        bracket = row.plant_by_sec - row.plant_after_sec
+        if not 0 <= bracket <= policy.max_plant_bracket_sec:
+            self._abstain(item, report, "plant_bracket_too_wide")
+            return
+        if policy.require_audio_train and not row.audio_spike:
+            self._abstain(item, report, "no_beeps_heard")
+            return
+        second = math.floor(row.plant_by_sec)
+        if item.start is not None and second <= item.start.time_sec:
+            self._abstain(item, report, "plant_before_round_start")
+            return
+        decision = decide_site(row, policy)
+        if decision.withheld:
+            report.withheld[decision.withheld] += 1
+        if decision.audio_disagrees:
+            report.counts["minimap_audio_disagree"] += 1
+        confidence = policy.plant_confidence
+        attributes: dict[str, Any] = {
+            "plant_bracket_sec": [row.plant_after_sec, row.plant_by_sec],
+            "plant_time_source": "top_bar",
+            "site_source": decision.source,
+            "evidence_provenance": {
+                "plant_source": "round_context_top_bar",
+                "corroboration": "spike_beeps" if row.audio_spike else None,
+                "audio_first_beep_sec": row.audio_first_beep_sec,
+                "round_context_round_index": row.round_index,
+                "development_row_qualification": row.qualification,
+            },
+        }
+        if decision.site != UNKNOWN:
+            attributes["site"] = decision.site
+            confidence = min(confidence, policy.site_confidence[decision.source])
+            report.sites[decision.source] += 1
+            item.round_meta["plant_site"] = decision.site
+            item.round_meta["plant_site_source"] = decision.source
+        else:
+            report.sites[f"UNKNOWN:{decision.source}"] += 1
+        if decision.audio_disagrees:
+            attributes["audio_site_disagrees"] = True
+        side = item.round_meta.get("side")
+        actor = {"attack": "team", "defense": "enemy"}.get(str(side), "unknown")
+        event = {
+            "event_id": f"{EVENT_ID_PREFIX}spike_planted-R{item.round_no}-{second}",
+            "time_sec": float(second),
+            "type": "spike_planted",
+            "actor": actor,
+            "attributes": {
+                "qualification": FORMAL_QUALIFICATION,
+                "producer": VERSION,
+                **attributes,
+            },
+            "confidence": round(float(confidence), 4),
+        }
+        self.contract.validate_event(event, "hud_analyzer")
+        item.events.append(event)
+        item.events.sort(key=_event_order)
+        report.counts["spike_planted_events"] += 1
+        report.per_round[item.round_no] = {
+            "time_sec": second, "site": decision.site, "site_source": decision.source,
+            "round_context_round_index": row.round_index,
+        }
