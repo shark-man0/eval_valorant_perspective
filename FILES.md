@@ -17,6 +17,8 @@
 - `tests/manifest.json` — テスト一覧
 - `tests/cases/TC-001...` — input + expected assertions
 - `tests/validate_dataset.py` — Schema/Leak/Candidate selection検証
+- `docs/verification_history.md` — 過去の調査・検証記録の要点（主題別）
+- `docs/archive/` — 過去の調査・検証・レビューの記録と証拠データ（現行の仕様ではない。一覧は `docs/archive/README.md`）
 
 ## 実装ファイル
 
@@ -48,7 +50,7 @@
 - `VISUAL_INTEGRATION.md` — Visual v2統合・認識profile・API上限・実機未確認範囲
 - `config/visual_v2/` — Visualパッチ原本（config/schemas/tests/assetsを含む31ファイル）
 - `config/visual_runtime.example.json` — 実装用Visual profileの未校正例
-- `HUD_REVIEW_IMPLEMENTATION_20260928.md` — HUDレビュー8項目の修正・回帰テスト・未確認範囲
+- `docs/archive/HUD_REVIEW_IMPLEMENTATION_20260928.md` — HUDレビュー8項目の修正・回帰テスト・未確認範囲
 - `src/valorant_ai_coach/hud/timeline.py` — 時間差のあるHUD証拠の一対一結合
 - `config/hud_layout_1080p_v3.json` — パッチ指定の基準ROIと校正方針
 - `config/event_source_contract_v1.json` — HUD/Visual/Derived/Audioのproducer契約

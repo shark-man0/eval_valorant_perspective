@@ -78,6 +78,7 @@ privacy-safe cropを保証していません。Semantic Visionも有効化した
 [Observability](docs/observability.md)、
 [Dependency reproducibility](docs/dependency_reproducibility.md)、
 [Release process](docs/release_process.md)を参照してください。
+過去の調査・検証の記録は [docs/archive/](docs/archive/README.md) にあり、要点は [検証記録の要点](docs/verification_history.md) にまとめています。
 
 ---
 

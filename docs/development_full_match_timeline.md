@@ -5,7 +5,7 @@ the only Round/life/camera state owner. The automatic route is an experiment;
 it is not adopted in Production and does not replace the archived comparison.
 The tracking issue is [#121](https://github.com/shark-man0/eval_valorant_perspective/issues/121).
 Measured results and remaining regressions are recorded in
-[the development comparison](development_full_match_comparison.md).
+[the development comparison](archive/development_full_match_comparison.md).
 
 ## One pixel observer, multiple registered matches
 
@@ -278,7 +278,7 @@ DEVELOPMENT recordings then completed sixty-second pilots with that recipe.
 These checks verify intake and transport; they do not qualify recognition.
 
 The current three-match full comparison and forward/offline controls are
-reported in `development_full_match_comparison.md`. All exact-frame human
+reported in `archive/development_full_match_comparison.md`. All exact-frame human
 responses keep their original scope. Repeated acquisitions at one physical
 native frame must agree for a selected evaluation value; conflicting views are
 an abstention, never resolved by dictionary insertion order. Interrupted outputs
