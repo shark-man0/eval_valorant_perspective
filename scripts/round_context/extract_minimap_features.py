@@ -39,7 +39,7 @@ from typing import Any
 import cv2
 import numpy as np
 
-from valorant_ai_coach.knowledge.top_bar import spike_planted_indicator
+from valorant_ai_coach.knowledge.top_bar import spike_icon_shape, spike_planted_indicator
 from valorant_ai_coach.temporal.map_canonical_pass import (
     ROI_1080P,
     RegistrationModes,
@@ -144,10 +144,12 @@ def decode(video: Path, work: Path, budget: float) -> bool:
                 image = cv2.resize(image, (1920, 1080), interpolation=cv2.INTER_AREA)
             x0, y0, x1, y1 = TOP_BAR_ROI
             _, fraction = spike_planted_indicator(image[y0:y1, x0:x1])
+            icon = spike_icon_shape(image[y0:y1, x0:x1])
             left, top, right, bottom = ROI_1080P
             roi = np.ascontiguousarray(image[top:bottom, left:right])
             cv2.imwrite(str(crops / f"{int(frame.pts)}.png"), roi)
             out.write(json.dumps({"pts": int(frame.pts), "planted_fraction": round(fraction, 4),
+                                  "icon": list(icon),
                                   "gold": [list(g) for g in gold_blobs(roi)],
                                   "red": [list(g) for g in red_blobs(roi)],
                                   "red_ring": [list(ring_features(roi, g[0], g[1]))

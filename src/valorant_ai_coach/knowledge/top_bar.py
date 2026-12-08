@@ -157,3 +157,51 @@ def spike_planted_indicator(crop: NDArray[np.uint8]) -> tuple[bool, float]:
            & (hsv[:, :, 2] > 150))
     fraction = float(red.mean())
     return fraction >= SPIKE_RED_FILL, fraction
+
+
+# The planted spike icon is an inverted triangle at a fixed place in the centre box.
+# Red that fills the box instead (a red screen effect behind the timer, fire or paint
+# on the top bar, the red low-time timer) is not the icon: the icon has red inside the
+# triangle and almost none around it. DEVELOPMENT: 36 matches, 4,393 keyframes over
+# the red fill threshold; the 22 plants these drop were all checked by eye as not
+# planted (timer still shown).
+SPIKE_ICON_TRIANGLE = ((922, 20), (1002, 20), (962, 96))  # 1920x1080 pixels
+SPIKE_ICON_MARGIN = 2  # pixels of the triangle's edge counted neither inside nor out
+SPIKE_ICON_INSIDE_MIN = 0.3  # share of red pixels inside the (shrunk) triangle
+SPIKE_ICON_OUTSIDE_MAX = 0.05  # share of red pixels in the box outside the (grown) one
+
+
+def _centre_red(centre_bgr: NDArray[np.uint8]) -> NDArray[np.bool_]:
+    hsv = cv2.cvtColor(centre_bgr, cv2.COLOR_BGR2HSV)
+    return (((hsv[:, :, 0] < 8) | (hsv[:, :, 0] > 170)) & (hsv[:, :, 1] > 150)
+            & (hsv[:, :, 2] > 150))
+
+
+def _icon_masks() -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
+    x0, y0, x1, y1 = CENTRE_BOX
+    triangle = np.zeros((y1 - y0, x1 - x0), np.uint8)
+    corners = np.array([[x - x0, y - y0] for x, y in SPIKE_ICON_TRIANGLE], np.int32)
+    cv2.fillPoly(triangle, [corners], 1)
+    kernel = np.ones((3, 3), np.uint8)
+    inside = cv2.erode(triangle, kernel, iterations=SPIKE_ICON_MARGIN).astype(bool)
+    grown = cv2.dilate(triangle, kernel, iterations=SPIKE_ICON_MARGIN).astype(bool)
+    return inside, ~grown
+
+
+def spike_icon_shape_centre(centre_bgr: NDArray[np.uint8]) -> tuple[float, float]:
+    """(inside, outside) red shares of the ``CENTRE_BOX`` patch (1080p pixels)."""
+    red = _centre_red(centre_bgr)
+    inside, outside = _icon_masks()
+    return (round(float(red[inside].mean()), 4), round(float(red[outside].mean()), 4))
+
+
+def spike_icon_shape(crop: NDArray[np.uint8]) -> tuple[float, float]:
+    """(inside, outside) red shares around the spike icon, from the top-bar crop."""
+    full = _to_full(crop)
+    x0, y0, x1, y1 = CENTRE_BOX
+    return spike_icon_shape_centre(full[y0:y1, x0 - BAR_ORIGIN[0]:x1 - BAR_ORIGIN[0]])
+
+
+def spike_icon_shaped(inside: float, outside: float) -> bool:
+    """Red where the spike icon is and not around it."""
+    return inside >= SPIKE_ICON_INSIDE_MIN and outside <= SPIKE_ICON_OUTSIDE_MAX

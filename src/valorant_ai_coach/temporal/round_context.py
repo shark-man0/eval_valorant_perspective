@@ -13,7 +13,10 @@ Evidence and game knowledge used:
   planted and a red spike icon afterwards (``knowledge.top_bar``). A plant is a run of
   at least ``PLANTED_MIN_RUN`` consecutive keyframes with the icon; it happened after the
   last keyframe without the icon and at or before the first keyframe with it. A single
-  keyframe (seen in buy phases) is not a plant.
+  keyframe (seen in buy phases) is not a plant. Where the icon's shape was measured
+  (``knowledge.top_bar.spike_icon_shape``), a keyframe counts only if its red is where
+  the icon is and not around it: a red screen effect behind the timer, fire or paint
+  on the bar, or the red low-time timer also fill the centre with red.
 * **Side.** The recorder's minimap has a fixed orientation per side, so each recording
   shows the minimap in two placements, 180 degrees apart. The placements are the Map
   pass's registration modes (``map_canonical_pass.RegistrationModes``) against the
@@ -61,7 +64,7 @@ from numpy.typing import NDArray
 
 from valorant_ai_coach.knowledge import GameKnowledge, load_game_knowledge
 from valorant_ai_coach.knowledge.catalog import GameMap
-from valorant_ai_coach.knowledge.top_bar import SPIKE_RED_FILL
+from valorant_ai_coach.knowledge.top_bar import SPIKE_RED_FILL, spike_icon_shaped
 
 VERSION = "development_round_context_v1"
 FEATURES_SCHEMA = "development_minimap_features_v1"
@@ -209,12 +212,15 @@ class KeyframeReading:
     mode: int | None  # registration mode (minimap placement) of this keyframe
     gold: tuple[Blob, ...] = ()
     red: tuple[Blob, ...] = ()
+    icon: tuple[float, float] | None = None  # spike icon (inside, outside); None: not measured
 
     @property
     def planted(self) -> bool | None:
         if self.planted_fraction is None:
             return None
-        return self.planted_fraction >= SPIKE_RED_FILL
+        if self.planted_fraction < SPIKE_RED_FILL:
+            return False
+        return self.icon is None or spike_icon_shaped(*self.icon)
 
     @property
     def gold_on_floor(self) -> tuple[Blob, ...]:
@@ -240,13 +246,28 @@ def _open_text(path: Path) -> io.TextIOBase:
     return io.TextIOWrapper(path.open("rb"), encoding="utf-8")
 
 
-def load_features(path: Path) -> MinimapFeatures:
-    """Read ``extract_minimap_features.py`` output (header line, then one per keyframe)."""
+def _icon(values: Any) -> tuple[float, float] | None:
+    return None if values is None else (float(values[0]), float(values[1]))
+
+
+def load_icon_shapes(path: Path) -> dict[int, tuple[float, float]]:
+    """Spike icon shapes measured after extraction: one ``{"pts", "icon"}`` per line."""
+    with _open_text(path) as handle:
+        rows = [json.loads(line) for line in handle if line.strip()]
+    return {int(r["pts"]): (float(r["icon"][0]), float(r["icon"][1])) for r in rows}
+
+
+def load_features(path: Path, icon_shapes: Mapping[int, tuple[float, float]] | None = None
+                  ) -> MinimapFeatures:
+    """Read ``extract_minimap_features.py`` output (header line, then one per keyframe).
+
+    ``icon_shapes`` adds spike icon shapes measured later, by keyframe pts."""
     with _open_text(path) as handle:
         lines = [json.loads(line) for line in handle if line.strip()]
     if not lines or lines[0].get("schema") != FEATURES_SCHEMA:
         raise ValueError("Minimap feature file without its header")
     header, rows = lines[0], lines[1:]
+    shapes = icon_shapes or {}
     size = header.get("reference_size") or (1024, 1024)
     start = int(header["start_pts_tick"])
     num, den = (int(v) for v in str(header["time_base"]).split("/"))
@@ -255,7 +276,8 @@ def load_features(path: Path) -> MinimapFeatures:
             sec=(int(r["pts"]) - start) * num / den, pts_tick=int(r["pts"]),
             planted_fraction=r.get("planted_fraction"), mode=r.get("mode"),
             gold=tuple(Blob.of(g) for g in r.get("gold", ())),
-            red=tuple(Blob.of(g) for g in r.get("red", ())))
+            red=tuple(Blob.of(g) for g in r.get("red", ())),
+            icon=_icon(r.get("icon")) if "icon" in r else shapes.get(int(r["pts"])))
          for r in rows),
         key=lambda r: r.sec))
     return MinimapFeatures(
@@ -905,19 +927,23 @@ def main(argv: list[str] | None = None) -> int:
                         help="acquisition.tgz, for the source SHA-256 and native start tick")
     parser.add_argument("--features", type=Path, required=True,
                         help="extract_minimap_features.py output (.jsonl / .jsonl.gz)")
+    parser.add_argument("--icon-shape", type=Path,
+                        help="spike icon shapes measured after extraction (optional)")
     parser.add_argument("--map-candidates", type=Path,
                         help="Map position candidates of the same recording (optional)")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
-    features = load_features(args.features)
+    features = load_features(
+        args.features, load_icon_shapes(args.icon_shape) if args.icon_shape else None)
     rows, receipt = read_timeline_rows(args.timeline, features.source_id, args.acquisition)
     check_binding(features, receipt, rows)
     positions = (load_map_positions(args.map_candidates, features.map_id)
                  if args.map_candidates else None)
     result = build(rows, features, positions=positions)
-    inputs = {"map_candidates": None if args.map_candidates is None else {
-        "file": args.map_candidates.name,
-        "sha256": hashlib.sha256(args.map_candidates.read_bytes()).hexdigest()}}
+    inputs = {name: None if path is None else {
+        "file": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+        for name, path in (("map_candidates", args.map_candidates),
+                           ("icon_shape", args.icon_shape))}
     summary = write_outputs(args.output, rows, features, result, receipt, inputs)
     print(json.dumps({k: summary[k] for k in (
         "source_id", "map_name", "side_check", "first_half_side", "rounds",
