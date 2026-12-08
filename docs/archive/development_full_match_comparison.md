@@ -383,7 +383,7 @@ transitions and second rows are unchanged under the new optional view contract.
 All three full-recording temporal-control prediction files reproduce byte-for-byte.
 
 The API/CLI, intake and temporal-control commands are in
-[development_full_match_timeline.md](../development_full_match_timeline.md).
+[development_full_match_timeline.md](development_full_match_timeline.md).
 Private receipts bind the original full runs, frozen comparison plan, physical
 splits, exact review equivalence, clock add-on, model reproduction and exposure
 journal. Repeating experiments requires those admitted private assets and new

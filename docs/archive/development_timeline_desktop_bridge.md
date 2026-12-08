@@ -20,7 +20,7 @@ URL, and stops when the desktop window closes or another development viewer is
 opened. Keep the desktop app open while reviewing the original recording.
 
 Generate the single-match application bundle as described in
-[`development_timeline_application.md`](../development_timeline_application.md).
+[`development_timeline_application.md`](development_timeline_application.md).
 The comparison manifest is produced by the development comparison workflow;
 it is a local private artifact. The Map analysis dialog performs acquisition
 and all four actions keep candidates outside formal Fact, Event and coaching scores. The original recording and policy must remain available for

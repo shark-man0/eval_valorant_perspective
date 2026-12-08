@@ -76,4 +76,4 @@
 - **本番の基本入力仕様**：ゲーム開始から終了までを含む、**未編集・未切り出しのフルマッチ録画**を使用する。
 - **開発・診断用の例外的な素材**：`match_001` のようなOutplayed抽出クリップ（区間内部は未編集）は、部分ラウンドや負例の回帰テストには使えるが、フルマッチ完全性を必要とする本番受入試験の代わりにはならない。クリップの先頭・末尾を試合/ラウンド境界として捏造しない。
 
-関連: [既存のun-edited契約](../datasets/input_contracts/match_001.unedited.json)、[source保障と実装契約](archive/unedited_input_contract_review.md)。
+関連: [既存のun-edited契約](../../datasets/input_contracts/match_001.unedited.json)、[source保障と実装契約](unedited_input_contract_review.md)。

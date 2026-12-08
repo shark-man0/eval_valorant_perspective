@@ -44,7 +44,7 @@ inside that portion according to the user. It is not an uncut full match.
 Repeated rasters or an abrupt screen change do not independently establish
 manual editing. They also do not waive source continuity/ownership checks.
 EOF, a player's death, or persistent/reopened Combat Report is not Round End.
-The [2026-10-16 visual review](../match001_visual_review_100ms_20261016.md) remains
+The [2026-10-16 visual review](match001_visual_review_100ms_20261016.md) remains
 historical, exposed evidence. No new source inspection or independent GT is
 implied by recovering its document.
 

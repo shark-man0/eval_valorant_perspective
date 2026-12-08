@@ -1,13 +1,13 @@
 # 過去の記録（アーカイブ）
 
 ここには、調査・検証・レビューの記録と、その証拠データ（JSON）を置いています。現行の仕様や手順ではありません。
-2026-12-08 にドキュメントを整理したとき、`docs/` 直下とリポジトリ直下からここへ移しました。内容は変えていません。ただし Markdown のリンク先だけは、移動後も開けるように書き換えました。
+2026-12-08 と 2026-12-09 にドキュメントを整理したとき、`docs/` 直下とリポジトリ直下からここへ移しました。内容は変えていません。ただし Markdown のリンク先だけは、移動後も開けるように書き換えました。
 
 - 同じ主題の記録が複数あったものは、要点を [verification_history.md](../verification_history.md) にまとめました。下の表で「要点あり」と書いたものです。
 - 記録の本文や `e2e_reports/` の JSON に書かれた `docs/<名前>` や `<名前>.md` という場所は、移動前のものです。いまは `docs/archive/<名前>` にあります。
 - `e2e_reports/` の JSON は実行時の記録なので、中の場所は書き換えていません。
 
-全 251 件。
+全 276 件（2026-12-08 に 251 件、2026-12-09 に 25 件）。
 
 | ファイル | 移動前の場所 | 見出し | 要点 |
 |---|---|---|---|
@@ -262,3 +262,28 @@
 | [unedited_input_contract_review.md](unedited_input_contract_review.md) | `docs/unedited_input_contract_review.md` | Unedited input contract review |  |
 | [unedited_input_lifecycle.md](unedited_input_lifecycle.md) | `docs/unedited_input_lifecycle.md` | Unedited input contract and R1 UI transition |  |
 | [weapon_observability_review.md](weapon_observability_review.md) | `docs/weapon_observability_review.md` | Weapon consensus observability review |  |
+| [development_buy_clock_context.md](development_buy_clock_context.md) | `docs/development_buy_clock_context.md` | BUY clock context experiment on existing DEVELOPMENT recordings |  |
+| [development_context_sampling_review.md](development_context_sampling_review.md) | `docs/development_context_sampling_review.md` | Development context sampling and bounded display review |  |
+| [development_cross_match_timeline.md](development_cross_match_timeline.md) | `docs/development_cross_match_timeline.md` | Cross-match development timeline review |  |
+| [development_current_map_projection.md](development_current_map_projection.md) | `docs/development_current_map_projection.md` | Current Map hypotheses on the shared Source clock |  |
+| [development_frozen_timeline_validation.md](development_frozen_timeline_validation.md) | `docs/development_frozen_timeline_validation.md` | Frozen full-match transfer validation |  |
+| [development_full_match_timeline.md](development_full_match_timeline.md) | `docs/development_full_match_timeline.md` | Automatic DEVELOPMENT match timelines |  |
+| [development_hud_visibility.md](development_hud_visibility.md) | `docs/development_hud_visibility.md` | Advisory HUD visibility |  |
+| [development_hud_zone_context.md](development_hud_zone_context.md) | `docs/development_hud_zone_context.md` | HUD location observations on the common timeline |  |
+| [development_pixel_observation_cache.md](development_pixel_observation_cache.md) | `docs/development_pixel_observation_cache.md` | Private pixel-measurement reuse for matched development acquisition |  |
+| [development_provisional_map_roles.md](development_provisional_map_roles.md) | `docs/development_provisional_map_roles.md` | Current Map role hypotheses from shared view evidence |  |
+| [development_recorder_episode.md](development_recorder_episode.md) | `docs/development_recorder_episode.md` | Development recorder episode hypotheses |  |
+| [development_remaining_timeline_review.md](development_remaining_timeline_review.md) | `docs/development_remaining_timeline_review.md` | Remaining timeline review and connection gaps |  |
+| [development_shared_timeline.md](development_shared_timeline.md) | `docs/development_shared_timeline.md` | Common development game timeline |  |
+| [development_shared_timeline_dependencies.md](development_shared_timeline_dependencies.md) | `docs/development_shared_timeline_dependencies.md` | Selective integration and ownership ledger |  |
+| [development_shared_timeline_results.md](development_shared_timeline_results.md) | `docs/development_shared_timeline_results.md` | Shared development timeline comparison |  |
+| [development_timeline_application.md](development_timeline_application.md) | `docs/development_timeline_application.md` | Development application timeline |  |
+| [development_unknown_clock_and_hud.md](development_unknown_clock_and_hud.md) | `docs/development_unknown_clock_and_hud.md` | UNKNOWN diagnosis, measured ACTIVE clock chains and configured HUD values |  |
+| [development_value_providers.md](development_value_providers.md) | `docs/development_value_providers.md` | Separate Armor and inventory-label providers |  |
+| [match001_visual_review_100ms_20261016.md](match001_visual_review_100ms_20261016.md) | `docs/match001_visual_review_100ms_20261016.md` | match_001：実動画レビューと±0.1秒境界評価案（2026-10-16） |  |
+| [non_video_performance_report.md](non_video_performance_report.md) | `docs/non_video_performance_report.md` | 非動画領域 パフォーマンス計測 |  |
+| [pi_recognition_improvement.md](pi_recognition_improvement.md) | `docs/pi_recognition_improvement.md` | Pi real-video recognition investigation (2026-10-06 JST) |  |
+| [practical_round_implementation.md](practical_round_implementation.md) | `docs/practical_round_implementation.md` | Practical round segmentation implementation |  |
+| [production_contract_regression_check.md](production_contract_regression_check.md) | `docs/production_contract_regression_check.md` | Production contract regression checkpoint |  |
+| [report_field_localization.md](report_field_localization.md) | `docs/report_field_localization.md` | Current-frame report field localization |  |
+| [report_portrait_candidates.md](report_portrait_candidates.md) | `docs/report_portrait_candidates.md` | Unqualified report portrait candidates |  |

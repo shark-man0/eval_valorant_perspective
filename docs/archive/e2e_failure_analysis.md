@@ -4,7 +4,7 @@
 
 > Current death-source follow-up: all 27 consecutive native R2 frames match the completed native archive. Eight reviewed images expose report killer-agent/damage and later complete killfeed victim text; the common sampled producer retains report presence in 8/11 observations but no qualified semantic death attributes or self ownership. Formal death events remain zero. No production, GT, qualification or canonical assertion status changed. See [source evidence and next producer contract](death_current_source_gap.md).
 
-> Whole Practical application follow-up: real HUD/Visual processing covered 6614 frames, five stored intervals and 1026 snapshots; guarded public resume restored all five in 23.249s without recognition. Boundary evidence remains two provisional starts/one provisional end, zero confirmed, no R2 end. All contexts remain unscored; map resolution is 0. The native collection was replayed from its current-code verified archive. No canonical assertion/negative/discontinuity reevaluation or independent point precision is claimed: the historical 23/55/4 matrix and 29 scope failures are unchanged. See [full-source application evidence](../../e2e_reports/match_001/practical_full_application_verification.json) and [Practical implementation](../practical_round_implementation.md#whole-practical-application-processing-and-completed-job-restoration).
+> Whole Practical application follow-up: real HUD/Visual processing covered 6614 frames, five stored intervals and 1026 snapshots; guarded public resume restored all five in 23.249s without recognition. Boundary evidence remains two provisional starts/one provisional end, zero confirmed, no R2 end. All contexts remain unscored; map resolution is 0. The native collection was replayed from its current-code verified archive. No canonical assertion/negative/discontinuity reevaluation or independent point precision is claimed: the historical 23/55/4 matrix and 29 scope failures are unchanged. See [full-source application evidence](../../e2e_reports/match_001/practical_full_application_verification.json) and [Practical implementation](practical_round_implementation.md#whole-practical-application-processing-and-completed-job-restoration).
 
 > Latest native-source follow-up: every native frame in two explicit preparation windows is now verified (60frames). Source-crop review after predictions:54correct displayed strings/6unknown/0wrong; this is development evidence, not independent clock/continuity qualification. R1 genuinely displays `0:00→2:25→1:39`, and R2 lacks enough same-segment preparation. Both start simulations remain0 even at native source cadence. Denser input and phase latching alone are therefore insufficient; next separate display reading from clock temporal qualification and source-safe phase context. A prior58-frame cohort failed the new probe-coverage audit and is excluded from continuous acceptance. No production thresholds/GT/sampler or canonical status changed. New16tests/Ruff/mypy100 pass; no unnecessary full run. [Detailed source findings](../../e2e_reports/match_001/native_global_preparation_diagnostics.json).
 
@@ -1568,7 +1568,7 @@ integration modules then yield13PASS/0FAIL/0SKIP. Ruff onsrc/tests/scripts/e2e
 and mypy121source filesPASS. The full suite was not repeated after the test-only
 repair; overlapping runs are not summed. No production/qualification/canonical
 status change. See
-[execution scope, fixture fix and remaining qualification gates](../production_contract_regression_check.md).
+[execution scope, fixture fix and remaining qualification gates](production_contract_regression_check.md).
 
 ## Shared team scores now have a native/source/trace contract
 
@@ -1669,7 +1669,7 @@ fail closed; no retained pose, numeric corroboration, owner or death promotion.
 targeted with explicit isolatedOCR exactly retains12PASS/13FAIL/12NE; initial
 normal-PATH9/16/12is traced by HEAD/current parity to missingTesseract. No full
 canonical rerun or82status change. See
-[current pose, source splits, regression scope and remaining gates](../report_field_localization.md).
+[current pose, source splits, regression scope and remaining gates](report_field_localization.md).
 
 ## Unqualified report portrait labels preserve semantic separation
 
@@ -1681,7 +1681,7 @@ six correct class labels on disjoint source frames and reject three natural
 absent-report controls; numeric correct6 is retained. Owned facts and formal
 HUD/trace events remain0. This does not qualify killer-agent, report subject or
 self-dead ownership and does not change any of the82canonical statuses.
-See [contract, physical split and remaining gates](../report_portrait_candidates.md).
+See [contract, physical split and remaining gates](report_portrait_candidates.md).
 
 ## Victim text feasibility separates OCR from ownership/row contract
 

@@ -6,7 +6,7 @@
 > Abrupt visual changes/repeated frames do not establish manual editing, and
 > source integrity, current ownership and lifecycle qualification gates remain
 > required. EOF is not a round/match end. See
-> [the historical visual review](../match001_visual_review_100ms_20261016.md) and
+> [the historical visual review](match001_visual_review_100ms_20261016.md) and
 > [the current phase handoff](research_phase_convergence.md). Later sections
 > retain their dated historical status; current match_002 recovery is PR #60.
 
