@@ -178,7 +178,7 @@ frame times excluded. Training support 20, holdout 12 fails the unchanged .80
 prevalence condition. This is worse than the first 24/18 support result. Both
 experiments remain diagnostic-only; no Ability mask matcher is enabled and no
 threshold or support rule is tuned to rescue them. Metrics are in
-`pi_identity_generation_metrics.json`.
+`archive/pi_identity_generation_metrics.json`.
 
 Nested digit-template lists are now included in the asset fingerprint as well as
 bundling/localization. A regression changes an individual bank asset without
@@ -1439,7 +1439,7 @@ E2E before/after: native targeted13 frames149.921s gives1 PASS12 FAIL0 NE; nativ
 - Problem: round/package scope affects 33 FAILs; no new numeric candidate is justified.
 - Evidence: current-main safe profile13 replay of six saved real frames is unknown with HUD confidence 0; R1 start lacks Ability/Weapon identity, R2 start lacks Weapon identity. Purchase banners visible in two images have shared_banner=false, while two combat/death backgrounds have texture shared_banner=true. Saved full16 boundary ranges contain 32 unknown observations, no semantic phase flags or known score pairs, even where numeric timer resets exist.
 - Hypothesis: timer-only improvements cannot establish round lifecycle; source-qualified phase/score and independent identity are prerequisites.
-- Change: read-only saved-frame diagnostics plus `docs/round_lifecycle_prerequisite_audit.md`; no production/profile/GT/threshold changes.
+- Change: read-only saved-frame diagnostics plus `docs/archive/round_lifecycle_prerequisite_audit.md`; no production/profile/GT/threshold changes.
 - Tests: existing native diagnostic hook completed six isolated queries with three genuine calibration frames each. No claim about continuity/events from sparse input.
 - E2E before / after: unchanged 23 PASS / 55 FAIL / 4 NE; no additional full run.
 - Conclusion: next work must qualify phase/score/identity inputs together before boundary integration. No new recognizer candidate, guaranteed PASS gain, or adopted timer profile.
@@ -1452,7 +1452,7 @@ E2E before/after: native targeted13 frames149.921s gives1 PASS12 FAIL0 NE; nativ
 - Change: source-actor contract system for match lifecycle, start corroboration and duplicate latch, semantic end join, gap/source-marker reset, source provenance, pre/post package context and shared trace endpoint association. Recognition/profile/GT/sampler thresholds unchanged; no new OCR/spectator candidate.
 - Tests: 82 related unit/integration PASS, 1 optional fixture SKIP; Ruff and mypy PASS (97 sources). Sampled30: 7 PASS /12 FAIL /11 NE in285.415s, unchanged from326.450s baseline. Final-source archived contract replay: all82 canonical statuses unchanged23/55/4, packages/trace equal, negative20 PASS. A vacuous discontinuity check is not proof of real cut detection.
 - E2E before/after: no new full; saved-full contract comparison23/55/4→23/55/4. No newly passing assertion or accepted real boundary. Do not claim29 failures solved.
-- Conclusion: pipeline foundation is tested but real boundary acceptance is BLOCKED by missing qualified phase/numeric/identity inputs and source cut markers. Full regression/full gate stays closed. Details: docs/round_lifecycle_implementation.md and e2e_reports/match_001/round_lifecycle_diagnostics.json.
+- Conclusion: pipeline foundation is tested but real boundary acceptance is BLOCKED by missing qualified phase/numeric/identity inputs and source cut markers. Full regression/full gate stays closed. Details: docs/archive/round_lifecycle_implementation.md and e2e_reports/match_001/round_lifecycle_diagnostics.json.
 
 ### 2026-10-08: Source-backed purchase-phase reference input qualification
 
@@ -1460,7 +1460,7 @@ E2E before/after: native targeted13 frames149.921s gives1 PASS12 FAIL0 NE; nativ
 - Hypothesis/change: three reviewed R1 semantic text crops produce a frozen median reference in the existing template/profile format at NCC0.90. Dynamic number regions are excluded; background remains a limitation. Diagnostic profile only, no production/GT/sampler/policy or OCR candidate change.
 - Evidence: training3/3 accepted; separate R2 positive holdout5 correct/3 unknown; 13 reviewed non-purchase frames have no false acceptance. No retuning after misses. Native short continuous replay18 frames in38.746s confirms11 phase matches, score/timer0, unknown18 and boundary events0. R1 replay has one training overlap; R2 is a separate episode.
 - Previous/Current/Delta on same18 PTS: phase0/11/+11, unknown18/18/0, round start0/0/0, round end0/0/0. No new canonical full: last verified23/55/4; candidate full metrics unmeasured.
-- Conclusion: real phase evidence reaches production, but lifecycle acceptance stays unqualified. No profile adoption or additional full run; stable score, accepted timer, independent identity, semantic end evidence and source cut markers remain. See docs/phase_reference_qualification.md and e2e_reports/match_001/phase_reference_qualification.json.
+- Conclusion: real phase evidence reaches production, but lifecycle acceptance stays unqualified. No profile adoption or additional full run; stable score, accepted timer, independent identity, semantic end evidence and source cut markers remain. See docs/archive/phase_reference_qualification.md and e2e_reports/match_001/phase_reference_qualification.json.
 
 ## 2026-10-08: Native phase-to-package qualification
 
@@ -1471,7 +1471,7 @@ E2E before/after: native targeted13 frames149.921s gives1 PASS12 FAIL0 NE; nativ
 - Previous / Current / Delta: canonical previous 23/55/4; current and delta unmeasured because no new full evaluation ran. Targeted remains 0/5/2 and sampled 7/12/11, with unchanged failure sets. No comparable earlier native package replay exists for this profile/window, so its runtime delta is unmeasured.
 - Change: optional native package diagnostics; regression protects preparation association with a real start and preserves partial fragments without one. External-pack test location can be explicitly provided through `VALORANT_E2E_VALIDATION_PACK`.
 - Remaining blockers: source-qualified start/end input and real discontinuity evidence. Full acceptance safety and Windows runtime remain unverified. No threshold, GT, validation assertion or full sampler changed. No new numeric reader candidate was added.
-- Reports: `docs/phase_reference_qualification.md`, `e2e_reports/match_001/semantic_phase_contract_diagnostics.json`.
+- Reports: `docs/archive/phase_reference_qualification.md`, `e2e_reports/match_001/semantic_phase_contract_diagnostics.json`.
 
 ## 2026-10-08: Source discontinuity prerequisite audit
 
@@ -1501,7 +1501,7 @@ E2E before/after: native targeted13 frames149.921s gives1 PASS12 FAIL0 NE; nativ
 - Real evidence: final diagnostic replay of 11 native PTS in 70.4–70.6 seconds plus three calibration frames, using rejected profile16 solely for transport, preserves `0:33` from Tesseract to native and trace at 70.402669 with confidence0.96916542 and exact PTS. One source image manually reviewed correct; the remaining ten frames are unreviewed numerically, not qualified holdout. Source/archive/profile hashes verified before/after. Runtime41.488 seconds; no comparable previous whole-transport run/delta.
 - Previous / Current / Delta: canonical previous23/55/4, current/delta unmeasured. No new passing assertion. Earlier targeted/sample lifecycle checks precede this display change, so no fresh E2E validation of the display change is claimed.
 - Conclusion: transport defect fixed; adoptable timer input and the three real boundaries remain missing. Known profile16 wrong timers remain rejected. No OCR candidate, threshold relaxation, validation pack/GT/assertion change or full E2E. Windows execution remains unverified.
-- Evidence: `docs/timer_display_contract.md`, `e2e_reports/match_001/timer_display_contract_diagnostics.json`.
+- Evidence: `docs/archive/timer_display_contract.md`, `e2e_reports/match_001/timer_display_contract_diagnostics.json`.
 
 ## 2026-10-08: Global start contract hypothesis from real images
 
@@ -1512,7 +1512,7 @@ E2E before/after: native targeted13 frames149.921s gives1 PASS12 FAIL0 NE; nativ
 - Previous / Current / Delta: production start/end0/0 →0/0 (zero change); diagnostic hypotheses2, previous comparable replay/runtime delta unmeasured; canonical previous23/55/4, current/delta unmeasured. All19 states remain unknown and native package generation is refused in these short windows.
 - Tests:16 hypothesis tests passed; broader related verification recorded in diagnostics. Default production never imports/uses the hypothesis; source inputs remain unmodified. No full E2E.
 - Conclusion: numeric configuration alone is not sufficient; system-event evidence and player identity are conflated at the start gate. Global evidence acceptance and bounded neutral readings are a production contract decision, not a justified automatic relaxation. Asked which contract to use after saving a concrete reviewed proposal; dependent production change is pending that answer. Safe timer/end/continuity inputs and full negative verification remain separate blockers.
-- Reports: `docs/global_round_start_contract.md`, `e2e_reports/match_001/global_start_contract_diagnostics.json`.
+- Reports: `docs/archive/global_round_start_contract.md`, `e2e_reports/match_001/global_start_contract_diagnostics.json`.
 
 ### Archived full package/trace compatibility (2026-10-08)
 
@@ -1546,7 +1546,7 @@ E2E before/after: native targeted13 frames149.921s gives1 PASS12 FAIL0 NE; nativ
 
 ### 2026-10-08: authorized global timer input, frozen glyph holdout
 
-Problem: round lifecycle still lacks qualified global timer and continuity input. Historical candidate17 is already rejected for sampled wrong read; raw seven support max7/10 fails80%. Hypothesis: fixed symmetric Gaussian3x3 comparison, no threshold/segmentation change. Training ten-class support passes; glyph153 correct/1unknown/0wrong. Candidate profile/code frozen before fixed32 fresh same-video frames and blind source labels. Production reader diagnostics:25correct/7unknown/0wrong, 0.967s; prior wrong controls0correct/4unknown/0wrong; eight spatial type negatives0false, controls0.356s. Source SHA256 verified after. Related146 tests22.66s, Ruff/mypy99/diff-check pass. No new targeted/sampled/full, no adoption/global qualification, canonical23/55/4 remains historical. Remaining: natural timer-absent negatives, calibrated continuous inputs, qualified continuity and same-segment end evidence. Full report: `e2e_reports/match_001/timer_glyph_training_holdout_diagnostics.json`; implementation scope: `docs/round_lifecycle_implementation.md`. Windows unverified; no automatic commit/push.
+Problem: round lifecycle still lacks qualified global timer and continuity input. Historical candidate17 is already rejected for sampled wrong read; raw seven support max7/10 fails80%. Hypothesis: fixed symmetric Gaussian3x3 comparison, no threshold/segmentation change. Training ten-class support passes; glyph153 correct/1unknown/0wrong. Candidate profile/code frozen before fixed32 fresh same-video frames and blind source labels. Production reader diagnostics:25correct/7unknown/0wrong, 0.967s; prior wrong controls0correct/4unknown/0wrong; eight spatial type negatives0false, controls0.356s. Source SHA256 verified after. Related146 tests22.66s, Ruff/mypy99/diff-check pass. No new targeted/sampled/full, no adoption/global qualification, canonical23/55/4 remains historical. Remaining: natural timer-absent negatives, calibrated continuous inputs, qualified continuity and same-segment end evidence. Full report: `e2e_reports/match_001/timer_glyph_training_holdout_diagnostics.json`; implementation scope: `docs/archive/round_lifecycle_implementation.md`. Windows unverified; no automatic commit/push.
 
 
 ### Frozen timer: calibrated continuous replay

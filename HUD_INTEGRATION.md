@@ -4,7 +4,7 @@
 以下のVisual未接続に関する記述は、HUD統合時点の記録です。
 
 2026-09-28更新。v3本体の正本Schema・評価ルール・既存テストデータは変更せず、追加パッチを統合しました。
-レビューで指摘した8項目の修正は [HUD_REVIEW_IMPLEMENTATION_20260928.md](HUD_REVIEW_IMPLEMENTATION_20260928.md) に記録しています。
+レビューで指摘した8項目の修正は [HUD_REVIEW_IMPLEMENTATION_20260928.md](docs/archive/HUD_REVIEW_IMPLEMENTATION_20260928.md) に記録しています。
 この記録は実装側の報告です。添付の `HUD_VALIDATION_REPORT.md` は元パッチの記録であり、
 今回の実装の実動画検証結果ではありません。
 
