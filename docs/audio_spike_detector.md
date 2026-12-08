@@ -49,6 +49,27 @@
 
 録画者が死んで味方を観戦している間の音は、観戦している味方の位置で聞こえる音です。その位置は分からないので使いません。
 
+## 音の方向（`audio/spike_direction.py`）
+
+ゲームは音を、鳴っている側の耳に大きく出します。録画者の視線の向きが分かれば、電子音の左右差（左 − 右、`balance_db`）から、スパイクが右にあるか左にあるかが分かります。壁越しで音がこもっても、左右は入れ替わりません。
+
+- 視線の向きは、ミニマップの本人の金の輪のすぐ外（半径 10.5〜15.5 画素）に出る淡い金色の印の方向から読みます（`pointer_direction`）。
+- ミニマップは攻守で向きが変わります。そのため、ミニマップの画素から地図の参照画像への回転（反転を含む）は、Round ごとに 5Hz 軌跡の `roi_px` と `map_reference_px` から求めます。録画全体で1つの回転にすると、半分の Round で左右が逆になります。
+- 設置後の予定どおりの電子音ごとに、左右差と、各サイトが視線から見て右か左か（角度の `sin`）を並べ、学習した表で各サイトの尤度を出します。音の大きさの尤度に足します。
+- 36試合の 3,365 個の電子音で、スパイクが左にある（`sin` < −0.6）ときの左右差の中央値は +29.5 dB（左が大きい割合 0.92）、右にある（> 0.6）ときは −32.6 dB（0.05）でした。
+
+方向の重みは、DEVELOPMENT 25 試合の1試合ずつ外した評価で、0、0.5、1、2 から選びました（正答が一番多い 1）。
+
+## 録画者の死亡中（観戦している味方）
+
+録画者が死んで味方を観戦している間、ミニマップでは観戦している味方に金の輪が付き、録画の音もその味方の位置で聞こえる音です。既存の輪の認識器（`temporal/map_self_ring.read_self_ring`）で輪を探し、その位置と視線の向きを使います。
+
+- 輪の位置は、同じ Round の録画者の軌跡から求めた相似変換（拡大縮小、回転、平行移動）で参照画像に移します。
+- 録画者の位置がある秒（0.5 秒以内）には使いません。
+- 使った秒数を `audio_site_spectated_seconds` に残します。
+
+`scripts/audio/extract_minimap_listener.py` の `view`（録画者の視線の向き）と `ring`（輪と視線の向き）で、Round ごとの CSV を作ります。
+
 ## 上部バーとの照合（`plant_check`）
 
 Round ごとに、上部バーの設置と電子音がどう合うかを `plant_check` に残します。
@@ -89,15 +110,34 @@ Round ごとに、上部バーの設置と電子音がどう合うかを `plant_
 
 ```sh
 PYTHONPATH=src python scripts/audio/extract_tone_features.py --recordings RECORDINGS.tsv --out TONES --budget 140
+PYTHONPATH=src python scripts/audio/extract_minimap_listener.py view VIDEO TRAJ.json START END VIEWS/<録画>_r<Round>.csv
+PYTHONPATH=src python scripts/audio/extract_minimap_listener.py ring VIDEO START END RINGS/<録画>_r<Round>.csv
 PYTHONPATH=src python scripts/audio/spike_audio.py fit --tones TONES --round-context ROUND_CONTEXT \
-  --trajectories TRAJECTORIES --splits SPLITS.tsv --model MODEL.json
+  --trajectories TRAJECTORIES --splits SPLITS.tsv --views VIEWS --spectate RINGS --model MODEL.json
 PYTHONPATH=src python scripts/audio/spike_audio.py run --tones TONES --round-context ROUND_CONTEXT \
-  --trajectories TRAJECTORIES --splits SPLITS.tsv --model MODEL.json --out OUT
+  --trajectories TRAJECTORIES --splits SPLITS.tsv --views VIEWS --spectate RINGS --model MODEL.json --out OUT
 ```
 
 `ROUND_CONTEXT` は #207 の `out/<録画>/round_context_PRIVATE.csv` です。今回は、12-07 に別のセッションが作り直しを始める前の、最後にそろっていた版（`_superseded_20261207/out_v2`）を使いました。
 
-## 36試合の結果（2026-12-07）
+## 36試合の結果 v2（2026-12-08）
+
+Round の値は #210 で作り直した `claude_round_context_PRIVATE/out`（上部バーの設置 498 件）です。同じ Round の値で v1 の判定と比べました。
+
+| 項目 | v1 | 方向あり | 方向＋観戦 | |
+| --- | ---: | ---: | ---: | --- |
+| 設置サイトが分かる Round（全498） | 417 | 420 | 477 | 🟢 |
+| うち防衛側（232） | 157 | 160 | 215 | 🟢 |
+| うち攻撃側（262） | 256 | 256 | 258 | 🟢 |
+| ミニマップで不明の Round を音で埋めた数（89） | 9 | 12 | 69 | 🟢 |
+| 評価用 11 試合：ミニマップと一致 / 判定 | 45 / 48 | 54 / 58 | 106 / 111 | |
+| 学習用 25 試合：同上（学習に使った値で判定） | 125 / 127 | 136 / 138 | 235 / 241 | |
+
+評価用 11 試合の一致率は 0.955（Wilson 95% 下限 0.899）です。観戦中の秒を使った判定は 52 / 53 件、録画者自身の位置だけの判定は 54 / 58 件が一致しました。
+
+一致しなかった評価用の5件のうち4件は、録画者自身の位置で判定した Round です（021_007 の r5・r17・r19、108_001 r11）。r17 は電子音が2秒しか聞こえず、聞こえないことから遠いサイトを選んでいます。観戦中の1件（021_006 r11）と、学習用の 021_004 r3 は、ミニマップの画像では判断できませんでした（021_004 r3 は設置後に味方が音で選んだ A 側へ向かっています）。学習用の 024_003 r18 は、音の大きさと方向がそろって B を示し、設置から30秒後に B に赤い印が出ています。金のアイコンの読み取りの誤りかもしれませんが、確かめきれていません。
+
+## 36試合の結果 v1（2026-12-07）
 
 ### 電子音の検出
 
@@ -134,7 +174,6 @@ PYTHONPATH=src python scripts/audio/spike_audio.py run --tones TONES --round-con
 
 ## 残っていること
 
-- 位置の分かる秒がない Round（録画者が死んで観戦中など）は判定できません。サイトが分からない 171 件のうち 100 件がこれです。
-- 壁越しで音がこもると、近くにいても遠いと判断することがあります。ステレオの左右差（`balance_db` として記録済み）と視線の向きを合わせれば方向も使えますが、まだ使っていません。
-- 上部バーと音の検出が食い違った 26 件は、まだ全部を確かめていません。1件は上部バーの誤検出でした（音が正しい）。
+- 観戦中に輪が見つからない Round（観戦画面の切り替え中、ミニマップが目くらましで見えないなど）は、まだ判定できません（不明 89 件のうち 12 件）。
+- 一度も聞こえない秒が多い Round では、聞こえないことから遠いサイトを選ぶ誤りが残ります。
 - 電子音以外の音（足音、銃声、アビリティ、解除音）はまだ判定しません。特徴量の形式は、周波数を足せば広げられます。

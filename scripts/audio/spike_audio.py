@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import dataclasses
 import json
 import math
 import sys
@@ -30,6 +31,17 @@ import numpy as np
 
 from valorant_ai_coach.audio.game_audio import ToneTrack
 from valorant_ai_coach.audio.spike_beeps import SpikeTrain, detect_spike_trains
+from valorant_ai_coach.audio.spike_direction import (
+    DirectionModel,
+    DirectionObservation,
+    RingSample,
+    ViewSample,
+    direction_observations,
+    fit_rotation,
+    fit_similarity,
+    read_ring_csv,
+    read_view_csv,
+)
 from valorant_ai_coach.audio.spike_site import (
     UNKNOWN,
     SiteAudioModel,
@@ -49,6 +61,7 @@ KNOWN_SITE_REASONS = {"gold_icon", "defender_marker"}
 AUDIO_ONLY_MIN_ON_SCHEDULE = 6
 AUDIO_SITE_REASON = "audio_beeps"
 CONFLICT_REASON = "audio_recorder_conflict"
+DIRECTION_WEIGHTS = (0.0, 0.5, 1.0, 2.0)
 MARGIN_GRID = tuple(np.round(np.arange(0.0, 6.01, 0.25), 2))
 TARGET_PRECISION = 0.97
 REFERENCE_SIZE_PX = 1024
@@ -71,6 +84,16 @@ def _float(value: str | None) -> float | None:
     if value in (None, "", "UNKNOWN"):
         return None
     return float(value)
+
+
+RoiPair = tuple[float, float, float, float, float]  # second, roi x, roi y, reference x, y
+
+
+def roi_pairs(doc: Mapping[str, Any]) -> list[RoiPair]:
+    return [(int(f["native_pts_tick"]) / TICKS_PER_SECOND, *map(float, f["roi_px"]),
+             *map(float, f["map_reference_px"]))
+            for f in doc["frames"]
+            if f.get("measured") and f.get("roi_px") and f.get("map_reference_px")]
 
 
 def load_trajectory(path: Path) -> tuple[dict[str, Any], list[tuple[float, float, float]]]:
@@ -106,6 +129,9 @@ class Recording:
     trains: list[SpikeTrain]
     positions: list[tuple[float, float, float]]
     reference_db: float | None
+    pairs: list[RoiPair] = dataclasses.field(default_factory=list)
+    views: dict[str, list[ViewSample]] = dataclasses.field(default_factory=dict)
+    rings: dict[str, list[RingSample]] = dataclasses.field(default_factory=dict)
 
 
 def load_recording(rid: str, split: str, args: argparse.Namespace) -> Recording:
@@ -116,7 +142,20 @@ def load_recording(rid: str, split: str, args: argparse.Namespace) -> Recording:
     rounds = _read_csv(args.round_context / rid / "round_context_PRIVATE.csv")
     trains = detect_spike_trains(track)
     ref = level_reference(b.level_db for t in trains for b in t.beeps if b.on_schedule)
-    return Recording(rid, split, geometry(doc["map_id"]), rounds, trains, positions, ref)
+    views: dict[str, list[ViewSample]] = {}
+    if getattr(args, "views", None):
+        for r in rounds:
+            path = args.views / f"{rid}_r{r['round_index']}.csv"
+            if path.exists():
+                views[r["round_index"]] = read_view_csv(path)
+    rings: dict[str, list[RingSample]] = {}
+    if getattr(args, "spectate", None):
+        for r in rounds:
+            path = args.spectate / f"{rid}_r{r['round_index']}.csv"
+            if path.exists():
+                rings[r["round_index"]] = read_ring_csv(path)
+    return Recording(rid, split, geometry(doc["map_id"]), rounds, trains, positions, ref,
+                     roi_pairs(doc), views, rings)
 
 
 def site_centres(recordings: Iterable[Recording]) -> dict[str, dict[str, tuple[float, float]]]:
@@ -180,6 +219,48 @@ def merged_site(r: Mapping[str, str], audio_site: str) -> tuple[str, str]:
     return site, reason
 
 
+SPECTATE_GAP_S = 0.5  # a ring sample is used only where the recorder has no position
+
+
+@dataclass(frozen=True)
+class RoundGeometry:
+    """Where the listener is in one Round: the recorder, and while the recorder is dead,
+    the ally being spectated (its ring, mapped with the Round's minimap-to-map fit)."""
+
+    positions: list[tuple[float, float, float]]
+    views: list[ViewSample]
+    rotation: Any  # NDArray or None
+    spectated: frozenset[float]
+
+
+def round_geometry(rec: Recording, r: Mapping[str, str]) -> RoundGeometry:
+    start, end = float(r["start_second"]), float(r["end_second"])
+    inside = [p for p in rec.pairs if start <= p[0] <= end]
+    roi, ref = [p[1:3] for p in inside], [p[3:5] for p in inside]
+    rotation = fit_rotation(roi, ref)
+    positions = list(rec.positions)
+    views = list(rec.views.get(r["round_index"], []))
+    spectated: set[float] = set()
+    rings = rec.rings.get(r["round_index"], [])
+    fit = fit_similarity(roi, ref) if rings else None
+    if fit is not None:
+        own = np.array(sorted(p[0] for p in rec.positions)) if rec.positions else np.array([])
+        a, t = fit
+        for g in rings:
+            if len(own):
+                k = int(np.searchsorted(own, g.second))
+                near = [abs(own[j] - g.second) for j in (k - 1, k) if 0 <= j < len(own)]
+                if near and min(near) <= SPECTATE_GAP_S:
+                    continue
+            x, y = a @ np.array([g.x, g.y]) + t
+            positions.append((g.second, float(x), float(y)))
+            views.append(ViewSample(g.second, g.yaw_deg, g.score))
+            spectated.add(g.second)
+        positions.sort()
+        views.sort(key=lambda v: v.second)
+    return RoundGeometry(positions, views, rotation, frozenset(spectated))
+
+
 def round_observations(rec: Recording, r: Mapping[str, str], train: SpikeTrain | None,
                        centres: Mapping[str, Mapping[str, Sequence[float]]]
                        ) -> tuple[list[SiteObservation], str]:
@@ -190,10 +271,57 @@ def round_observations(rec: Recording, r: Mapping[str, str], train: SpikeTrain |
     if plant is None or rec.reference_db is None:
         return [], "no_plant"
     beeps = [(b.second, b.level_db) for b in train.beeps] if train else []
-    obs = observations(beeps, rec.positions, sites_for(rec, centres), rec.geo.px_per_m,
+    obs = observations(beeps, round_geometry(rec, r).positions, sites_for(rec, centres),
+                       rec.geo.px_per_m,
                        plant_s=plant, round_end_s=float(r["end_second"]),
                        reference_db=rec.reference_db)
     return obs, source
+
+
+def _spectated_seconds(rec: Recording, r: Mapping[str, str],
+                       obs: Sequence[SiteObservation]) -> int:
+    spec = round_geometry(rec, r).spectated
+    if not spec:
+        return 0
+    times = np.array(sorted(spec))
+    return sum(bool(np.any(np.abs(times - (o.second + 0.5)) <= 0.5)) for o in obs)
+
+
+def round_direction(rec: Recording, r: Mapping[str, str], train: SpikeTrain | None,
+                    centres: Mapping[str, Mapping[str, Sequence[float]]]
+                    ) -> list[DirectionObservation]:
+    geo = round_geometry(rec, r)
+    if not geo.views or train is None or geo.rotation is None:
+        return []
+    end = float(r["end_second"])
+    plant = _float(r.get("plant_by_sec"))
+    if plant is None:
+        plant = train.first_beep_s
+    beeps = [(b.second, b.balance_db) for b in train.beeps if b.on_schedule]
+    return direction_observations(beeps, geo.views, geo.positions, geo.rotation,
+                                  sites_for(rec, centres), plant_s=plant,
+                                  end_s=min(end, plant + 45.0))
+
+
+def direction_pairs(recs: Iterable[Recording],
+                    centres: Mapping[str, Mapping[str, Sequence[float]]]
+                    ) -> list[tuple[float, float]]:
+    out: list[tuple[float, float]] = []
+    for rec in recs:
+        for r in rec.rounds:
+            if r.get("plant_site_reason") not in KNOWN_SITE_REASONS:
+                continue
+            out += [(o.side_by_site[r["plant_site"]], o.balance_db)
+                    for o in round_direction(rec, r, round_train(rec, r), centres)
+                    if r["plant_site"] in o.side_by_site]
+    return out
+
+
+def direction_extra(direction: DirectionModel | None, weight: float,
+                    obs: Sequence[DirectionObservation]) -> dict[str, float]:
+    if direction is None or weight == 0 or not obs:
+        return {}
+    return {s: weight * v for s, v in direction.score(obs).items()}
 
 
 def training_pairs(recs: Iterable[Recording], centres: Mapping[str, Mapping[str, Sequence[float]]]
@@ -217,20 +345,27 @@ def _wilson_lower(k: int, n: int, z: float = 1.96) -> float | None:
         1 + z * z / n)
 
 
-def leave_one_out(recs: Sequence[Recording]) -> list[tuple[str, float, bool]]:
-    """(side, margin, correct) per known-site Round, from a model without its recording."""
-    out: list[tuple[str, float, bool]] = []
+def leave_one_out(recs: Sequence[Recording], weights: Sequence[float] = (0.0,)
+                  ) -> dict[float, list[tuple[str, float, bool]]]:
+    """Per direction weight, (side, margin, correct) per known-site Round, from models
+    learned without the Round's recording."""
+    out: dict[float, list[tuple[str, float, bool]]] = {w: [] for w in weights}
     for held in recs:
         others = [r for r in recs if r is not held]
         centres = site_centres(others)
         model = SiteAudioModel.fit(training_pairs(others, centres), min_margin=0.0)
+        pairs = direction_pairs(others, centres)
+        direction = DirectionModel.fit(pairs) if pairs else None
         for r in held.rounds:
             if r.get("plant_site_reason") not in KNOWN_SITE_REASONS:
                 continue
-            obs, _ = round_observations(held, r, round_train(held, r), centres)
-            d = model.classify(obs)
-            if d.margin is not None and d.site != UNKNOWN:
-                out.append((r["side"], d.margin, d.site == r["plant_site"]))
+            train = round_train(held, r)
+            obs, _ = round_observations(held, r, train, centres)
+            dobs = round_direction(held, r, train, centres)
+            for w in weights:
+                d = model.classify(obs, direction_extra(direction, w, dobs))
+                if d.margin is not None and d.site != UNKNOWN:
+                    out[w].append((r["side"], d.margin, d.site == r["plant_site"]))
     return out
 
 
@@ -261,8 +396,17 @@ def load_all(args: argparse.Namespace) -> list[Recording]:
 
 def cmd_fit(args: argparse.Namespace) -> int:
     recs = [r for r in load_all(args) if r.split == "DEVELOPMENT"]
-    loo = leave_one_out(recs)
-    margin, table = choose_margin(loo)
+    with_views = any(r.views for r in recs)
+    weights = DIRECTION_WEIGHTS if with_views else (0.0,)
+    loo = leave_one_out(recs, weights)
+    # The weight whose chosen margin keeps the most correct Rounds, then the fewest wrong,
+    # then the smallest weight.
+    choices = []
+    for w in weights:
+        margin, table = choose_margin(loo[w])
+        kept = [ok for _, m, ok in loo[w] if m >= margin]
+        choices.append((-sum(kept), len(kept) - sum(kept), w, margin, table))
+    _, _, weight, margin, table = min(choices)
     centres = site_centres(recs)
     model = SiteAudioModel.fit(training_pairs(recs, centres), min_margin=margin,
                                trained_on=[r.rid for r in recs])
@@ -270,8 +414,15 @@ def cmd_fit(args: argparse.Namespace) -> int:
     doc["site_centres_px"] = {m: {s: list(v) for s, v in c.items()} for m, c in centres.items()}
     doc["margin_selection"] = {"target_precision": TARGET_PRECISION,
                                "leave_one_recording_out": table}
+    if with_views:
+        doc["direction"] = DirectionModel.fit(direction_pairs(recs, centres)).to_json()
+        doc["direction_weight"] = weight
+        doc["direction_weight_selection"] = [
+            {"weight": c[2], "min_margin": c[3], "correct": -c[0], "wrong": c[1]}
+            for c in sorted(choices, key=lambda c: c[2])]
     args.model.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"recordings={len(recs)} loo_rounds={len(loo)} min_margin={margin}")
+    print(f"recordings={len(recs)} loo_rounds={len(loo[weight])} min_margin={margin} "
+          f"direction_weight={weight if with_views else None}")
     return 0
 
 
@@ -281,6 +432,7 @@ ROW_FIELDS = (
     "audio_first_beep_cue", "audio_first_beep_minus_plant_by", "audio_last_beep_sec",
     "audio_reached_detonation", "audio_beeps_on_schedule", "audio_site", "audio_site_reason",
     "audio_site_margin", "audio_site_seconds", "audio_site_heard_seconds",
+    "audio_site_direction_beeps", "audio_site_spectated_seconds",
     "audio_site_plant_time", "site_agreement", "plant_check", "merged_plant_site",
     "merged_plant_site_reason", "qualification")
 
@@ -289,6 +441,8 @@ def cmd_run(args: argparse.Namespace) -> int:
     doc = json.loads(args.model.read_text(encoding="utf-8"))
     model = SiteAudioModel.from_json(doc)
     centres = doc.get("site_centres_px", {})
+    direction = DirectionModel.from_json(doc["direction"]) if "direction" in doc else None
+    weight = float(doc.get("direction_weight", 0.0))
     trained = set(model.trained_on)
     args.out.mkdir(parents=True, exist_ok=True)
     rows: list[dict[str, Any]] = []
@@ -296,7 +450,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         for r in rec.rounds:
             train = round_train(rec, r)
             obs, plant_source = round_observations(rec, r, train, centres)
-            decision = model.classify(obs)
+            dobs = round_direction(rec, r, train, centres)
+            decision = model.classify(obs, direction_extra(direction, weight, dobs))
             pb = _float(r.get("plant_by_sec"))
             known = r.get("plant_site_reason") in KNOWN_SITE_REASONS
             merged = merged_site(r, decision.site)
@@ -319,6 +474,8 @@ def cmd_run(args: argparse.Namespace) -> int:
                 "audio_site_margin": "" if decision.margin is None else round(decision.margin, 3),
                 "audio_site_seconds": decision.seconds,
                 "audio_site_heard_seconds": decision.heard_seconds,
+                "audio_site_direction_beeps": len(dobs) if direction is not None else "",
+                "audio_site_spectated_seconds": _spectated_seconds(rec, r, obs),
                 "audio_site_plant_time": plant_source if obs else "",
                 "site_agreement": agree,
                 "plant_check": plant_check(r, train),
@@ -406,6 +563,10 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--trajectories", type=Path, required=True)
         p.add_argument("--splits", type=Path, required=True, help="TSV: recording id, split")
         p.add_argument("--model", type=Path, required=True)
+        p.add_argument("--spectate", type=Path, default=None,
+                       help="highlighted ring per Round (spectate_probe.py), for dead recorders")
+        p.add_argument("--views", type=Path, default=None,
+                       help="view directions per Round (extract_view_direction.py)")
         if name == "run":
             p.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(argv)

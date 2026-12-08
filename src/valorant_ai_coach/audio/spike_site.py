@@ -147,11 +147,17 @@ class SiteAudioModel:
             out[s] = float(weight * self.log_prob[d, lv].sum())
         return out
 
-    def classify(self, obs: Sequence[SiteObservation]) -> SiteDecision:
+    def classify(self, obs: Sequence[SiteObservation],
+                 extra: Mapping[str, float] | None = None,
+                 min_margin: float | None = None) -> SiteDecision:
+        """``extra`` adds per-site log-likelihoods from other cues (the beeps' direction)."""
         heard = sum(o.heard for o in obs)
         if not obs:
             return SiteDecision(UNKNOWN, "no_positioned_seconds")
         scores = self.score(obs)
+        if extra:
+            scores = {s: v + extra.get(s, 0.0) for s, v in scores.items()}
+        threshold = self.min_margin if min_margin is None else min_margin
         if len(obs) < MIN_OBSERVED_SECONDS:
             return SiteDecision(UNKNOWN, "too_few_seconds", None, len(obs), heard, scores)
         if heard < MIN_HEARD_SECONDS:
@@ -160,7 +166,7 @@ class SiteAudioModel:
             return SiteDecision(UNKNOWN, "fewer_than_two_sites", None, len(obs), heard, scores)
         ranked = sorted(scores.items(), key=lambda kv: -kv[1])
         margin = ranked[0][1] - ranked[1][1]
-        if margin < self.min_margin:
+        if margin < threshold:
             return SiteDecision(UNKNOWN, "low_margin", margin, len(obs), heard, scores)
         return SiteDecision(ranked[0][0], "beep_loudness", margin, len(obs), heard, scores)
 
