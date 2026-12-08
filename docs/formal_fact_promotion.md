@@ -312,7 +312,7 @@ FactBuilder は、最初の撃破かどうかを次の順序で決める。
 
 優先順はスレッド間で合意したとおり、金のアイコン（`gold_icon`）、離れて出る赤い印（`defender_marker`）、電子音（`audio_beeps`）、設置後の録画者の位置（`recorder_on_site`）の順とする。電子音と録画者の位置が違うサイトを示すときは `UNKNOWN`（`audio_recorder_conflict`）にする。
 
-出所ごとに `spike_plant.site_sources` で有効と無効を切り替えられる。既定では `audio_beeps` と `recorder_on_site` を無効にしてある。タイムラインの独立評価の採点を見てから決めるためである。無効の出所がサイトを示した Round は、サイトを `UNKNOWN` のままにして `withheld_site_sources` に数える。サイトが決まらなくても設置の Event は出し、`attributes.site` だけを付けない。サイトが決まれば `round_meta.plant_site` と `plant_site_source` にも残す。ミニマップのサイトと音のサイトが食い違うときは、ミニマップを使い `audio_site_disagrees` を付ける。
+出所ごとに `spike_plant.site_sources` で有効と無効を切り替えられる。既定では `audio_beeps` と `recorder_on_site` を無効にしてある。タイムラインの独立評価の採点を見てから決めるためである。無効の出所がサイトを示した Round は、サイトを `UNKNOWN` のままにして `withheld_site_sources` に数える。サイトが決まらなくても設置の Event は出し、`attributes.site` だけを付けない。サイトが決まれば `round_meta.plant_site` と `plant_site_source` にも残す。ミニマップのサイトと音のサイトが食い違うときは、既定では `UNKNOWN`（`minimap_audio_conflict`）にする。36試合でこの食い違いは11件あり、映像で確かめた3件はすべて金のアイコン側の誤りだった。`spike_plant.minimap_audio_conflict` を `minimap` にすると、ミニマップのサイトを使い `audio_site_disagrees` を付ける。
 
 FactBuilder は `spike_planted` Event から `spike_planted = true` の Fact を作る（既存の処理）。POS-04・POS-05 の条件になる。
 
@@ -324,7 +324,7 @@ FactBuilder は `spike_planted` Event から `spike_planted = true` の Fact を
 
 | 設定 | 昇格する設置 | サイトあり | 攻撃側 | 防衛側 |
 |---|---:|---:|---:|---:|
-| 既定（ミニマップのみ） | 492 | 386 | 246 | 136 |
-| 音と録画者の位置も有効 | 492 | 475 | 256 | 215 |
+| 既定（ミニマップのみ） | 492 | 375 | 240 | 132 |
+| 音と録画者の位置も有効 | 492 | 464 | 250 | 211 |
 
 音のサイトの確認：学習外の録画で 111 件中 106 件が一致（0.955）、Wilson 下限 0.899 で、0.9 にわずかに届かない（`ready: false`）。食い違いは 5 件（攻撃側3、防衛側2）。比べる相手のミニマップのサイトも認識の結果で、人手の正解ではない。

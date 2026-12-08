@@ -81,6 +81,7 @@
     "require_audio_train": true,
     "plant_confidence": 0.8,
     "min_audio_margin": 0.0,
+    "minimap_audio_conflict": "unknown",
     "site_sources": {
       "gold_icon": true,
       "defender_marker": true,

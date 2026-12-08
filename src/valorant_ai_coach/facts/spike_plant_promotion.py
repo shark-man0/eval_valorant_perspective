@@ -16,11 +16,15 @@ Plant time
 Plant site
   Agreed order (#208/#209 threads): gold icon > defender marker > beeps > recorder on
   site. When the beeps and the recorder's position name different sites the site is
-  ``UNKNOWN`` (``audio_recorder_conflict``). Each source can be switched off in
-  ``config/timeline_promotion_v1.json`` (``spike_plant.site_sources``); a switched-off
-  source leaves the site ``UNKNOWN`` and is counted as ``withheld`` so the effect of
-  switching it on can be read from the report. ``audio_beeps`` and ``recorder_on_site``
-  are off by default until the timeline's independent evaluation is scored.
+  ``UNKNOWN`` (``audio_recorder_conflict``). When the beeps name another site than the
+  minimap icon, ``minimap_audio_conflict`` decides: ``unknown`` (default) gives
+  ``UNKNOWN`` (``minimap_audio_conflict``), ``minimap`` keeps the icon. Of the 11 such
+  Rounds in the 36 recordings, the 3 checked in the video were all icon errors. Each
+  source can be switched off in ``config/timeline_promotion_v1.json``
+  (``spike_plant.site_sources``); a switched-off source leaves the site ``UNKNOWN``
+  and is counted as ``withheld`` so the effect of switching it on can be read from the
+  report. ``audio_beeps`` and ``recorder_on_site`` are off by default until the
+  timeline's independent evaluation is scored.
 
 The plant Event is promoted with or without a site; the site is an attribute
 (``attributes.site``) and ``round_meta.plant_site``. Values are development-calibrated
@@ -56,6 +60,7 @@ UNKNOWN = "UNKNOWN"
 SITE_SOURCES = ("gold_icon", "defender_marker", "audio_beeps", "recorder_on_site")
 MINIMAP_SOURCES = frozenset({"gold_icon", "defender_marker"})
 CONFLICT_REASON = "audio_recorder_conflict"
+MINIMAP_CONFLICT_REASON = "minimap_audio_conflict"
 DEVELOPMENT_QUALIFICATIONS = frozenset({"development_only", "development_only_held_out"})
 
 
@@ -67,6 +72,7 @@ class SpikePlantPolicy:
     site_sources: Mapping[str, bool]
     site_confidence: Mapping[str, float]
     min_audio_margin: float
+    minimap_audio_conflict: str = "unknown"
     source_sha256: str = ""
 
     @classmethod
@@ -82,8 +88,11 @@ class SpikePlantPolicy:
             site_sources=enabled,
             site_confidence=confidence,
             min_audio_margin=float(raw["min_audio_margin"]),
+            minimap_audio_conflict=str(raw.get("minimap_audio_conflict", "unknown")),
             source_sha256=_sha256_of(Path(source)),
         )
+        if policy.minimap_audio_conflict not in ("unknown", "minimap"):
+            raise PromotionError("spike_plant.minimap_audio_conflict は unknown か minimap です")
         for name, value in [("plant_confidence", policy.plant_confidence),
                             *((f"site_confidence.{k}", v) for k, v in confidence.items())]:
             if not 0.0 < value <= 1.0:
@@ -98,7 +107,7 @@ class SpikePlantPolicy:
         return SpikePlantPolicy(
             self.max_plant_bracket_sec, self.require_audio_train, self.plant_confidence,
             {**self.site_sources, **enabled}, self.site_confidence, self.min_audio_margin,
-            self.source_sha256)
+            self.minimap_audio_conflict, self.source_sha256)
 
 
 # ------------------------------------------------------------------------- input
@@ -198,6 +207,10 @@ def decide_site(row: PlantRow, policy: SpikePlantPolicy) -> SiteDecision:
         audio = UNKNOWN
     if row.minimap_reason in MINIMAP_SOURCES and row.minimap_site != UNKNOWN:
         disagree = audio not in (UNKNOWN, row.minimap_site)
+        if disagree and policy.minimap_audio_conflict == "unknown":
+            # Checked regardless of whether the beeps may name a site on their own: the
+            # beeps are evidence against the icon even while switched off as a source.
+            return SiteDecision(UNKNOWN, MINIMAP_CONFLICT_REASON, audio_disagrees=True)
         if enabled[row.minimap_reason]:
             return SiteDecision(row.minimap_site, row.minimap_reason, audio_disagrees=disagree)
         return SiteDecision(UNKNOWN, f"{row.minimap_reason}_disabled",

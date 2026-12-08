@@ -58,10 +58,21 @@ def test_default_policy_keeps_audio_and_recorder_sites_switched_off():
         "audio_beeps": False, "recorder_on_site": False}
 
 
-def test_minimap_icon_wins_over_the_beeps_and_a_disagreement_is_kept():
-    decision = decide_site(row(audio_site="A"), policy(audio_beeps=True))
+def test_minimap_and_beeps_disagreeing_give_unknown_by_default():
+    decision = decide_site(row(audio_site="A"), policy())
+    assert (decision.site, decision.source, decision.audio_disagrees) == (
+        UNKNOWN, "minimap_audio_conflict", True)
+
+
+def test_minimap_icon_wins_over_the_beeps_when_configured(tmp_path: Path):
+    raw = json.loads(Path("config/timeline_promotion_v1.json").read_text(encoding="utf-8"))
+    raw["spike_plant"]["minimap_audio_conflict"] = "minimap"
+    path = tmp_path / "policy.json"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    decision = decide_site(row(audio_site="A"), SpikePlantPolicy.load(path))
     assert (decision.site, decision.source, decision.audio_disagrees) == ("B", "gold_icon", True)
-    marker = decide_site(row(plant_site_reason="defender_marker", plant_site="A"), policy())
+    marker = decide_site(
+        row(plant_site_reason="defender_marker", plant_site="A", audio_site="A"), policy())
     assert (marker.site, marker.source) == ("A", "defender_marker")
 
 
