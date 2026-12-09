@@ -62,7 +62,6 @@ python scripts/measure_formal_promotion.py --timeline NAME=PATH --replay NAME=PA
 ## 残る課題
 
 - 発火したルールは POS-05・INFO-03・UTL-01・ECO-01・ECO-02・ADV-01・ADV-06 の7件で、いずれも `llm_contextual`。決定論エンジンが扱う4ルール（AIM-02・AIM-03・MOV-02・PEEK-04）は映像系Factが必要で、まだ発火しない。GOOD/IMPROVE の判定にはAIコーチの実行が必要になる。
-- INFO-03 の `numbers_state`、UTL-01 の `utility_available_count`、ADV-01 の `first_death_by_player`、ADV-06 の `enemy_eco_likely`、POS-05 の `side` は、まだ共通タイムラインに供給元がない。#153 の生存人数・アビリティ・キルフィードの読み取りが共通タイムラインへ接続されれば、同じ昇格の枠組みで正式Fact化できる。
 - 境界の棄権は、購入フェーズが観測されない、粗いサンプリングで購入→戦闘の間が6秒を超える、共通タイムラインが遷移候補を出さない、のいずれかで起きる。条件は緩めず、共通タイムライン側の改善を待つ。
 
 ## 読み取り器の値による拡張（#153・#155）
