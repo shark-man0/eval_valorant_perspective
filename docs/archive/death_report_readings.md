@@ -269,5 +269,5 @@ The actual source header/portrait and player-name fields need separate
 qualification. The numeric-only profile remains available; an explicit optional
 unqualified portrait-class candidate now preserves a separate label without
 creating killer-agent or ownership semantics. See
-[portrait source contract and qualification limits](../report_portrait_candidates.md).
+[portrait source contract and qualification limits](report_portrait_candidates.md).
 See [source geometry and semantic evidence](death_report_crop_comparison.md).

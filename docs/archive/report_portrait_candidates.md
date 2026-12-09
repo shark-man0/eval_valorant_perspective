@@ -69,7 +69,7 @@ not a performance conclusion. No canonical full rerun: historical adopted
 23PASS/55FAIL/4NE remains the reference, not a new current result.
 
 Machine-readable source/provenance, exact PTS, confidence, physical splits and
-artifact hashes: [report_portrait_candidates.json](../e2e_reports/match_001/report_portrait_candidates.json).
+artifact hashes: [report_portrait_candidates.json](../../e2e_reports/match_001/report_portrait_candidates.json).
 The diagnostic profile and portrait images remain local; no default adoption.
 
 ## Tests

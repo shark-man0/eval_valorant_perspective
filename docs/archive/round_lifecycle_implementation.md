@@ -1510,5 +1510,5 @@ provisional/unknown endpoints and unscored context, while Strict qualification
 and canonical assertions remain unchanged. Source/config/profile and full
 saved-Package hashes guard the new completed-job restoration path; old or
 incomplete checkpoints retain fresh processing. See
-[Practical implementation and full-source verification](../practical_round_implementation.md#whole-practical-application-processing-and-completed-job-restoration)
+[Practical implementation and full-source verification](practical_round_implementation.md#whole-practical-application-processing-and-completed-job-restoration)
 for scope, runtime, controls and remaining qualification/accuracy blockers.

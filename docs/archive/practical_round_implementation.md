@@ -1392,7 +1392,7 @@ frames expose the report's killer-agent/damage fields and, after its entrance
 animation, the killfeed victim name. The common image producer preserves
 report presence but has no qualified death semantic/ownership output; its
 formal player-death event count remains zero. See
-[death source evidence and next producer contract](archive/death_current_source_gap.md).
+[death source evidence and next producer contract](death_current_source_gap.md).
 No production, qualification, ground truth or canonical status changed.
 
 
@@ -1404,7 +1404,7 @@ verification yields six correct damage displays, two absent rejections, zero
 owned readings and zero death events. This does not resolve Strict lifecycle
 or death-ownership qualification. The changed HUD code invalidates the earlier
 whole-native recognition archive; its reuse guard was checked and rejects it.
-See [candidate contract, safety and tests](archive/death_report_readings.md).
+See [candidate contract, safety and tests](death_report_readings.md).
 
 ## Integration with the PR #11 evaluation policy (D-1 / D-1b) and the Match view
 
