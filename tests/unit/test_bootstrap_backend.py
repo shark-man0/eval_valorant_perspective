@@ -186,3 +186,36 @@ def test_backend_forwards_video_probe_cancellation(tmp_path: Path) -> None:
     assert observed == [cancel]
     assert result.duration_sec == 10.0
     assert result.audio_tracks == (AudioTrackMetadata(1, "aac", "jpn", "Japanese", True),)
+
+
+def test_windows_tool_behind_symbolic_link_resolves_to_its_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # WinGet exposes ffprobe as a symbolic link; starting it through the link can
+    # fail with WinError 448, so the real executable is used instead.
+    package = tmp_path / "Packages" / "ffmpeg" / "bin"
+    package.mkdir(parents=True)
+    real = package / "ffprobe"
+    real.write_bytes(b"exe")
+    real.chmod(0o755)
+    links = tmp_path / "Links"
+    links.mkdir()
+    (links / "ffprobe").symlink_to(real)
+    monkeypatch.delattr("valorant_ai_coach.resources.sys._MEIPASS", raising=False)
+    monkeypatch.setenv("PATH", str(links))
+
+    assert executable_path("ffprobe", "ffprobe", platform="nt") == str(real)
+    assert executable_path(str(links / "ffprobe"), "ffprobe", platform="nt") == str(real)
+    assert executable_path("ffprobe", "ffprobe", platform="posix") == "ffprobe"
+    assert executable_path("D:/tools/ffprobe.exe", "ffprobe", platform="nt") == (
+        "D:/tools/ffprobe.exe"
+    )
+
+
+def test_windows_tool_not_on_path_keeps_the_configured_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delattr("valorant_ai_coach.resources.sys._MEIPASS", raising=False)
+    monkeypatch.setenv("PATH", str(tmp_path))
+
+    assert executable_path("ffprobe", "ffprobe", platform="nt") == "ffprobe"
