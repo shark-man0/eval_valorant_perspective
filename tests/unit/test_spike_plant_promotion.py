@@ -51,11 +51,11 @@ def policy(**enabled: bool) -> SpikePlantPolicy:
 # ------------------------------------------------------------------ site priority
 
 
-def test_default_policy_keeps_audio_and_recorder_sites_switched_off():
+def test_default_policy_uses_the_beeps_but_not_the_recorder_position():
     loaded = SpikePlantPolicy.load()
     assert dict(loaded.site_sources) == {
         "gold_icon": True, "defender_marker": True,
-        "audio_beeps": False, "recorder_on_site": False}
+        "audio_beeps": True, "recorder_on_site": False}
 
 
 def test_minimap_and_beeps_disagreeing_give_unknown_by_default():
@@ -78,7 +78,7 @@ def test_minimap_icon_wins_over_the_beeps_when_configured(tmp_path: Path):
 
 def test_audio_site_is_withheld_while_switched_off_and_used_once_switched_on():
     unheld = row(plant_site="UNKNOWN", plant_site_reason="icon_not_held", audio_site="C")
-    off = decide_site(unheld, policy())
+    off = decide_site(unheld, policy(audio_beeps=False))
     assert (off.site, off.source, off.withheld) == (UNKNOWN, "audio_beeps_disabled", "audio_beeps")
     on = decide_site(unheld, policy(audio_beeps=True))
     assert (on.site, on.source, on.withheld) == ("C", "audio_beeps", None)
@@ -128,7 +128,8 @@ def test_plant_becomes_a_formal_event_on_the_confirmed_round():
 def test_plant_without_a_site_is_still_promoted_without_the_site_attribute():
     result = promote(two_rounds())
     unheld = row(plant_site="UNKNOWN", plant_site_reason="icon_not_held", audio_site="C")
-    report = SpikePlantPromoter().augment(result, [unheld], timeline_sha256=SHA, rows_sha256=SHA)
+    report = SpikePlantPromoter(policy(audio_beeps=False)).augment(
+        result, [unheld], timeline_sha256=SHA, rows_sha256=SHA)
     plant = next(e for e in result.rounds[0].events if e["type"] == "spike_planted")
     assert "site" not in plant["attributes"]
     assert "plant_site" not in result.rounds[0].round_meta

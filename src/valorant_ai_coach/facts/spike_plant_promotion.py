@@ -23,8 +23,8 @@ Plant site
   source can be switched off in ``config/timeline_promotion_v1.json``
   (``spike_plant.site_sources``); a switched-off source leaves the site ``UNKNOWN``
   and is counted as ``withheld`` so the effect of switching it on can be read from the
-  report. ``audio_beeps`` and ``recorder_on_site`` are off by default until the
-  timeline's independent evaluation is scored.
+  report. ``audio_beeps`` is on (155/160 agreement with the minimap on recordings the
+  audio model never saw); ``recorder_on_site`` alone is not checked and stays off.
 
 The plant Event is promoted with or without a site; the site is an attribute
 (``attributes.site``) and ``round_meta.plant_site``. Values are development-calibrated
