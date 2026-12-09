@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -33,11 +35,43 @@ def resource_path(relative_path: str | Path) -> Path:
     return path
 
 
-def executable_path(configured: str, name: str) -> str:
-    """Resolve an optionally bundled FFmpeg tool without overriding custom paths."""
+_MAX_LINK_HOPS = 8
+
+
+def _real_executable(path: str) -> str:
+    """Follow symbolic links by reading them, without traversing them.
+
+    WinGet installs FFmpeg as symbolic links under ``WinGet\\Links``. Recent
+    Windows releases can refuse to start a program through such a
+    user-created link with WinError 448 ("untrusted mount point"). Starting
+    the link's target directly avoids that refusal.
+    """
+    current = path
+    for _ in range(_MAX_LINK_HOPS):
+        try:
+            if not os.path.islink(current):
+                return current
+            target = os.readlink(current)
+        except OSError:
+            return current
+        if target.startswith("\\\\?\\"):
+            target = target[4:]
+        if not os.path.isabs(target):
+            target = os.path.join(os.path.dirname(current), target)
+        current = os.path.normpath(target)
+    return current
+
+
+def executable_path(configured: str, name: str, *, platform: str | None = None) -> str:
+    """Resolve an optionally bundled FFmpeg tool without overriding custom paths.
+
+    On Windows a tool reached through a symbolic link is replaced by the
+    link's target (see ``_real_executable``).
+    """
     value = str(configured).strip() or name
+    windows = (platform or os.name) == "nt"
     if value.lower() not in {name.lower(), f"{name.lower()}.exe"}:
-        return value
+        return _real_executable(value) if windows else value
     bundle_root = getattr(sys, "_MEIPASS", None)
     if bundle_root:
         candidates = (
@@ -47,4 +81,8 @@ def executable_path(configured: str, name: str) -> str:
         for candidate in candidates:
             if candidate.is_file():
                 return str(candidate)
+    if windows:
+        found = shutil.which(value)
+        if found:
+            return _real_executable(found)
     return value
