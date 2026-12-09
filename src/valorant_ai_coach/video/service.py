@@ -50,16 +50,20 @@ def _run_cancellable_process(
 ) -> subprocess.CompletedProcess[str]:
     if cancel_event is not None and cancel_event.is_set():
         raise _ProcessCancelled("処理がキャンセルされました")
-    process = subprocess.Popen(
-        command,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        env=_subprocess_environment(),
-    )
+    try:
+        process = subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=_subprocess_environment(),
+        )
+    except OSError as exc:
+        LOGGER.error("Could not start %s: %s", command[0], exc)
+        raise
     deadline = time.monotonic() + timeout_sec
     try:
         while True:
@@ -339,7 +343,9 @@ class VideoService:
         except subprocess.TimeoutExpired as exc:
             raise VideoProbeError("ffprobeがタイムアウトしました") from exc
         except (OSError, json.JSONDecodeError) as exc:
-            raise VideoProbeError(f"ffprobeを実行できません: {exc}") from exc
+            raise VideoProbeError(
+                f"ffprobeを実行できません（{self.ffprobe_path}）: {exc}"
+            ) from exc
 
         streams = payload.get("streams") or []
         valid_streams = [stream for stream in streams if isinstance(stream, dict)]

@@ -194,7 +194,7 @@ def test_windows_tool_behind_symbolic_link_resolves_to_its_target(
 ) -> None:
     # WinGet exposes ffprobe as a symbolic link; starting it through the link can
     # fail with WinError 448, so the real executable is used instead.
-    # shutil.which finds "ffprobe" as ffprobe.exe through PATHEXT on Windows only.
+    # On Windows "ffprobe" is found as ffprobe.exe through PATHEXT.
     file_name = "ffprobe.exe" if os.name == "nt" else "ffprobe"
     package = tmp_path / "Packages" / "ffmpeg" / "bin"
     package.mkdir(parents=True)
@@ -217,6 +217,36 @@ def test_windows_tool_behind_symbolic_link_resolves_to_its_target(
     assert executable_path("D:/tools/ffprobe.exe", "ffprobe", platform="nt") == (
         "D:/tools/ffprobe.exe"
     )
+
+
+def test_windows_link_is_found_even_when_following_it_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # On the reporting machine Windows refused to follow the WinGet link at all
+    # (WinError 448), so os.stat on the link fails and shutil.which skipped it.
+    file_name = "ffprobe.exe" if os.name == "nt" else "ffprobe"
+    real = tmp_path / "Packages" / file_name
+    real.parent.mkdir()
+    real.write_bytes(b"exe")
+    real.chmod(0o755)
+    link = tmp_path / "Links" / file_name
+    link.parent.mkdir()
+    try:
+        link.symlink_to(real)
+    except OSError as exc:  # Windows without the symlink privilege
+        pytest.skip(f"cannot create a symbolic link: {exc}")
+    monkeypatch.delattr("valorant_ai_coach.resources.sys._MEIPASS", raising=False)
+    monkeypatch.setenv("PATH", str(link.parent))
+    original_stat = os.stat
+
+    def refuse_link(path: object, *args: object, **kwargs: object) -> os.stat_result:
+        if os.fspath(path) == str(link) and kwargs.get("follow_symlinks", True):  # type: ignore[arg-type]
+            raise OSError(448, "untrusted mount point")
+        return original_stat(path, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(os, "stat", refuse_link)
+
+    assert executable_path("ffprobe", "ffprobe", platform="nt") == str(real)
 
 
 def test_windows_tool_not_on_path_keeps_the_configured_name(
