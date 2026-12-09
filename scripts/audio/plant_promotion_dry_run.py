@@ -9,6 +9,10 @@ Also checks, without hand labels, whether the audio site is ready to be switched
 on held-out recordings (not used to fit the audio model), the audio site is compared
 with the minimap site (gold icon or defender marker) where both exist. The audio site is
 ``ready`` when the Wilson lower bound of that agreement is at least ``--min-agreement``.
+Several Round tables can be given (for example the 36 recordings and a later batch the
+model has not seen); their held-out rows are pooled. With ``--model``, the model's own
+leave-one-recording-out result on DEVELOPMENT is reported next to it (supporting only:
+the margin was chosen on it, so it is not used for ``ready``).
 Nothing is promoted or written to the application; the output is one JSON document.
 """
 
@@ -102,14 +106,34 @@ def audio_readiness(rows: Sequence[PlantRow], policy: SpikePlantPolicy,
     }
 
 
+def model_loo(path: Path) -> dict[str, Any]:
+    """The model's leave-one-recording-out result on DEVELOPMENT at its chosen margin."""
+    model = json.loads(path.read_text(encoding="utf-8"))
+    chosen = float(model["min_margin"])
+    entry = next(e for e in model["margin_selection"]["leave_one_recording_out"]
+                 if abs(float(e["min_margin"]) - chosen) < 1e-9)
+    k, n = int(entry["correct"]), int(entry["decided"])
+    lower = wilson_lower(k, n)
+    return {"min_margin": chosen, "decided": n, "correct": k,
+            "wilson_lower_95": None if lower is None else round(lower, 4),
+            "note": "margin chosen on these Rounds; supporting evidence only"}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("rounds", type=Path, help="spike_audio_rounds_PRIVATE.csv")
+    parser.add_argument("rounds", type=Path, nargs="+", help="spike_audio_rounds_PRIVATE.csv")
+    parser.add_argument("--model", type=Path, 
+                        help="spike_site_audio_model_*.json（学習時の検証結果）")
     parser.add_argument("--policy", type=Path, help="config/timeline_promotion_v1.json の代替")
     parser.add_argument("--min-agreement", type=float, default=0.9)
     args = parser.parse_args(argv)
-    with args.rounds.open(encoding="utf-8", newline="") as handle:
-        rows = [PlantRow.from_csv(r) for r in csv.DictReader(handle)]
+    rows: list[PlantRow] = []
+    for path in args.rounds:
+        with path.open(encoding="utf-8", newline="") as handle:
+            rows.extend(PlantRow.from_csv(r) for r in csv.DictReader(handle))
+    keys = [(r.source_id, r.round_index) for r in rows]
+    if len(set(keys)) != len(keys):
+        parser.error("同じ録画の同じ Round が複数の表にあります")
     policy = SpikePlantPolicy.load(args.policy)
     with_audio = policy.with_sources(audio_beeps=True, recorder_on_site=True)
     doc = {
@@ -120,6 +144,8 @@ def main(argv: list[str] | None = None) -> int:
         "with_audio_and_recorder": tally(rows, with_audio),
         "audio_site_readiness": audio_readiness(rows, policy, args.min_agreement),
     }
+    if args.model is not None:
+        doc["development_leave_one_out"] = model_loo(args.model)
     json.dump(doc, sys.stdout, ensure_ascii=False, indent=1)
     print()
     return 0
