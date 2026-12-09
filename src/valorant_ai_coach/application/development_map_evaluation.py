@@ -22,10 +22,11 @@ calibrated confidence >= 0.60). Each becomes, at its own second:
   Map owner's verified Zone (``zone_layer: verified``) first, otherwise the unverified
   callout region the position is inside (``zone_layer: callout_unverified``, #199).
 
-``position_hold``, ``position_change`` and ``site_entry`` candidates become Events of
-the same type at their first second. Every item carries a ``dev-map-`` id and
-``qualification: development_only``, so ``split_development_candidates`` removes all of
-them from the formal path; this module checks that it does.
+``position_hold``, ``position_change``, ``site_arrival`` (``site_entry`` in v3 files)
+and ``entry`` candidates become Events of the same type at their first second. Every
+item carries a ``dev-map-`` id and ``qualification: development_only``, so
+``split_development_candidates`` removes all of them from the formal path; this module
+checks that it does.
 
 Round-level selection follows the formal ``RuleSelector`` (a fact anywhere in the Round
 satisfies a predicate). Because that is coarse for positions, the report also counts,
@@ -52,10 +53,12 @@ SCHEMAS = {
     "development_map_position_candidates_v1",
     "development_map_position_candidates_v2",
     "development_map_position_candidates_v3",  # #199: callout regions, site entries
+    "development_map_position_candidates_v4",  # #202: site arrivals and entries
 }
 PREFIX = "dev-map-"
 SOURCE = "development_map_candidates"
-EVENT_TYPES = ("position_hold", "position_change", "site_entry")
+# ``site_entry`` is the v3 name of ``site_arrival`` (a move into a site, not an entry).
+EVENT_TYPES = ("position_hold", "position_change", "site_entry", "site_arrival", "entry")
 ALIGN_SECONDS = 1
 SCORED_CONFIDENCE_FLOOR = 0.55  # the formal scorability floor (timeline_evaluation)
 
