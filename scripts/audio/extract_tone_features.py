@@ -2,7 +2,7 @@
 
 Input is a TSV of ``recording_id<TAB>video_path``. Each recording gets
 ``<out>/<recording_id>.npz`` (see ``valorant_ai_coach.audio.game_audio``). Recordings that
-already have a file are skipped, so the command can be re-run after a time budget ran out
+already have matching source bytes and audio stream are skipped. Re-run after a time budget expires
 (exit code 3).
 """
 
@@ -13,8 +13,14 @@ import csv
 import sys
 import time
 from pathlib import Path
+from zipfile import BadZipFile
 
-from valorant_ai_coach.audio.game_audio import GAME_AUDIO_STREAM, decode_tone_track, file_sha256
+from valorant_ai_coach.audio.game_audio import (
+    GAME_AUDIO_STREAM,
+    ToneTrack,
+    decode_tone_track,
+    file_sha256,
+)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -34,14 +40,26 @@ def main(argv: list[str] | None = None) -> int:
         if args.only is not None and rid not in args.only:
             continue
         target = args.out / f"{rid}.npz"
-        if target.exists():
-            continue
         if args.budget and time.monotonic() - start > args.budget:
             print("budget reached", flush=True)
             return 3
-        sha = file_sha256(Path(video))
-        track = decode_tone_track(Path(video), stream=args.stream, ffmpeg=args.ffmpeg,
+        source = Path(video)
+        before = source.stat()
+        sha = file_sha256(source)
+        if target.exists():
+            try:
+                cached = ToneTrack.load(target)
+            except (ValueError, EOFError, KeyError, BadZipFile):
+                pass  # Incomplete or incompatible cache; replace after successful extraction.
+            else:
+                if cached.source_sha256 == sha and cached.stream == args.stream:
+                    continue
+        track = decode_tone_track(source, stream=args.stream, ffmpeg=args.ffmpeg,
                                   source_sha256=sha)
+        after = source.stat()
+        if (before.st_ino, before.st_size, before.st_mtime_ns) != (
+                after.st_ino, after.st_size, after.st_mtime_ns):
+            raise ValueError(f"{rid}: recording changed during extraction")
         track.save(target)
         print(f"{rid} frames={len(track)} sha256={sha[:12]}", flush=True)
     return 0

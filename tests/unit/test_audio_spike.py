@@ -189,3 +189,57 @@ def test_model_json_round_trip() -> None:
 def test_level_reference() -> None:
     assert level_reference([]) is None
     assert level_reference([0.0, -10.0, math.nan, -20.0]) == pytest.approx(-2.0)
+
+
+def test_failed_margin_selection_abstains_after_model_reload():
+    from scripts.audio.spike_audio import choose_margin
+
+    for samples in ([], [("ATTACK", 7.0, False)] * 10):
+        margin, table = choose_margin(samples)
+        assert margin is None
+        model = SiteAudioModel.fit([], min_margin=margin)
+        doc = json.loads(model.dumps())
+        assert SiteAudioModel.from_json(doc).classify([]).reason == "no_validated_margin"
+        doc["min_margin"] = 6.0  # Legacy fallback on a failed search.
+        doc["margin_selection"] = {"target_precision": 0.97, "leave_one_recording_out": table}
+        assert SiteAudioModel.from_json(doc).classify([]).site == UNKNOWN
+        assert SiteAudioModel.from_json(doc).min_margin is None
+    assert choose_margin([("ATTACK", 7.0, True)])[0] is not None
+
+
+def test_fit_ignores_corrupt_holdout(tmp_path):
+    from argparse import Namespace
+
+    from scripts.audio import spike_audio
+
+    splits = tmp_path / "splits.tsv"
+    splits.write_text("dev\tDEVELOPMENT\nheld\tFINAL_HOLDOUT\n", encoding="utf-8")
+    (tmp_path / "held.npz").write_bytes(b"")
+    args = Namespace(tones=tmp_path, splits=splits, model=tmp_path / "model.json")
+    assert spike_audio.cmd_fit(args) == 0
+    assert json.loads(args.model.read_text(encoding="utf-8"))["min_margin"] is None
+
+
+def test_tone_extraction_reuses_only_matching_video_and_stream(tmp_path, monkeypatch):
+    from scripts.audio import extract_tone_features as extract
+
+    video = tmp_path / "video"
+    catalog = tmp_path / "sources.tsv"
+    catalog.write_text(f"match\t{video}\n", encoding="utf-8")
+    args = ["--out", str(tmp_path), "--recordings", str(catalog)]
+    calls = []
+
+    def decode(source, *, stream, ffmpeg, source_sha256):
+        calls.append((source.read_bytes(), stream))
+        return ToneTrack(np.zeros((1, 1), dtype=np.float32), ("test",),
+                         source_sha256=source_sha256, stream=stream)
+
+    monkeypatch.setattr(extract, "decode_tone_track", decode)
+    video.write_bytes(b"A")
+    assert extract.main(args) == extract.main(args) == 0
+    video.write_bytes(b"B")
+    assert extract.main(args) == 0
+    assert extract.main([*args, "--stream", "0:a:0"]) == 0
+    assert calls == [(b"A", extract.GAME_AUDIO_STREAM), (b"B", extract.GAME_AUDIO_STREAM),
+                     (b"B", "0:a:0")]
+    assert ToneTrack.load(tmp_path / "match.npz").source_sha256 == extract.file_sha256(video)
