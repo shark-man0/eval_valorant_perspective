@@ -245,6 +245,52 @@ def test_the_spike_header_in_the_own_hud_makes_the_recorder_the_carrier():
     assert "spike_carried_by_player" not in facts_of(result, 2)  # never False either
 
 
+def _spike_rounds(read: Callable[[int], float | None]) -> list[SecondRecord]:
+    """Round 1 shows the header (attack); Round 2 HUD seconds get ``read(second)``
+    as the spike score (None: unread)."""
+    feature_records = records(140, lambda s: (5, 5))
+    for second in (25, 26):
+        feature_records[second] = observation(second, spike=True)
+    for second in range(66, 140):
+        base = feature_records[second].observation
+        feature_records[second] = SecondRecord(
+            replace(base, spike_score=read(second)), None, None, 0)
+    return feature_records
+
+
+def two_attack_rounds() -> dict[str, Any]:
+    t = Timeline(140)
+    add_round(t, 1, 0, ally=0, enemy=0, won=False)
+    add_round(t, 2, 66, ally=0, enemy=1, won=True)
+    return t.bundle()
+
+
+def test_an_action_phase_read_without_the_header_means_the_spike_was_not_carried():
+    # The buy phase (66-85) is unread: panels often cover the header there.
+    feature_records = _spike_rounds(lambda s: None if s < 86 else 0.3)
+    result, report = augment(two_attack_rounds(), feature_records)
+    second = result.rounds[1]
+    absent = [s for s in second.snapshots if s.get("spike_state") == "not_carried"]
+    assert [int(s["time_sec"]) for s in absent] == [86]
+    assert absent[0]["source_confidence"]["spike_state"] == 0.8
+    assert report.counts["spike_never_carried_rounds"] == 1
+    assert facts_of(result, 2)["spike_carried_by_player"] == [False]
+    assert facts_of(result, 1)["spike_carried_by_player"] == [True]
+
+
+def test_unread_seconds_or_a_header_in_any_view_keep_the_spike_unknown():
+    gap = _spike_rounds(lambda s: None if s < 86 or 100 <= s < 103 else 0.3)
+    result, report = augment(two_attack_rounds(), gap)
+    assert report.rejected["spike_absent_hud_unread"] == 1
+    assert "spike_carried_by_player" not in facts_of(result, 2)
+
+    seen = _spike_rounds(lambda s: None if s < 86 else 0.3)
+    seen[110] = observation(110, spike=True, agent="Jett")  # whose view is unknown
+    result, report = augment(two_attack_rounds(), seen)
+    assert report.rejected["spike_absent_header_seen"] == 1
+    assert "spike_carried_by_player" not in facts_of(result, 2)
+
+
 def test_utility_on_another_agents_hud_is_not_the_recorders():
     feature_records = records(140, lambda s: (5, 5))
     for second in range(20, 40):
