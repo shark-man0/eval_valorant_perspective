@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from threading import Event
 
@@ -193,19 +194,25 @@ def test_windows_tool_behind_symbolic_link_resolves_to_its_target(
 ) -> None:
     # WinGet exposes ffprobe as a symbolic link; starting it through the link can
     # fail with WinError 448, so the real executable is used instead.
+    # shutil.which finds "ffprobe" as ffprobe.exe through PATHEXT on Windows only.
+    file_name = "ffprobe.exe" if os.name == "nt" else "ffprobe"
     package = tmp_path / "Packages" / "ffmpeg" / "bin"
     package.mkdir(parents=True)
-    real = package / "ffprobe"
+    real = package / file_name
     real.write_bytes(b"exe")
     real.chmod(0o755)
     links = tmp_path / "Links"
     links.mkdir()
-    (links / "ffprobe").symlink_to(real)
+    link = links / file_name
+    try:
+        link.symlink_to(real)
+    except OSError as exc:  # Windows without the symlink privilege
+        pytest.skip(f"cannot create a symbolic link: {exc}")
     monkeypatch.delattr("valorant_ai_coach.resources.sys._MEIPASS", raising=False)
     monkeypatch.setenv("PATH", str(links))
 
     assert executable_path("ffprobe", "ffprobe", platform="nt") == str(real)
-    assert executable_path(str(links / "ffprobe"), "ffprobe", platform="nt") == str(real)
+    assert executable_path(str(link), "ffprobe", platform="nt") == str(real)
     assert executable_path("ffprobe", "ffprobe", platform="posix") == "ffprobe"
     assert executable_path("D:/tools/ffprobe.exe", "ffprobe", platform="nt") == (
         "D:/tools/ffprobe.exe"
