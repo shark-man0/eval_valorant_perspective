@@ -1,0 +1,215 @@
+"""Spike plant time and site on confirmed Rounds (draft, opt-in)."""
+
+from __future__ import annotations
+
+import csv
+import json
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests.unit.test_timeline_formal_promotion import SOURCE_VIDEO, promote, two_rounds
+from valorant_ai_coach.application.timeline_evaluation import evaluate_timeline
+from valorant_ai_coach.facts.spike_plant_promotion import (
+    CONFLICT_REASON,
+    UNKNOWN,
+    PlantRow,
+    SpikePlantPolicy,
+    SpikePlantPromoter,
+    decide_site,
+    load_plant_rows,
+    round_context_source,
+)
+from valorant_ai_coach.facts.timeline_promotion import (
+    FORMAL_QUALIFICATION,
+    PromotionError,
+    TimelinePromoter,
+)
+from valorant_ai_coach.schema_validation import SchemaValidator
+
+SHA = "a" * 64  # the synthetic timeline's source
+
+
+def row(**values: Any) -> PlantRow:
+    base: dict[str, str] = {
+        "source_id": "synthetic", "round_index": "1", "side": "attack",
+        "plant_after_sec": "40", "plant_by_sec": "41", "plant_site": "B",
+        "plant_site_reason": "gold_icon", "audio_spike": "True", "audio_first_beep_sec": "41.5",
+        "audio_site": "B", "audio_site_reason": "beep_loudness", "audio_site_margin": "3.0",
+        "plant_check": "both", "qualification": "development_only",
+    }
+    base.update({k: str(v) for k, v in values.items()})
+    return PlantRow.from_csv(base)
+
+
+def policy(**enabled: bool) -> SpikePlantPolicy:
+    return SpikePlantPolicy.load().with_sources(**enabled)
+
+
+# ------------------------------------------------------------------ site priority
+
+
+def test_default_policy_uses_the_beeps_but_not_the_recorder_position():
+    loaded = SpikePlantPolicy.load()
+    assert dict(loaded.site_sources) == {
+        "gold_icon": True, "defender_marker": True,
+        "audio_beeps": True, "recorder_on_site": False}
+
+
+def test_minimap_and_beeps_disagreeing_give_unknown_by_default():
+    decision = decide_site(row(audio_site="A"), policy())
+    assert (decision.site, decision.source, decision.audio_disagrees) == (
+        UNKNOWN, "minimap_audio_conflict", True)
+
+
+def test_minimap_icon_wins_over_the_beeps_when_configured(tmp_path: Path):
+    raw = json.loads(Path("config/timeline_promotion_v1.json").read_text(encoding="utf-8"))
+    raw["spike_plant"]["minimap_audio_conflict"] = "minimap"
+    path = tmp_path / "policy.json"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    decision = decide_site(row(audio_site="A"), SpikePlantPolicy.load(path))
+    assert (decision.site, decision.source, decision.audio_disagrees) == ("B", "gold_icon", True)
+    marker = decide_site(
+        row(plant_site_reason="defender_marker", plant_site="A", audio_site="A"), policy())
+    assert (marker.site, marker.source) == ("A", "defender_marker")
+
+
+def test_audio_site_is_withheld_while_switched_off_and_used_once_switched_on():
+    unheld = row(plant_site="UNKNOWN", plant_site_reason="icon_not_held", audio_site="C")
+    off = decide_site(unheld, policy(audio_beeps=False))
+    assert (off.site, off.source, off.withheld) == (UNKNOWN, "audio_beeps_disabled", "audio_beeps")
+    on = decide_site(unheld, policy(audio_beeps=True))
+    assert (on.site, on.source, on.withheld) == ("C", "audio_beeps", None)
+
+
+def test_beeps_and_recorder_position_naming_different_sites_give_unknown():
+    conflict = row(plant_site="A", plant_site_reason="recorder_on_site", audio_site="B")
+    decision = decide_site(conflict, policy(audio_beeps=True, recorder_on_site=True))
+    assert (decision.site, decision.source) == (UNKNOWN, CONFLICT_REASON)
+    agree = decide_site(replace(conflict, audio_site="A"),
+                        policy(audio_beeps=True, recorder_on_site=True))
+    assert (agree.site, agree.source) == ("A", "audio_beeps")
+    alone = decide_site(replace(conflict, audio_site=UNKNOWN), policy(recorder_on_site=True))
+    assert (alone.site, alone.source) == ("A", "recorder_on_site")
+
+
+def test_audio_margin_gate_drops_a_weak_audio_site(tmp_path: Path):
+    raw = json.loads(Path("config/timeline_promotion_v1.json").read_text(encoding="utf-8"))
+    raw["spike_plant"]["min_audio_margin"] = 2.0
+    raw["spike_plant"]["site_sources"]["audio_beeps"] = True
+    path = tmp_path / "policy.json"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    weak = row(plant_site="UNKNOWN", plant_site_reason="icon_not_held", audio_site_margin="1.0")
+    assert decide_site(weak, SpikePlantPolicy.load(path)).site == UNKNOWN
+
+
+# ---------------------------------------------------------------------- promotion
+
+
+def test_plant_becomes_a_formal_event_on_the_confirmed_round():
+    result = promote(two_rounds())
+    report = SpikePlantPromoter().augment(result, [row()], timeline_sha256=SHA, rows_sha256=SHA)
+    first = result.rounds[0]
+    plant = next(e for e in first.events if e["type"] == "spike_planted")
+    assert plant["event_id"] == "tl-spike_planted-R1-41"
+    assert plant["time_sec"] == 41.0 and plant["actor"] == "unknown"
+    assert plant["attributes"]["site"] == "B"
+    assert plant["attributes"]["qualification"] == FORMAL_QUALIFICATION
+    assert plant["attributes"]["plant_bracket_sec"] == [40.0, 41.0]
+    assert first.round_meta["plant_site"] == "B"
+    assert first.round_meta["plant_site_source"] == "gold_icon"
+    times = [e["time_sec"] for e in first.events]
+    assert times == sorted(times)
+    assert report.to_dict()["counts"]["spike_planted_events"] == 1
+
+
+def test_plant_without_a_site_is_still_promoted_without_the_site_attribute():
+    result = promote(two_rounds())
+    unheld = row(plant_site="UNKNOWN", plant_site_reason="icon_not_held", audio_site="C")
+    report = SpikePlantPromoter(policy(audio_beeps=False)).augment(
+        result, [unheld], timeline_sha256=SHA, rows_sha256=SHA)
+    plant = next(e for e in result.rounds[0].events if e["type"] == "spike_planted")
+    assert "site" not in plant["attributes"]
+    assert "plant_site" not in result.rounds[0].round_meta
+    assert report.to_dict()["withheld_site_sources"] == {"audio_beeps": 1}
+
+
+@pytest.mark.parametrize(("values", "reason"), [
+    ({"audio_spike": "False", "plant_check": "top_bar_only"}, "no_beeps_heard"),
+    ({"plant_after_sec": "36"}, "plant_bracket_too_wide"),
+    ({"plant_after_sec": "UNKNOWN"}, "no_plant_bracket"),
+    ({"plant_after_sec": "18", "plant_by_sec": "19"}, "plant_before_round_start"),
+])
+def test_plants_failing_a_gate_are_counted_not_promoted(values: dict[str, str], reason: str):
+    result = promote(two_rounds())
+    report = SpikePlantPromoter().augment(
+        result, [row(**values)], timeline_sha256=SHA, rows_sha256=SHA)
+    assert not any(e["type"] == "spike_planted" for e in result.rounds[0].events)
+    assert report.to_dict()["abstentions"] == {reason: 1}
+
+
+def test_audio_only_plants_and_several_plants_in_one_round_are_not_promoted():
+    result = promote(two_rounds())
+    audio_only = row(round_index="2", plant_after_sec="UNKNOWN", plant_by_sec="UNKNOWN",
+                     plant_check="audio_only", audio_first_beep_sec="100")
+    twice = [row(), row(round_index="9", plant_after_sec="49", plant_by_sec="50")]
+    report = SpikePlantPromoter().augment(
+        result, [audio_only, *twice], timeline_sha256=SHA, rows_sha256=SHA)
+    assert report.to_dict()["abstentions"] == {
+        "audio_only_plant": 1, "several_plants_in_window": 1}
+    assert not any(e["type"] == "spike_planted" for r in result.rounds for e in r.events)
+
+
+def test_rows_from_another_source_video_are_refused():
+    with pytest.raises(PromotionError):
+        SpikePlantPromoter().augment(
+            promote(two_rounds()), [row()], timeline_sha256=SHA, rows_sha256="b" * 64)
+
+
+# ----------------------------------------------------------------------- inputs
+
+
+def test_inputs_are_read_per_recording_and_must_be_development(tmp_path: Path):
+    table = tmp_path / "rounds.csv"
+    fields = ["source_id", "round_index", "plant_by_sec", "qualification"]
+    with table.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        writer.writerow({"source_id": "synthetic", "round_index": "1", "plant_by_sec": "41",
+                         "qualification": "development_only_held_out"})
+        writer.writerow({"source_id": "other", "round_index": "1", "plant_by_sec": "9",
+                         "qualification": "formal"})
+    assert [r.plant_by_sec for r in load_plant_rows(table, "synthetic")] == [41.0]
+    with pytest.raises(PromotionError):
+        load_plant_rows(table, "other")
+    summary = tmp_path / "round_context_summary_PRIVATE.json"
+    summary.write_text(json.dumps({"source_id": "synthetic", "source_sha256": SHA,
+                                   "timeline_source_sha256": SHA, "formal_outputs": 0}),
+                       encoding="utf-8")
+    assert round_context_source(summary) == ("synthetic", SHA)
+
+
+# ------------------------------------------------------------------- evaluation
+
+
+def test_promoted_plant_reaches_the_round_package_and_the_fact_builder():
+    evaluation = evaluate_timeline(
+        two_rounds(), match_id="DEV-plant", source_video=SOURCE_VIDEO,
+        promoter=TimelinePromoter(), spike_plants=([row()], SHA))
+    package = evaluation.packages[0]
+    SchemaValidator().validate_round_package(package)
+    assert any(e["type"] == "spike_planted" and e["attributes"]["site"] == "B"
+               for e in package["events"])
+    facts = evaluation.analyses[0].round_package["deterministic_facts"]
+    assert any(f["key"] == "spike_planted" and f["value"] is True for f in facts)
+    assert evaluation.spike_plant is not None
+    assert evaluation.spike_plant["counts"]["spike_planted_events"] == 1
+
+
+def test_without_the_option_no_plant_is_promoted():
+    evaluation = evaluate_timeline(two_rounds(), match_id="DEV-none", source_video=SOURCE_VIDEO,
+                                   promoter=TimelinePromoter())
+    assert evaluation.spike_plant is None
+    assert not any(e["type"] == "spike_planted" for p in evaluation.packages for e in p["events"])

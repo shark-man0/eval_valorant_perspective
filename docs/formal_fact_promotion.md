@@ -310,3 +310,41 @@ FactBuilder は、最初の撃破かどうかを次の順序で決める。
 | 独立資格付け | `independently_qualified` | 未露出の独立評価用録画での合格が必要。該当録画がないため現在0件 |
 
 ここで使う信頼度は、開発用録画で整合性の条件を通った読み取りに付ける運用値である。レポートには `independent_qualification: not_met_development_only` と記録し、独立資格付けの結果としては扱わない。評価レポートの `result_tiers` に3段階それぞれの件数を出す。`tl-` のEventがすべて `promoted_from_shared_timeline` の印を持つことも数えて確かめる。
+
+## スパイクの設置時刻と設置サイト（試験用、既定では動かない）
+
+`facts/spike_plant_promotion.py` の `SpikePlantPromoter` は、`TimelinePromoter` が確定した Round に `spike_planted` Event を載せる。入力は `scripts/audio/spike_audio.py run` の Round 表（`spike_audio_rounds_PRIVATE.csv`）で、上部バーの設置（#209・#210）と音の検出器（#208）の値が1行にまとまっている。新しい認識処理は持たない。`timeline_evaluation evaluate` に `--spike-plant` と `--spike-plant-context`（同じ録画の `round_context_summary_PRIVATE.json`）を渡したときだけ動く。条件は `config/timeline_promotion_v1.json` の `spike_plant` にまとめた。
+
+### 設置時刻
+
+- 上部バーの区間（`plant_after_sec`〜`plant_by_sec`）を使う。幅は2秒以内とする。Event の時刻は `plant_by_sec` の秒。
+- 同じ Round で電子音が聞こえていること（`plant_check = both`）を裏付けにする。#210 の前は上部バーだけで 514 件中 17 件の誤検出があったため。上部バーだけの設置（36試合で6件）は `no_beeps_heard` として見送る。
+- 音だけの設置は昇格しない（`audio_only_plant`）。
+- 確定した Round 窓の中にあり、Round 開始より後であること。窓に設置が2件以上あれば見送る。
+
+### 設置サイト
+
+優先順はスレッド間で合意したとおり、金のアイコン（`gold_icon`）、離れて出る赤い印（`defender_marker`）、電子音（`audio_beeps`）、設置後の録画者の位置（`recorder_on_site`）の順とする。電子音と録画者の位置が違うサイトを示すときは `UNKNOWN`（`audio_recorder_conflict`）にする。
+
+出所ごとに `spike_plant.site_sources` で有効と無効を切り替えられる。`audio_beeps` は、下の確認で基準を超えたため、利用者の判断で有効にした（2026-12-09）。`recorder_on_site` は、それだけで決まるサイトを確かめていないため無効にしてある。無効の出所がサイトを示した Round は、サイトを `UNKNOWN` のままにして `withheld_site_sources` に数える。サイトが決まらなくても設置の Event は出し、`attributes.site` だけを付けない。サイトが決まれば `round_meta.plant_site` と `plant_site_source` にも残す。ミニマップのサイトと音のサイトが食い違うときは、既定では `UNKNOWN`（`minimap_audio_conflict`）にする。36試合でこの食い違いは11件あり、映像で確かめた3件はすべて金のアイコン側の誤りだった。`spike_plant.minimap_audio_conflict` を `minimap` にすると、ミニマップのサイトを使い `audio_site_disagrees` を付ける。
+
+FactBuilder は `spike_planted` Event から `spike_planted = true` の Fact を作る（既存の処理）。POS-04・POS-05 の条件になる。
+
+### 有効にする前の確認（手作業なし）
+
+`scripts/audio/plant_promotion_dry_run.py` は、Round 表だけから昇格される件数を、既定の設定と音・録画者の位置を有効にした設定の両方で数える。Round 窓は確かめないので、件数は上限である。あわせて、音の検出器の学習に使っていない録画で、音のサイトとミニマップのサイト（金のアイコン・赤い印）を比べる。一致率の Wilson 下限（95%）が `--min-agreement`（既定 0.9）以上なら `ready` とする。正解ラベルは使わない。
+
+2026-12-08 の v2 出力（36試合、816 Round）での結果：
+
+| 設定 | 昇格する設置 | サイトあり | 攻撃側 | 防衛側 |
+|---|---:|---:|---:|---:|
+| 既定（ミニマップのみ） | 492 | 375 | 240 | 132 |
+| 音と録画者の位置も有効 | 492 | 464 | 250 | 211 |
+
+音のサイトの確認：学習外の録画で 111 件中 106 件が一致（0.955）、Wilson 下限 0.899 で、0.9 にわずかに届かない（`ready: false`）。食い違いは 5 件（攻撃側3、防衛側2）。比べる相手のミニマップのサイトも認識の結果で、人手の正解ではない。
+
+2026-12-09 に、音のモデルが見ていない full_match_7 の6本（122 Round、設置 75）で、モデルを学習し直さずに同じ確認をした。音とミニマップの両方がサイトを出した 49 Round はすべて一致した（金のアイコン 43/43、赤い印 6/6、攻撃側 31/31、防衛側 18/18）。36試合の学習外の録画と合わせると 160 件中 155 件が一致（0.969）、Wilson 下限 0.929 で `ready: true` になる。
+
+```
+python scripts/audio/plant_promotion_dry_run.py 36試合の表.csv full_match_7の表.csv --model spike_site_audio_model_v2_PRIVATE.json
+```
