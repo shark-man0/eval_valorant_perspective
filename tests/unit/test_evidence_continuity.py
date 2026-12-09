@@ -3,7 +3,9 @@ from fractions import Fraction
 import pytest
 
 from tests.unit.test_shared_game_timeline import obs
-from valorant_ai_coach.temporal.game import DevelopmentGameTimeline
+from valorant_ai_coach.temporal import evidence_continuity as ec
+from valorant_ai_coach.temporal.evidence import digest, freeze_native_sample
+from valorant_ai_coach.temporal.game import DevelopmentGameTimeline, observation
 
 
 def run(rows, enabled=True, **kwargs):
@@ -81,7 +83,8 @@ def test_unread_or_misread_scores_never_bridge_a_bracket():
     # Nothing at or after the inconsistent reading is revised, no end is invented.
     assert values(result, "round")[3:6] == ["UNKNOWN"] * 3
     assert not [t for t in result["transitions"] if t.get("basis")]
-    unread = [at(0, ["active"])] + [at(s) for s in range(1, 8)] + [at(8, ["active"])]
+    # An unread bracket longer than any Round change could fit in is not bridged.
+    unread = [at(0, ["active"])] + [at(s) for s in range(1, 40)] + [at(40, ["active"])]
     assert values(run(unread), "round")[3:6] == ["UNKNOWN"] * 3
 
 
@@ -463,3 +466,93 @@ def test_a_carried_death_does_not_outlast_the_post_round_countdown():
     assert frames[6]["camera"]["value"] == "UNKNOWN"
     # A latched death is not a carry and stays for the stale-death rules.
     assert frames[7]["life"]["value"] == "DEAD"
+
+
+def test_short_unread_bracket_between_frames_of_one_phase_is_that_phase():
+    # A Round change needs a result phase and a 30 s purchase phase in between.
+    rows = [at(0, ["active"])] + [at(s) for s in range(1, 8)] + [at(8, ["active"])]
+    result = run(rows)
+    assert values(result, "round") == ["ACTIVE"] * 9
+    assert result["frames"][5]["round"]["reason"] == "short_same_phase_bracket"
+    assert values(run(rows, False), "round")[3:6] == ["UNKNOWN"] * 3
+    # A cue of another phase inside the bracket stops the rule.
+    rows[5] = at(5, ["result"])
+    assert "short_same_phase_bracket" not in {
+        f["round"]["reason"] for f in run(rows)["frames"]}
+
+
+def menu(second, timer, confidence=0.96, present=True):
+    """A purchase-menu frame: no calibrated context, the timer glyphs still read."""
+    sample = freeze_native_sample({
+        "source_id": "a", "source_sha256": "a" * 64, "acquisition_id": "e",
+        "native_epoch": "e", "native_pts_tick": second * 10, "native_time_base": "1/10",
+        "acquired_frame_sha256": digest(["a", "e", second * 10]),
+        "native_pixel_sha256": digest(["a", second * 10]), "frame_size_px": [1920, 1080],
+    })
+    raw = {"ui": {"buy_menu_grid_present": present},
+           "values": {"round_timer": {"value": timer, "confidence": confidence}}}
+    return observation(sample=sample, producer="b" * 64, signals=[], raw=raw,
+                       context={}, map_candidates=None)
+
+
+def test_purchase_menu_clock_continues_the_purchase_countdown():
+    # The post-round countdown runs out, the purchase menu hides the calibrated
+    # clock for five seconds, then the purchase phase is measured.
+    rows = [at(0, ["result"], (2, 1), 3), at(1, ["result"], (2, 1), 2),
+            at(2, ["result"], (2, 1), 1), at(3, ["result"], (2, 1), 0)]
+    rows += [menu(s, f"0:{32 - s:02d}") for s in range(4, 9)]
+    rows += [at(9, ["buy"], (2, 1), 23), at(10, ["buy"], (2, 1), 22)]
+    before = run(rows, False)
+    assert values(before, "round")[6:9] == ["UNKNOWN"] * 3
+    result = run(rows)
+    rounds = values(result, "round")
+    # Seconds 4-5 are the engine's existing two-second carry of the result phase.
+    assert rounds[:6] == ["ENDED"] * 6
+    assert rounds[6:] == ["BUY"] * 5
+    assert result["frames"][6]["round"]["reason"] == "countdown_leads_into_later_phase"
+    # Every player is alive in the purchase phase.
+    assert values(result, "life")[6:9] == ["ALIVE"] * 3
+    # Without the menu, or below the acceptance floor, the glyphs are not read.
+    for options in ({"present": False}, {"confidence": 0.8}):
+        rows[4:9] = [menu(s, f"0:{32 - s:02d}", **options) for s in range(4, 9)]
+        assert values(run(rows), "round")[6:9] == ["UNKNOWN"] * 3
+
+
+def test_purchase_countdown_before_combat_countdown_is_purchase():
+    # Unmeasured rows read the purchase countdown that runs out at the combat start
+    # (1:40 at 10 s, read as 1:39 at 11 s).
+    rows = [at(0, ["result"], (2, 1), 2)]
+    rows += [at(s, timer=10 - s) for s in range(3, 10)]
+    rows += [at(11, ["active"], (2, 1), 99), at(12, ["active"], (2, 1), 98)]
+    result = run(rows)
+    reasons = [f["round"]["reason"] for f in result["frames"]]
+    assert "purchase_countdown_before_combat_countdown" in reasons
+    buy = [f for f in result["frames"]
+           if f["round"]["reason"] == "purchase_countdown_before_combat_countdown"]
+    assert all(f["round"]["value"] == "BUY" for f in buy)
+    assert values(run(rows, False), "round").count("BUY") == 0
+    # Readings that do not run out at that start are left alone.
+    rows[1:8] = [at(s, timer=30 - s) for s in range(3, 10)]
+    assert "purchase_countdown_before_combat_countdown" not in {
+        f["round"]["reason"] for f in run(rows)["frames"]}
+
+
+def test_end_edge_moves_to_the_first_frame_of_an_ended_run():
+    def frame(t, value):
+        return {"sample": obs(t * 10)["sample"], "continuity": {"carry_allowed": True},
+                "round": {"value": value, "evidence_ids": [f"o{t}"]}}
+
+    states = [frame(t, v) for t, v in enumerate(["ACTIVE", "ACTIVE", "ENDED", "ENDED",
+                                                  "ENDED", "ENDED"])]
+    edge = {"kind": "round_end", "lower_sample": states[3]["sample"],
+            "upper_sample": states[4]["sample"], "evidence_ids": []}
+    ec._relocate_end_edges_into_ended_runs(states, [edge])
+    assert edge["lower_sample"]["native_pts_tick"] == 10
+    assert edge["upper_sample"]["native_pts_tick"] == 20
+    assert edge["rule_upper_sample"]["native_pts_tick"] == 40
+    assert edge["edge_basis"] == "earliest_frame_of_ended_run"
+    # An edge whose lower frame is not yet ENDED keeps its bracket.
+    kept = {"kind": "round_end", "lower_sample": states[1]["sample"],
+            "upper_sample": states[2]["sample"], "evidence_ids": []}
+    ec._relocate_end_edges_into_ended_runs(states, [kept])
+    assert "edge_basis" not in kept
