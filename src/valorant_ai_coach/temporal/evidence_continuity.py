@@ -76,7 +76,20 @@ _OWN_REASONS = {
     "purchase_resumes_at_same_score",
     "purchase_countdown_before_projected_start",
     "spectator_latch_outlived_its_round",
+    "countdown_continues_earlier_phase",
+    "countdown_leads_into_later_phase",
+    "purchase_countdown_before_combat_countdown",
+    "short_same_phase_bracket",
+    "carry_into_purchase_countdown",
 }
+# A Round change between two frames of one phase needs at least a result phase and a
+# 30 s purchase phase (or, between purchase phases, a combat phase as well), so a
+# shorter unobserved bracket cannot contain one.
+SHORT_BRACKET = {"ACTIVE": Fraction(30), "BUY": Fraction(20), "ENDED": Fraction(20)}
+# A countdown chain bridges at most this many consecutive frames without a reading.
+CHAIN_MISS = 3
+# A phase's own reading is looked up this far into its run.
+CHAIN_ANCHOR_SEARCH = Fraction(8)
 
 
 def _rows(frame: dict[str, Any], observations: dict[str, Any]) -> list[dict[str, Any]]:
@@ -193,6 +206,43 @@ def _clock(frame: dict[str, Any], observations: dict[str, Any]) -> tuple[int, li
         return None
     value = next(iter(values))
     return (value, [r["observation_id"] for r in rows]) if type(value) is int else None
+
+
+def _menu_clock(
+    frame: dict[str, Any], observations: dict[str, Any]
+) -> tuple[int, list[str]] | None:
+    """The Round clock, also where an open purchase menu withholds the calibrated reading.
+
+    With the purchase menu open the top bar is not calibrated, so the context
+    carries no timer, but the strict timer glyphs above the menu are still read.
+    Such a reading is used only when the menu itself is detected and the value
+    passes the same acceptance floor as a calibrated reading.
+    """
+    reading = _clock(frame, observations)
+    if reading is not None:
+        return reading
+    # adapters imports the timeline engine, which imports this module.
+    from .adapters import _accepted
+    from .adapters import _clock as _clock_value
+
+    values: set[int] = set()
+    ids: list[str] = []
+    for row in _rows(frame, observations):
+        if row["context"].get("timer_seconds") is not None:
+            return None  # A calibrated reading that _clock already found ambiguous.
+        raw = row.get("raw") or {}
+        ui = raw.get("ui") or {}
+        if not (ui.get("buy_menu_grid_present") is True
+                or ui.get("buy_menu_close_anchor_present") is True):
+            continue
+        timer = (raw.get("values") or {}).get("round_timer")
+        value = _clock_value(_accepted(timer)) if isinstance(timer, dict) else None
+        if value is not None:
+            values.add(value)
+            ids.append(row["observation_id"])
+    if len(values) != 1:
+        return None
+    return next(iter(values)), ids
 
 
 def _countdown_start(
@@ -822,10 +872,177 @@ def apply_evidence_continuity(
         _life_pass(states, observations, segment, revise, starts)
     _demote_current_view_maps(states, revise.history)
     _post_round_countdown(states, observations, transitions or [], revise)
+    for segment in _segments(states):
+        _clock_chain_pass(states, observations, segment, revise)
     _widen_score_display_ends(states, observations, transitions or [])
     _open_zero_width_ends(states, observations, transitions or [])
     _relocate_revised_edges(states, transitions or [])
+    _relocate_end_edges_into_ended_runs(states, transitions or [])
     return revise.history, events
+
+
+# Cues that a frame is not in the given phase.
+_OTHER_PHASE_CUES = {
+    "ACTIVE": {"buy", "result", "intermission"},
+    "BUY": {"active", "result", "intermission"},
+    "ENDED": {"active", "buy", "intermission"},
+}
+
+
+def _clock_chain_pass(
+    states: list[dict[str, Any]], observations: dict[str, Any], segment: list[int],
+    revise: _Reviser,
+) -> None:
+    """Fill unobserved Round values from the one Round clock around them.
+
+    The clock counts down one second per second within a phase, and each phase
+    restarts it. For a run of UNKNOWN frames between two known phases:
+
+    * frames whose readings continue the countdown read in the phase before the
+      run (``countdown_continues_earlier_phase``) or in the phase after it
+      (``countdown_leads_into_later_phase``) belong to that phase;
+    * before a combat countdown first read at ``v >= 80`` at ``t``, frames whose
+      reading ``r`` satisfies ``t_k + r = t + v - ROUND_SECONDS`` show the
+      purchase countdown that ends at that combat start
+      (``purchase_countdown_before_combat_countdown``);
+    * a run between two frames of the same phase that is shorter than a Round
+      change can be (``SHORT_BRACKET``), shows no other score and no other phase
+      cue, lies in that phase (``short_same_phase_bracket``).
+
+    A countdown chain follows matching readings, bridges at most ``CHAIN_MISS``
+    frames without one, keeps only frames up to its last matching reading, and
+    stops at any other reading or a cue of another phase. A frame that two rules
+    assign to different phases stays UNKNOWN. A purchase frame is not assigned
+    where a measured value shows the recorder not alive; a carried death and the
+    spectator view carried with it are withdrawn to UNKNOWN there.
+    """
+    def cue_against(i: int, phase: str) -> bool:
+        return bool(_signals(_rows(states[i], observations)) & _OTHER_PHASE_CUES[phase])
+
+    def anchor_reading(k: int, step: int, phase: str) -> tuple[Fraction, int, list[str]] | None:
+        """The nearest reading of a frame not carried, in the run of ``phase`` from ``k``."""
+        origin = native_time(states[segment[k]]["sample"])
+        while 0 <= k < len(segment) and states[segment[k]]["round"]["value"] == phase:
+            frame = states[segment[k]]
+            if abs(native_time(frame["sample"]) - origin) > CHAIN_ANCHOR_SEARCH:
+                return None
+            # A carried value is no observation of the phase its reading shows.
+            reading = (None if frame["round"]["reason"] == _CARRY
+                       else _menu_clock(frame, observations))
+            if reading is not None:
+                return native_time(frame["sample"]), reading[0], reading[1]
+            k += step
+        return None
+
+    def chain(
+        positions: list[int], phase: str, t0: Fraction, v0: int, minimum: int,
+    ) -> tuple[list[int], list[str]]:
+        """Positions, ordered away from the anchor, that read ``v0 - (t - t0)``."""
+        got: list[int] = []
+        ids: list[str] = []
+        kept = 0
+        miss = 0
+        for k in positions:
+            frame = states[segment[k]]
+            if cue_against(segment[k], phase):
+                break
+            reading = _menu_clock(frame, observations)
+            if reading is None:
+                miss += 1
+                if miss > CHAIN_MISS:
+                    break
+                got.append(k)
+                continue
+            want = v0 - (native_time(frame["sample"]) - t0)
+            if abs(reading[0] - want) > 1 or reading[0] < minimum:
+                break
+            miss = 0
+            got.append(k)
+            ids += reading[1]
+            kept = len(got)
+        return got[:kept], ids
+
+    k = 0
+    while k < len(segment):
+        if states[segment[k]]["round"]["value"] != "UNKNOWN":
+            k += 1
+            continue
+        j = k
+        while j < len(segment) and states[segment[j]]["round"]["value"] == "UNKNOWN":
+            j += 1
+        gap = list(range(k, j))
+        left = states[segment[k - 1]]["round"]["value"] if k > 0 else None
+        right = states[segment[j]]["round"]["value"] if j < len(segment) else None
+        proposed: dict[int, tuple[str, list[str], str]] = {}
+        conflicts: set[int] = set()
+
+        if left in _OTHER_PHASE_CUES:
+            a = anchor_reading(k - 1, -1, left)
+            if a is not None:
+                found, ids = chain(gap, left, a[0], a[1], 1)
+                _propose(proposed, conflicts, found, a[2] + ids, left,
+                         "countdown_continues_earlier_phase")
+        if right in _OTHER_PHASE_CUES:
+            b = anchor_reading(j, 1, right)
+            if b is not None:
+                found, ids = chain(gap[::-1], right, b[0], b[1], 0)
+                _propose(proposed, conflicts, found, b[2] + ids, right,
+                         "countdown_leads_into_later_phase")
+        if right == "ACTIVE":
+            b = anchor_reading(j, 1, "ACTIVE")
+            if b is not None and 80 <= b[1] <= ROUND_SECONDS:
+                start = b[0] + b[1] - ROUND_SECONDS
+                before = [p for p in gap[::-1]
+                          if native_time(states[segment[p]]["sample"]) <= start - 1]
+                found, ids = chain(before, "BUY", start, 0, 1)
+                _propose(proposed, conflicts, found, b[2] + ids, "BUY",
+                         "purchase_countdown_before_combat_countdown")
+        if left is not None and left == right and left in SHORT_BRACKET:
+            span = (native_time(states[segment[j]]["sample"])
+                    - native_time(states[segment[k - 1]]["sample"]))
+            if (
+                span <= SHORT_BRACKET[left]
+                and len(_readings(states, segment, k - 1, j)) <= 1
+                and not any(cue_against(segment[p], left) for p in gap)
+            ):
+                ids = (states[segment[k - 1]]["round"]["evidence_ids"]
+                       + states[segment[j]]["round"]["evidence_ids"])
+                for p in gap:
+                    if p not in proposed:
+                        proposed[p] = (left, ids, "short_same_phase_bracket")
+        for p, (phase, ids, reason) in sorted(proposed.items()):
+            frame = states[segment[p]]
+            if p in conflicts:
+                continue
+            if phase == "BUY":
+                carried_dead = (frame["life"]["value"] == "DEAD"
+                                and frame["life"]["reason"] == _CARRY)
+                if (
+                    frame["life"]["value"] == "DEAD" and not carried_dead
+                    or _signals(_rows(frame, observations), strong_only=False) & _NOT_ALIVE_CUES
+                ):
+                    continue  # A measured non-living value contradicts the purchase phase.
+                # Every player is alive in the purchase phase, so a carried death
+                # (and the spectator view carried with it) did not reach this frame.
+                if carried_dead:
+                    revise(frame, "life", "UNKNOWN", ["UNKNOWN", "ALIVE", "DEAD"], ids,
+                           "carry_into_purchase_countdown")
+                if frame["camera"]["value"] == "SPECTATOR" and frame["camera"]["reason"] == _CARRY:
+                    revise(frame, "camera", "UNKNOWN", ["UNKNOWN", "SELF", "SPECTATOR"], ids,
+                           "carry_into_purchase_countdown")
+            revise(frame, "round", phase, [phase], ids, reason)
+        k = j
+
+
+def _propose(
+    proposed: dict[int, tuple[str, list[str], str]], conflicts: set[int],
+    found: list[int], ids: list[str], phase: str, reason: str,
+) -> None:
+    for p in found:
+        if p in proposed and proposed[p][0] != phase:
+            conflicts.add(p)
+        else:
+            proposed.setdefault(p, (phase, ids, reason))
 
 
 def _relocate_revised_edges(
@@ -866,6 +1083,45 @@ def _relocate_revised_edges(
         event["evidence_ids"] = sorted(set(event["evidence_ids"])
                                        | set(states[m][domain]["evidence_ids"]))
         event["edge_basis"] = "earliest_frame_of_revised_run"
+
+
+def _relocate_end_edges_into_ended_runs(
+    states: list[dict[str, Any]], transitions: list[dict[str, Any]]
+) -> None:
+    """Move a Round end edge whose lower frame is already ENDED to the start of that run.
+
+    A revision (a measured result display, or the post-round countdown) can show
+    the Round decided before the rule edge. Both endpoints would then hold ENDED
+    and the edge would bracket no change, so it moves to the first frame of the
+    ENDED run, with the frame before it as the lower bound. The rule's own
+    samples are kept.
+    """
+    index = {f["sample"]["sample_sha256"]: i for i, f in enumerate(states)}
+    for event in transitions:
+        if event["kind"] != "round_end":
+            continue
+        lo = index.get(event["lower_sample"]["sample_sha256"])
+        hi = index.get(event["upper_sample"]["sample_sha256"])
+        if lo is None or hi is None or states[lo]["round"]["value"] != "ENDED":
+            continue
+        if states[hi]["round"]["value"] != "ENDED":
+            continue
+        m = lo
+        while (
+            m > 0 and states[m - 1]["round"]["value"] == "ENDED"
+            and states[m]["continuity"].get("carry_allowed", False)
+            and source_scope(states[m - 1]["sample"]) == source_scope(states[m]["sample"])
+        ):
+            m -= 1
+        if m == 0 or not states[m]["continuity"].get("carry_allowed", False):
+            continue
+        event.setdefault("rule_lower_sample", deepcopy(event["lower_sample"]))
+        event.setdefault("rule_upper_sample", deepcopy(event["upper_sample"]))
+        event["lower_sample"] = deepcopy(states[m - 1]["sample"])
+        event["upper_sample"] = deepcopy(states[m]["sample"])
+        event["evidence_ids"] = sorted(set(event["evidence_ids"])
+                                       | set(states[m]["round"]["evidence_ids"]))
+        event["edge_basis"] = "earliest_frame_of_ended_run"
 
 
 def _decided_at(states: list[dict[str, Any]], u: int) -> bool:
