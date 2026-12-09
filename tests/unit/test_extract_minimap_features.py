@@ -30,15 +30,17 @@ def test_output_and_unrelated_files_survive(tmp_path: Path, monkeypatch, inside:
 
     def decode(raw: BinaryIO, folder: Path, budget: float) -> bool:
         assert raw.read() == b"original"
-        (folder / "stream.json").write_text('{"start_pts_tick": 0, "time_base": "1/30"}')
-        (folder / "rows.jsonl").write_text('{"pts": 0, "gold": [], "red": []}\n')
+        (folder / "stream.json").write_text(
+            '{"start_pts_tick": 0, "time_base": "1/30"}', encoding="utf-8",
+        )
+        (folder / "rows.jsonl").write_text('{"pts": 0, "gold": [], "red": []}\n', encoding="utf-8")
         (crops / "0.png").write_bytes(b"generated")
         return True
 
     monkeypatch.setattr(extractor, "decode", decode)
     for _ in range(2):
         assert extractor.main(arguments(tmp_path, output)) == 0
-        with gzip.open(output, "rt") as handle:
+        with gzip.open(output, "rt", encoding="utf-8") as handle:
             header, row = map(json.loads, handle)
         assert header["source_sha256"] == hashlib.sha256(video.read_bytes()).hexdigest()
         assert header["keyframes"] == 1 and row["pts"] == 0
@@ -70,7 +72,8 @@ def test_replaced_video_does_not_modify_checkpoint(tmp_path: Path, monkeypatch,
     with pytest.raises(SystemExit, match="Source bytes differ"):
         extractor.main(argv)
     assert rows.read_bytes() == b'{"pts": 123}\n'
-    assert (work / extractor.SHA_FILE).read_text() == hashlib.sha256(b"AAAA").hexdigest()
+    saved_hash = (work / extractor.SHA_FILE).read_text(encoding="utf-8")
+    assert saved_hash == hashlib.sha256(b"AAAA").hexdigest()
     assert output.read_bytes() == b"previous result"
 
 
@@ -97,16 +100,19 @@ def test_resumed_video_matches_uninterrupted_decode(tmp_path: Path) -> None:
     import numpy as np
 
     video = tmp_path / "video"
-    with av.open(str(video), "w", format="mp4") as container:
+    # Binary MP4 container and video packets, following the extractor's PyAV convention.
+    open_container = av.open
+    with open_container(str(video), "w", format="mp4") as container:
         stream = container.add_stream("mpeg4", rate=1)
         stream.width, stream.height, stream.pix_fmt = 64, 48, "yuv420p"
         stream.codec_context.gop_size = 1
+        encode_video = stream.encode
         for level in (0, 80, 160):
             pixels = np.full((48, 64, 3), level, dtype=np.uint8)
             frame = av.VideoFrame.from_ndarray(pixels, format="bgr24")
-            for packet in stream.encode(frame):
+            for packet in encode_video(frame):
                 container.mux(packet)
-        for packet in stream.encode():
+        for packet in encode_video():
             container.mux(packet)
 
     output = tmp_path / "scratch/match/result.gz"
@@ -114,7 +120,7 @@ def test_resumed_video_matches_uninterrupted_decode(tmp_path: Path) -> None:
     assert extractor.main([*argv, "--budget", "0"]) == 3  # hash saved
     assert extractor.main([*argv, "--budget", "0"]) == 3  # first keyframe saved
     rows_path = tmp_path / "scratch/match/rows.jsonl"
-    assert len(rows_path.read_text().splitlines()) == 1
+    assert len(rows_path.read_text(encoding="utf-8").splitlines()) == 1
     assert extractor.main(argv) == 0
     baseline = tmp_path / "uninterrupted.gz"
     assert extractor.main(arguments(tmp_path, baseline)) == 0
@@ -140,7 +146,9 @@ def test_legacy_rows_are_not_certified_by_rehashing_the_video(tmp_path: Path) ->
     (tmp_path / "video").write_bytes(b"original")
     work = tmp_path / "scratch/match"
     work.mkdir(parents=True)
-    (work / "source_sha256.txt").write_text(hashlib.sha256(b"original").hexdigest())
+    (work / "source_sha256.txt").write_text(
+        hashlib.sha256(b"original").hexdigest(), encoding="utf-8",
+    )
     (work / "rows.jsonl").write_bytes(b"possibly mixed rows")
     output = tmp_path / "result.gz"
     with pytest.raises(SystemExit, match="legacy scratch checkpoint"):
