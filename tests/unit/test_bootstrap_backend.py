@@ -95,6 +95,44 @@ def test_invalid_real_hud_path_is_rejected_and_settings_are_rolled_back(
     assert backend.get_settings().hud_mode == "mock"
 
 
+def test_gui_key_read_failure_leaves_previous_key_and_services(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    credentials = MemoryCredentials()
+    store = SettingsStore(tmp_path / "settings.json", credential_backend=credentials)
+    store.set_api_key("previous")
+    store.save(AppSettings.defaults(tmp_path))
+    facade = BackendFacade(store)
+    initial_services = facade.services
+    original = store.path.read_bytes()
+    get_password = credentials.get_password
+    reads = 0
+
+    def fail_first_read(service: str, username: str) -> str | None:
+        nonlocal reads
+        reads += 1
+        if reads == 1:
+            raise RuntimeError("store temporarily locked")
+        return get_password(service, username)
+
+    monkeypatch.setattr(credentials, "get_password", fail_first_read)
+    with pytest.raises(RuntimeError, match="資格情報"):
+        facade.update_settings({"hud_mode": "real", "hud_layout_path": "missing"}, "replacement")
+    assert get_password(store.service_name, store.key_username) == "previous"
+    assert store.path.read_bytes() == original
+    assert facade.services is initial_services
+
+
+def test_gui_mock_settings_without_key_do_not_require_credential_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = make_store(tmp_path)
+    facade = BackendFacade(store)
+    monkeypatch.setattr(store, "get_stored_api_key", lambda: pytest.fail("unexpected key lookup"))
+    facade.update_settings({"debug_logging": True}, api_key=" ")
+    assert store.load().debug_logging
+
+
 def test_backend_maps_saved_schema_output_to_ui_views(tmp_path: Path) -> None:
     store = make_store(tmp_path)
     backend = BackendFacade(store)
