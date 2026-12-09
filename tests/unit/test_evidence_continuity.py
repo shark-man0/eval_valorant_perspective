@@ -510,6 +510,8 @@ def test_purchase_menu_clock_continues_the_purchase_countdown():
     assert rounds[:6] == ["ENDED"] * 6
     assert rounds[6:] == ["BUY"] * 5
     assert result["frames"][6]["round"]["reason"] == "countdown_leads_into_later_phase"
+    # Every player is alive in the purchase phase.
+    assert values(result, "life")[6:9] == ["ALIVE"] * 3
     # Without the menu, or below the acceptance floor, the glyphs are not read.
     for options in ({"present": False}, {"confidence": 0.8}):
         rows[4:9] = [menu(s, f"0:{32 - s:02d}", **options) for s in range(4, 9)]

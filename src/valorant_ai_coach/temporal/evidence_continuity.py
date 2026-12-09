@@ -914,7 +914,9 @@ def _clock_chain_pass(
     stops at any other reading or a cue of another phase. A frame that two rules
     assign to different phases stays UNKNOWN. A purchase frame is not assigned
     where a measured value shows the recorder not alive; a carried death and the
-    spectator view carried with it are withdrawn to UNKNOWN there.
+    spectator view carried with it are withdrawn to UNKNOWN there, and an unknown
+    life without a spectator view becomes ALIVE, as every player is alive in the
+    purchase phase.
     """
     def cue_against(i: int, phase: str) -> bool:
         return bool(_signals(_rows(states[i], observations)) & _OTHER_PHASE_CUES[phase])
@@ -1031,6 +1033,13 @@ def _clock_chain_pass(
                     revise(frame, "camera", "UNKNOWN", ["UNKNOWN", "SELF", "SPECTATOR"], ids,
                            "carry_into_purchase_countdown")
             revise(frame, "round", phase, [phase], ids, reason)
+            if (
+                phase == "BUY" and frame["life"]["value"] == "UNKNOWN"
+                and frame["camera"]["value"] != "SPECTATOR"
+                and not _signals(_rows(frame, observations), strong_only=False)
+                & {"spectator", "remote", "death", "downed"}
+            ):
+                revise(frame, "life", "ALIVE", ["ALIVE"], ids, "purchase_phase_all_players_alive")
         k = j
 
 
