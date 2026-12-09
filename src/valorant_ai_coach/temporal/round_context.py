@@ -573,13 +573,42 @@ def recorder_site(positions: Mapping[int, str], start: int, end: int) -> SiteRes
     return SiteResult(letter, "recorder_on_site", seconds=seconds)
 
 
-def load_map_positions(path: Path, map_id: str | None) -> dict[int, str]:
+def candidate_timeline_sha256(path: Path) -> str:
+    """Map candidates identify the canonical timeline JSON, not the tarball or CSV."""
+    if tarfile.is_tarfile(path):
+        with path.open("rb") as raw, gzip.GzipFile(fileobj=raw) as unzipped, \
+                tarfile.TarFile(fileobj=unzipped) as archive:
+            for member in archive:
+                if member.name.removeprefix("./") == "timeline/timeline_PRIVATE.json":
+                    stream = archive.extractfile(member)
+                    if stream is not None:
+                        with stream:
+                            digest = hashlib.sha256()
+                            while block := stream.read(1 << 20):
+                                digest.update(block)
+                            return digest.hexdigest()
+        raise ValueError("Missing canonical timeline JSON for Map position candidates")
+    receipt_path = path.with_name("completion_PRIVATE.json")
+    if receipt_path.is_file():
+        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+        hashes = receipt.get("output_sha256s", receipt.get("artifact_sha256s", {}))
+        with path.open("rb") as stream:
+            csv_sha = hashlib.file_digest(stream, "sha256").hexdigest()
+        if hashes.get("timeline_1s_PRIVATE.csv") == csv_sha and hashes.get("timeline_PRIVATE.json"):
+            return str(hashes["timeline_PRIVATE.json"])
+    raise ValueError("Map candidates require a timeline bundle or a matching CSV receipt")
+
+
+def load_map_positions(path: Path, map_id: str | None, timeline_sha256: str) -> dict[int, str]:
     """Seconds the recorder was on a site (``area_role`` ``site``) in the Map position
     candidates (``development_map_position_candidates_v3``), keyed by recording second."""
     with _open_text(path) as handle:
         document = json.load(handle)
     if document.get("schema") != "development_map_position_candidates_v3":
         raise ValueError("Unsupported Map position candidates")
+    if (len(timeline_sha256) != 64 or any(c not in "0123456789abcdef" for c in timeline_sha256)
+            or document.get("timeline_sha256") != timeline_sha256):
+        raise ValueError("Map position candidates are for another timeline or lack its hash")
     if map_id and document.get("map_id") != map_id:
         raise ValueError("Map position candidates are for another map")
     return {int(p["sec"]): str(p["area_site"]) for p in document.get("positions", [])
@@ -818,6 +847,8 @@ def read_timeline_rows(
         if bundle is None:
             continue
         if not (bundle.suffix in (".tgz", ".gz") and tarfile.is_tarfile(bundle)):
+            if bundle is not path:
+                raise ValueError("Expected a tar archive for acquisition")
             with bundle.open(newline="", encoding="utf-8") as csv_file:
                 rows = _keep(csv.DictReader(csv_file), source_id)
             continue
@@ -937,7 +968,8 @@ def main(argv: list[str] | None = None) -> int:
         args.features, load_icon_shapes(args.icon_shape) if args.icon_shape else None)
     rows, receipt = read_timeline_rows(args.timeline, features.source_id, args.acquisition)
     check_binding(features, receipt, rows)
-    positions = (load_map_positions(args.map_candidates, features.map_id)
+    positions = (load_map_positions(args.map_candidates, features.map_id,
+                                    candidate_timeline_sha256(args.timeline))
                  if args.map_candidates else None)
     result = build(rows, features, positions=positions)
     inputs = {name: None if path is None else {

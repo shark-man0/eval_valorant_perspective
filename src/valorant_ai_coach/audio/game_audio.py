@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import subprocess
+import tempfile
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -111,13 +112,14 @@ class ToneTrack:
         return int(round((second - self.first_center_sec) / self.hop_sec))
 
     def save(self, path: Path) -> None:
-        tmp = path.with_name(path.name + ".tmp.npz")
-        np.savez_compressed(
-            tmp, schema=SCHEMA, features=self.features.astype(np.float16),
-            columns=np.array(self.columns), first_center_sec=self.first_center_sec,
-            hop_sec=self.hop_sec, stream=self.stream, sr=SAMPLE_RATE, n=FRAME, hop=HOP,
-            source_sha256=self.source_sha256 or "")
-        tmp.replace(path)
+        with tempfile.TemporaryDirectory(dir=path.parent) as folder:
+            tmp = Path(folder) / "track.npz"
+            np.savez_compressed(
+                tmp, schema=SCHEMA, features=self.features.astype(np.float16),
+                columns=np.array(self.columns), first_center_sec=self.first_center_sec,
+                hop_sec=self.hop_sec, stream=self.stream, sr=SAMPLE_RATE, n=FRAME, hop=HOP,
+                source_sha256=self.source_sha256 or "")
+            tmp.replace(path)
 
     @classmethod
     def load(cls, path: Path) -> ToneTrack:

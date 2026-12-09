@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import csv
 import gzip
+import hashlib
+import io
 import json
+import tarfile
 from pathlib import Path
 
 import numpy as np
@@ -319,14 +322,38 @@ def test_build_falls_back_to_the_recorders_site(tmp_path: Path) -> None:
     candidates = tmp_path / "candidates.json"
     candidates.write_text(json.dumps({
         "schema": "development_map_position_candidates_v3", "map_id": LOTUS,
+        "timeline_sha256": "a" * 64,
         "positions": [{"sec": s, "eligible": True, "area_role": "site", "area_site": "A"}
                       for s in (22, 23, 24)] + [
             {"sec": 25, "eligible": False, "area_role": "site", "area_site": "C"}]}),
         encoding="utf-8")
-    positions = rc.load_map_positions(candidates, LOTUS)
+    positions = rc.load_map_positions(candidates, LOTUS, "a" * 64)
     assert positions == {22: "A", 23: "A", 24: "A"}
     result = rc.build(rows, _features(no_icon), positions=positions)
     first = result["contexts"][0]
     assert (first.plant_site, first.plant_site_reason) == ("A", "recorder_on_site")
     with pytest.raises(ValueError):
-        rc.load_map_positions(candidates, "another-map")
+        rc.load_map_positions(candidates, "another-map", "a" * 64)
+    with pytest.raises(ValueError, match="timeline"):
+        rc.load_map_positions(candidates, LOTUS, "b" * 64)
+
+
+def test_map_candidate_hash_uses_canonical_json_for_bundle_and_verified_csv(tmp_path):
+    timeline = b'{"seconds":[]}'
+    expected = hashlib.sha256(timeline).hexdigest()
+    bundle = tmp_path / "timeline.tgz"
+    with bundle.open("wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb") as zipped, \
+            tarfile.TarFile(fileobj=zipped, mode="w") as archive:
+        member = tarfile.TarInfo("timeline/timeline_PRIVATE.json")
+        member.size = len(timeline)
+        archive.addfile(member, io.BytesIO(timeline))
+    assert rc.candidate_timeline_sha256(bundle) == expected
+    csv_path = tmp_path / "timeline_1s_PRIVATE.csv"
+    csv_path.write_bytes(b"original")
+    receipt = {"output_sha256s": {"timeline_PRIVATE.json": expected,
+                                  csv_path.name: hashlib.sha256(b"original").hexdigest()}}
+    (tmp_path / "completion_PRIVATE.json").write_text(json.dumps(receipt), encoding="utf-8")
+    assert rc.candidate_timeline_sha256(csv_path) == expected
+    csv_path.write_bytes(b"another match")
+    with pytest.raises(ValueError, match="receipt"):
+        rc.candidate_timeline_sha256(csv_path)
