@@ -14,6 +14,7 @@ from valorant_ai_coach.video.service import _ProcessCancelled
 
 def test_clip_range_is_clamped_to_source_duration() -> None:
     assert ClipService.clamp_range(-4, 20, 12) == (0, 12)
+    assert ClipService.clamp_range(1, 20, 4, source_start_sec=2) == (2, 6)
     with pytest.raises(ValueError, match="終了時刻"):
         ClipService.clamp_range(12, 14, 12)
 

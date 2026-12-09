@@ -176,44 +176,22 @@ class SettingsStore:
         normalized_key = api_key.strip() if api_key is not None else ""
         if not updated.mock_ai and not (normalized_key or self.get_api_key()):
             raise RuntimeError("実APIモードにはOpenAI APIキーが必要です")
-        backend = self._credentials()
-        previous_stored = None
-        credential_changed = False
-        if normalized_key:
-            if backend is None:
-                raise RuntimeError("APIキーの安全な保存にはkeyringが必要です")
-            try:
-                previous_stored = backend.get_password(self.service_name, self.key_username)
-            except Exception:
-                previous_stored = None
-            try:
-                self.set_api_key(normalized_key)
-                credential_changed = True
-            except Exception:
-                try:
-                    if previous_stored:
-                        backend.set_password(self.service_name, self.key_username, previous_stored)
-                    else:
-                        delete_password = getattr(backend, "delete_password", None)
-                        if callable(delete_password):
-                            delete_password(self.service_name, self.key_username)
-                except Exception:
-                    pass
-                raise
+        if not normalized_key:
+            self.save(updated)
+            return updated
+
+        previous_stored = self.get_stored_api_key()
         try:
+            self.set_api_key(normalized_key)
             self.save(updated)
         except Exception:
-            if credential_changed and backend is not None:
-                try:
-                    if previous_stored:
-                        backend.set_password(self.service_name, self.key_username, previous_stored)
-                    else:
-                        delete_password = getattr(backend, "delete_password", None)
-                        if callable(delete_password):
-                            delete_password(self.service_name, self.key_username)
-                except Exception:
-                    # Preserve the original settings error; credential rollback is best effort.
-                    pass
+            # A backend can write a key and then fail the read-back check.
+            # Restore the snapshot on either a credential or a settings write failure.
+            with suppress(Exception):
+                if previous_stored is None:
+                    self.delete_api_key()
+                else:
+                    self.set_api_key(previous_stored)
             raise
         return updated
 
@@ -242,14 +220,14 @@ class SettingsStore:
         return env_value or None
 
     def get_stored_api_key(self) -> str | None:
-        """Return only the OS credential-store value, excluding environment fallback."""
+        """Read the rollback value. Only a successful empty lookup means no saved key."""
         backend = self._credentials()
         if backend is None:
-            return None
+            raise RuntimeError("APIキーの安全な保存にはkeyringが必要です")
         try:
             return backend.get_password(self.service_name, self.key_username) or None
         except Exception:
-            return None
+            raise RuntimeError("資格情報ストアから以前のAPIキーを確認できません") from None
 
     def delete_api_key(self) -> None:
         backend = self._credentials()

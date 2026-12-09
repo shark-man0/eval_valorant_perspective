@@ -97,13 +97,14 @@ class BackendFacade:
 
     def update_settings(self, values: dict[str, Any], api_key: str | None = None) -> None:
         previous_settings = self.settings_store.load()
-        previous_key = self.settings_store.get_stored_api_key()
+        changing_key = bool(api_key and api_key.strip())
+        previous_key = self.settings_store.get_stored_api_key() if changing_key else None
         updated = self.settings_store.update(values, api_key=api_key)
         try:
             rebuilt = build_services(self.settings_store, settings=updated)
         except Exception:
             self.settings_store.save(previous_settings)
-            if api_key and api_key.strip():
+            if changing_key:
                 if previous_key:
                     self.settings_store.set_api_key(previous_key)
                 else:

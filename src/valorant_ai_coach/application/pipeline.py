@@ -61,6 +61,7 @@ class ClipWriter(Protocol):
         clip_id: str | None = None,
         *,
         cancel_event: ThreadEvent | None = None,
+        source_start_sec: float = 0.0,
     ) -> ClipArtifact: ...
 
 
@@ -678,9 +679,10 @@ class MatchAnalysisPipeline:
             metadata.path,
             interval[0],
             interval[1],
-            metadata.duration_sec,
+            metadata.presentation_end_sec - metadata.video_start_sec,
             clip_id,
             cancel_event=cancel_event,
+            source_start_sec=metadata.video_start_sec,
         )
 
     def _stored_clip(self, clip_id: str, source_path: Path) -> ClipArtifact | None:

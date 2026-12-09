@@ -100,13 +100,40 @@ def test_keyring_write_failure_keeps_existing_settings(tmp_path: Path) -> None:
     assert store.load() == old
 
 
-def test_settings_write_failure_rolls_back_new_credential(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_unknown_previous_key_aborts_update_before_any_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    credentials = MemoryCredentials()
+    store = SettingsStore(tmp_path / "settings.json", credential_backend=credentials)
+    store.set_api_key("previous")
+    store.save(AppSettings.defaults(tmp_path))
+    original = store.path.read_bytes()
+
+    def unavailable(*_args: str) -> str:
+        raise RuntimeError("store temporarily locked")
+
+    monkeypatch.setattr(credentials, "get_password", unavailable)
+    monkeypatch.setattr(credentials, "set_password", lambda *_: pytest.fail("key was changed"))
+    monkeypatch.setattr(credentials, "delete_password", lambda *_: pytest.fail("key was deleted"))
+    monkeypatch.setattr(store, "save", lambda *_: pytest.fail("settings were saved"))
+    monkeypatch.setenv("OPENAI_API_KEY", "environment-fallback")
+    with pytest.raises(RuntimeError, match="資格情報"):
+        store.update({"debug_logging": True}, api_key="replacement")
+    assert credentials.values[(store.service_name, store.key_username)] == "previous"
+    assert store.path.read_bytes() == original
+
+
+@pytest.mark.parametrize("previous", [None, "previous"])
+def test_settings_write_failure_rolls_back_credential(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, previous: str | None
 ) -> None:
     credentials = MemoryCredentials()
     store = SettingsStore(tmp_path / "settings.json", credential_backend=credentials)
     old = AppSettings.defaults(tmp_path)
     store.save(old)
+
+    if previous is not None:
+        store.set_api_key(previous)
 
     def fail_save(_settings: AppSettings) -> None:
         raise OSError("disk full")
@@ -115,7 +142,7 @@ def test_settings_write_failure_rolls_back_new_credential(
     with pytest.raises(OSError, match="disk full"):
         store.update({"mock_ai": False}, api_key="new-secret")
 
-    assert store.get_stored_api_key() is None
+    assert store.get_stored_api_key() == previous
     assert json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))["mock_ai"] is True
 
 
