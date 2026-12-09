@@ -328,3 +328,9 @@ FactBuilder は `spike_planted` Event から `spike_planted = true` の Fact を
 | 音と録画者の位置も有効 | 492 | 464 | 250 | 211 |
 
 音のサイトの確認：学習外の録画で 111 件中 106 件が一致（0.955）、Wilson 下限 0.899 で、0.9 にわずかに届かない（`ready: false`）。食い違いは 5 件（攻撃側3、防衛側2）。比べる相手のミニマップのサイトも認識の結果で、人手の正解ではない。
+
+2026-12-09 に、音のモデルが見ていない full_match_7 の6本（122 Round、設置 75）で、モデルを学習し直さずに同じ確認をした。音とミニマップの両方がサイトを出した 49 Round はすべて一致した（金のアイコン 43/43、赤い印 6/6、攻撃側 31/31、防衛側 18/18）。36試合の学習外の録画と合わせると 160 件中 155 件が一致（0.969）、Wilson 下限 0.929 で `ready: true` になる。
+
+```
+python scripts/audio/plant_promotion_dry_run.py 36試合の表.csv full_match_7の表.csv --model spike_site_audio_model_v2_PRIVATE.json
+```
