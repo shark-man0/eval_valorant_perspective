@@ -93,17 +93,24 @@ class ModelRegistry:
                                     ensure_ascii=False) + "\n")
 
     def register(self, task: str, family: str, arrays: dict[str, np.ndarray],
-                 config: dict[str, Any], metrics: dict[str, float], data_fingerprint: str
-                 ) -> ModelVersion:
+                 config: dict[str, Any], metrics: dict[str, float], data_fingerprint: str,
+                 *, document: dict[str, Any] | None = None) -> ModelVersion:
+        """Store a candidate. ``document`` is an optional JSON model kept beside the arrays."""
         payload = json.dumps([task, family, config, data_fingerprint], sort_keys=True,
                              default=str).encode("utf-8")  # noqa: UP012
         digest = hashlib.sha256(payload)
         for key in sorted(arrays):
             digest.update(np.ascontiguousarray(arrays[key]).tobytes())
+        if document is not None:
+            digest.update(json.dumps(document, sort_keys=True, default=str).encode("utf-8"))
         version_id = f"{task}-{family}-{digest.hexdigest()[:12]}"
         if version_id in self.versions:
             return self.versions[version_id]
         np.savez_compressed(self.root / "models" / f"{version_id}.npz", **arrays)  # type: ignore[arg-type]
+        if document is not None:
+            (self.root / "models" / f"{version_id}.json").write_text(
+                json.dumps(document, ensure_ascii=False, indent=1, default=str),
+                encoding="utf-8")
         version = ModelVersion(version_id, task, family, _now(), data_fingerprint, config,
                                {k: float(v) for k, v in metrics.items()},
                                parent=self.active_id(task))
@@ -111,6 +118,13 @@ class ModelRegistry:
         self._save()
         self._log("register", version_id=version_id, metrics=version.metrics)
         return version
+
+    def load_document(self, version_id: str) -> dict[str, Any] | None:
+        path = self.root / "models" / f"{version_id}.json"
+        if not path.exists():
+            return None
+        doc: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+        return doc
 
     def load_arrays(self, version_id: str) -> dict[str, np.ndarray]:
         with np.load(self.root / "models" / f"{version_id}.npz") as data:
@@ -121,12 +135,21 @@ class ModelRegistry:
         active = [v for v in self.versions.values() if v.task == task and v.status == "ACTIVE"]
         return active[0].version_id if active else None
 
-    def evaluate_gate(self, candidate_id: str, policy: GatePolicy) -> dict[str, Any]:
+    def evaluate_gate(self, candidate_id: str, policy: GatePolicy, *,
+                      baseline_metrics: dict[str, float] | None = None) -> dict[str, Any]:
+        """Compare the candidate with the ACTIVE version.
+
+        ``baseline_metrics`` are the ACTIVE version's metrics measured again on the
+        same VALIDATION recordings as the candidate. Without them the metrics stored
+        when the ACTIVE version was registered are used, which compares different
+        recordings once VALIDATION has grown.
+        """
         candidate = self.versions[candidate_id]
         active_id = self.active_id(candidate.task)
         if active_id is None:
             return {"adopt": True, "reason": "no active model", "baseline": None}
-        baseline = self.versions[active_id].metrics
+        baseline = (self.versions[active_id].metrics if baseline_metrics is None
+                    else baseline_metrics)
         metrics = candidate.metrics
         gain = metrics.get(policy.metric, float("-inf")) - baseline.get(policy.metric, 0.0)
         drops = {
@@ -146,8 +169,9 @@ class ModelRegistry:
         return {"adopt": not reasons, "reason": "; ".join(reasons) or "improved without regression",
                 "baseline": active_id, "gain": gain, "guard_drops": drops}
 
-    def decide(self, candidate_id: str, policy: GatePolicy) -> dict[str, Any]:
-        decision = self.evaluate_gate(candidate_id, policy)
+    def decide(self, candidate_id: str, policy: GatePolicy, *,
+               baseline_metrics: dict[str, float] | None = None) -> dict[str, Any]:
+        decision = self.evaluate_gate(candidate_id, policy, baseline_metrics=baseline_metrics)
         candidate = self.versions[candidate_id]
         candidate.decision = decision
         if decision["adopt"]:

@@ -1,0 +1,76 @@
+{
+ "schema": "tunable_parameters_v1",
+ "note": "Thresholds of the rule-based Round/Life/Camera timeline that the automatic development cycle may try. Defaults are the values in the code; changing a default in the code requires changing it here too (the loader refuses a mismatch). Tuned sets apply to development runs only.",
+ "parameters": [
+  {
+   "name": "timeline.max_carry_seconds",
+   "module": "valorant_ai_coach.temporal.game",
+   "attr": "DEFAULT_MAX_CARRY_SECONDS",
+   "type": "fraction",
+   "default": "2",
+   "candidates": ["1", "2", "3", "4"],
+   "domains": ["round", "life", "camera"],
+   "note": "How long a hypothesis is kept across a short UI dropout."
+  },
+  {
+   "name": "timeline.future_seconds",
+   "module": "valorant_ai_coach.temporal.game",
+   "attr": "DEFAULT_FUTURE_SECONDS",
+   "type": "fraction",
+   "default": "3",
+   "candidates": ["2", "3", "4", "5"],
+   "domains": ["round", "life", "camera"],
+   "note": "How far ahead later evidence may revise an earlier second."
+  },
+  {
+   "name": "continuity.chain_miss",
+   "module": "valorant_ai_coach.temporal.evidence_continuity",
+   "attr": "CHAIN_MISS",
+   "type": "int",
+   "default": 3,
+   "candidates": [2, 3, 4, 5],
+   "domains": ["round"],
+   "note": "Countdown readings a clock chain may bridge."
+  },
+  {
+   "name": "continuity.chain_anchor_search",
+   "module": "valorant_ai_coach.temporal.evidence_continuity",
+   "attr": "CHAIN_ANCHOR_SEARCH",
+   "type": "fraction",
+   "default": "8",
+   "candidates": ["5", "8", "12"],
+   "domains": ["round"],
+   "note": "Seconds searched for the anchor of a clock chain."
+  },
+  {
+   "name": "continuity.clock_window",
+   "module": "valorant_ai_coach.temporal.evidence_continuity",
+   "attr": "CLOCK_WINDOW",
+   "type": "fraction",
+   "default": "3",
+   "candidates": ["2", "3", "4"],
+   "domains": ["round"],
+   "note": "Largest gap between two countdown readings that confirm each other."
+  },
+  {
+   "name": "continuity.decision_display_lead",
+   "module": "valorant_ai_coach.temporal.evidence_continuity",
+   "attr": "DECISION_DISPLAY_LEAD",
+   "type": "fraction",
+   "default": "5",
+   "candidates": ["3", "5", "7"],
+   "domains": ["round"],
+   "note": "How long the result banner may precede the updated score."
+  },
+  {
+   "name": "visual_state.hp_min_confidence",
+   "module": "valorant_ai_coach.temporal.visual_state",
+   "attr": "HP_MIN_CONFIDENCE",
+   "type": "float",
+   "default": 0.9,
+   "candidates": [0.8, 0.85, 0.9, 0.95],
+   "domains": ["life", "camera"],
+   "note": "Health-reading confidence that supports a living first-person view."
+  }
+ ]
+}
