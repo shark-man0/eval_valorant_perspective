@@ -368,3 +368,17 @@ python scripts/audio/plant_promotion_dry_run.py 36試合の表.csv full_match_7�
 `--spike-plant NAME=PATH` と `--spike-plant-context NAME=PATH` を組にして渡す。
 NAMEは保持されたタイムライン入力に一致させる。既存の設置昇格オプションを
 指定する運用を継続する。
+
+
+### スパイク電子音の音情報
+
+設置表と元録画ハッシュ付き要約を渡したうえで `--spike-audio-cues` を
+明示すると、既存の設置昇格条件を通ったRoundの電子音を `audio_cue` に接続する。
+電子音が検出された時刻が確定Roundの開始以上・終了未満にあり、その秒の
+共通タイムラインが本人視点・生存をともにOBSERVEDとしている場合に限る。
+時刻は電子音の値を保持し、設置の時刻には置き換えない。
+
+Eventは `cue_type=spike_beep` と音の元録画・Round行・秒の参照、および
+本人視点の証拠参照を保持する。方向や敵位置の属性は付けない。
+FactBuilderの既存処理で `audio_cue_observed` を作り、INFO-02の候補選択に渡す。
+音の聞き取り、方向、行動の妥当性を採点した結果は、この接続の件数に含まれない。

@@ -244,3 +244,43 @@ def test_plant_makes_all_three_objective_rules_available_without_a_clock():
     objectives = [e for e in evaluation.packages[0]["events"] if e["type"] == "objective_state"]
     assert len(objectives) == 1
     assert "round_time_remaining_sec" not in objectives[0]["attributes"]
+
+
+def test_optional_spike_audio_cue_makes_info02_evaluable_with_audio_evidence():
+    evaluation = evaluate_timeline(
+        two_rounds(), match_id="DEV-audio", source_video=SOURCE_VIDEO,
+        promoter=TimelinePromoter(), spike_plants=([row()], SHA), spike_audio_cues=True)
+    cues = [e for e in evaluation.packages[0]["events"] if e["type"] == "audio_cue"]
+    assert len(cues) == 1
+    assert cues[0]["time_sec"] == 41.5
+    assert cues[0]["attributes"]["cue_type"] == "spike_beep"
+    assert cues[0]["attributes"]["qualification"] == FORMAL_QUALIFICATION
+    assert cues[0]["attributes"]["evidence_provenance"]["evidence_refs"]
+    candidate = next(c for c in evaluation.analyses[0].candidates if c.rule_id == "INFO-02")
+    assert not candidate.missing_fact_keys
+
+
+@pytest.mark.parametrize("second", ["UNKNOWN", "10", "60"])
+def test_audio_cue_requires_a_heard_time_in_the_active_round(second):
+    evaluation = evaluate_timeline(
+        two_rounds(), match_id="DEV-audio", source_video=SOURCE_VIDEO,
+        promoter=TimelinePromoter(), spike_plants=([row(audio_first_beep_sec=second)], SHA),
+        spike_audio_cues=True)
+    assert not any(e["type"] == "audio_cue" for p in evaluation.packages for e in p["events"])
+
+
+def test_audio_cue_is_opt_in_and_withheld_during_spectating():
+    bundle = two_rounds()
+    for r in bundle["seconds"][40:44]:
+        r["camera_state"]["value"] = "SPECTATOR"
+    evaluation = evaluate_timeline(
+        bundle, match_id="DEV-audio", source_video=SOURCE_VIDEO,
+        promoter=TimelinePromoter(), spike_plants=([row()], SHA), spike_audio_cues=True)
+    assert not any(e["type"] == "audio_cue" for p in evaluation.packages for e in p["events"])
+    off = evaluate_timeline(
+        two_rounds(), match_id="DEV-off", source_video=SOURCE_VIDEO,
+        promoter=TimelinePromoter(), spike_plants=([row()], SHA))
+    assert not any(e["type"] == "audio_cue" for p in off.packages for e in p["events"])
+    with pytest.raises(ValueError):
+        evaluate_timeline(two_rounds(), match_id="DEV-invalid", source_video=SOURCE_VIDEO,
+                          promoter=TimelinePromoter(), spike_audio_cues=True)

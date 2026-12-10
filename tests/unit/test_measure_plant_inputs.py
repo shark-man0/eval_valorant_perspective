@@ -28,7 +28,8 @@ def test_unmatched_plant_names_and_unpaired_options_are_rejected(tmp_path: Path)
     assert not (tmp_path / "cli").exists()
 
 
-def test_measurement_stores_objective_rules_from_paired_plant_files(tmp_path: Path):
+@pytest.mark.parametrize("audio_cues", [False, True])
+def test_measurement_stores_objective_rules_from_paired_plant_files(tmp_path: Path, audio_cues):
     import csv
     import json
 
@@ -45,7 +46,8 @@ def test_measurement_stores_objective_rules_from_paired_plant_files(tmp_path: Pa
     record = {
         "source_id": "synthetic", "round_index": "1", "plant_after_sec": "40",
         "plant_by_sec": "41", "plant_site": "B", "plant_site_reason": "gold_icon",
-        "audio_spike": "True", "audio_site": "B", "qualification": "development_only",
+        "audio_spike": "True", "audio_site": "B", "audio_first_beep_sec": "41.5",
+        "qualification": "development_only",
     }
     with table.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=list(record))
@@ -53,7 +55,9 @@ def test_measurement_stores_objective_rules_from_paired_plant_files(tmp_path: Pa
         writer.writerow(record)
     report = measurement.measure(
         [("synthetic", "timeline", timeline)], tmp_path / "evaluation",
-        spike_plants={"synthetic": (table, context)})
+        spike_plants={"synthetic": (table, context)}, spike_audio_cues=audio_cues)
     assert report["totals"]["consistency_problems"] == 0
     for rule in ("POS-04", "OBJ-03", "DEC-05"):
         assert report["scorability_per_rule"][rule]["ready_for_api"] == 1
+    info_ready = report["scorability_per_rule"].get("INFO-02", {}).get("ready_for_api")
+    assert bool(info_ready) is audio_cues
