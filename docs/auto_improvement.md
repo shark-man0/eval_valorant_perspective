@@ -24,6 +24,7 @@ python scripts/learning/auto_cycle.py --config auto_cycle_PRIVATE.json --rollbac
 - FINAL_HOLDOUT の録画は、行の中身にかかわらず読みません。混ざっていれば実行を止めます。
 - QUALIFICATION の録画は、利用者が開発利用を認めたものだけがカタログから渡されます。
 - 採否の判定は VALIDATION の指標しか読みません（`GatePolicy`）。
+- VALIDATION か DEV_COMPARISON の録画で学習済みの版は、比較の基準にしません。既存の版（`baseline_model` など）がそうなら登録せず、いま採用中の版がそうなら外して（RETIRED）、報告に理由を書きます。
 - 正式な認識器への切り替えは `ModelRegistry.promote_formal` で、未露出の録画での評価と承認者の記録が要ります。
 - 調整した閾値は、開発用の実行で明示したときだけ使われます。独立評価の経路は調整値を受け付けません。
 
@@ -39,7 +40,7 @@ python scripts/learning/auto_cycle.py --config auto_cycle_PRIVATE.json --rollbac
 
 認識器そのものは人が組んだ共通タイムラインのままです。`config/tunable_parameters_v1.json` に、変えてよい閾値と試す値を挙げています。既定値はコードの値で、コード側の値と食い違うと読み込みを止めます。
 
-1. 録画ごとに保存済みの取得結果（`acquisition/timeline_PRIVATE.json[.gz]`）から、候補の閾値でタイムラインの書き出しをやり直します。動画のデコードはしません。結果は録画と閾値の組ごとに保存し、同じ組は計算し直しません。
+1. 録画ごとに保存済みの取得結果（`acquisition/timeline_PRIVATE.json[.gz]`）から、候補の閾値でタイムラインの書き出しをやり直します。動画のデコードはしません。結果は録画と閾値の組ごとに、1秒ごとの3つの状態だけを保存し（書き出しそのものは1本 1.5〜2 GB あるので消します）、同じ組は計算し直しません。
 2. 正解ラベルのある秒で、Round・Life・Camera の答えを比べます。`UNSURE` は数えません。`OUT_OF_ROUND` と `NA` の秒で何かを断定したら誤りとして数えます（独立評価の採点と同じ約束）。
 3. 閾値を1つずつ候補の値に変え、TRAIN で「正解の数 − 2 × 誤りの数」が増える値を残します。これを最大2周繰り返します。誤りを棄権より重く数えるのは、誤判定を増やさないためです。
 

@@ -331,3 +331,46 @@ def test_export_cli_applies_a_tuned_set_only_inside_the_run(tmp_path: Path, monk
     application.main()
     assert seen == [4, 3]
     assert (tmp_path / "a" / "tuned_parameters_PRIVATE.json").exists()
+
+
+def test_a_version_fitted_on_held_out_recordings_is_not_a_baseline(tmp_path: Path) -> None:
+    good = [(float(x), x >= 5) for x in range(10)]
+
+    class WithBaseline(ThresholdTask):
+        def __init__(self, data, trained_on):
+            super().__init__(data)
+            self.base_trained_on = trained_on
+
+        def baseline(self):
+            return Fitted("cut", {}, {"cut": 5.0, "trained_on": self.base_trained_on})
+
+    items = _items(("t1", "TRAIN"), ("v1", "VALIDATION"))
+    data = {"t1": [(1.0, True), (2.0, True)], "v1": good}
+    leaked = run_cycle(CycleContext(tmp_path / "a"), [WithBaseline(data, ["t1", "v1"])],
+                       items)["tasks"][0]
+    assert "baseline" not in leaked and "学習済み" in leaked["baseline_skipped"]
+    assert leaked["status"] == "adopted"
+    clean = run_cycle(CycleContext(tmp_path / "b"), [WithBaseline(data, ["t1"])],
+                      items)["tasks"][0]
+    assert clean["baseline"] and clean["status"] == "rejected"
+
+    # An ACTIVE version registered earlier from held-out data is retired, not compared.
+    context = CycleContext(tmp_path / "c")
+    models = context.models
+    old = models.register("toy", "cut", {}, {"trained_on": ["v1"]},
+                          {"validation_accuracy": 1.0}, "old", document={"cut": 5.0})
+    models.decide(old.version_id, GatePolicy(guard_metrics=()))
+    report = run_cycle(context, [ThresholdTask(data)], items)["tasks"][0]
+    assert "active_retired" in report and report["status"] == "adopted"
+    assert ModelRegistry(tmp_path / "c" / "models").versions[old.version_id].status == "RETIRED"
+
+
+def test_cache_keeps_only_the_three_states(tmp_path: Path) -> None:
+    from valorant_ai_coach.learning.temporal_tuning import read_states, write_slim
+
+    full = tmp_path / "timeline_1s_PRIVATE.csv"
+    _write_states(full, ["ACTIVE", "BUY"])
+    slim = tmp_path / "states.csv"
+    write_slim(full, slim)
+    assert read_states(slim) == read_states(full)
+    assert slim.read_text(encoding="utf-8").splitlines()[0] == "round,life,camera"

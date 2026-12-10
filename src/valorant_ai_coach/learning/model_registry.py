@@ -185,6 +185,15 @@ class ModelRegistry:
         self._log("decide", version_id=candidate_id, **decision)
         return decision
 
+    def retire(self, version_id: str, reason: str) -> None:
+        """Take a version out of service without a replacement (recorded in the history)."""
+        version = self.versions[version_id]
+        version.status = "RETIRED"
+        version.formal = False
+        version.decision = {**version.decision, "retired": reason}
+        self._save()
+        self._log("retire", version_id=version_id, reason=reason)
+
     # Formal promotion ---------------------------------------------------------
     def record_independent(self, version_id: str, report: dict[str, Any]) -> None:
         """Store an INDEPENDENT_TEST evaluation of ``version_id`` (reporting only)."""

@@ -16,7 +16,8 @@ independent scoring protocol.
 Search: coordinate descent over the declared candidates, starting from the ACTIVE
 set, on TRAIN only. The objective is ``correct - 2 * wrong`` summed over the labelled
 frames of the three domains, so a wrong answer costs more than an abstention.
-Every export is cached per recording and parameter fingerprint.
+Every export is cached per recording and parameter fingerprint, keeping only the
+three state values per second; the full export is deleted.
 """
 
 from __future__ import annotations
@@ -81,10 +82,25 @@ def read_labels(path: Path) -> dict[str, dict[int, dict[str, str]]]:
 
 
 def read_states(path: Path) -> States:
+    """States per second from a full ``timeline_1s_PRIVATE.csv`` or a slim cache file."""
     csv.field_size_limit(2**31 - 1)
-    with path.open(encoding="utf-8") as handle:
+    with path.open(encoding="utf-8", newline="") as handle:
+        reader = csv.DictReader(handle)
+        if set(DOMAINS) <= set(reader.fieldnames or ()):
+            return [{d: row[d] for d in DOMAINS} for row in reader]
         return [{d: json.loads(row[col])["value"] for d, col in DOMAINS.items()}
-                for row in csv.DictReader(handle)]
+                for row in reader]
+
+
+def write_slim(source: Path, target: Path) -> None:
+    """Keep only the three state values per second (the full CSV is 1.5 to 2 GB)."""
+    tmp = target.with_suffix(".tmp")
+    with tmp.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(list(DOMAINS))
+        for state in read_states(source):
+            writer.writerow([state[d] for d in DOMAINS])
+    tmp.replace(target)
 
 
 def tally(states: States, labels: Mapping[int, Mapping[str, str]]) -> dict[str, dict[str, int]]:
@@ -214,7 +230,7 @@ class TemporalThresholdTask(Task):
     def states(self, rid: str, values: Mapping[str, Any]) -> States:
         full = self.space.normalise(values)
         folder = self.cache / rid / fingerprint(full)
-        result = folder / "timeline_1s_PRIVATE.csv"
+        result = folder / "states_1s_PRIVATE.csv"
         if not result.exists():
             work = folder.with_name(folder.name + ".work")
             shutil.rmtree(work, ignore_errors=True)
@@ -222,7 +238,7 @@ class TemporalThresholdTask(Task):
             with overlay(self.space, full):
                 produced = self.runner(rid, work)
             folder.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(produced, result)
+            write_slim(produced, result)
             (folder / "parameters.json").write_text(
                 json.dumps(self.space.to_json(full), indent=1), encoding="utf-8")
             shutil.rmtree(work, ignore_errors=True)

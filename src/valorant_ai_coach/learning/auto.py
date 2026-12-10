@@ -126,6 +126,16 @@ class Task(ABC):
         """The version in use before the first cycle (registered first, if any)."""
         return None
 
+    def trained_on(self, fitted: Fitted) -> set[str]:
+        """Recordings a version was fitted on, as far as its document or config says."""
+        names: set[str] = set()
+        for source in (fitted.document, fitted.config):
+            for key in ("trained_on", "train"):
+                value = source.get(key)
+                if isinstance(value, list | tuple):
+                    names.update(str(v) for v in value)
+        return names
+
     def load(self, models: ModelRegistry, version_id: str) -> Fitted:
         version = models.versions[version_id]
         return Fitted(version.family, dict(version.config),
@@ -177,14 +187,29 @@ def run_standard(task: Task, context: CycleContext, items: Sequence[Item]) -> di
     if not train or not validation:
         report.update(status="waiting", reason="TRAIN と VALIDATION の両方に使える録画が要る")
         return report
+    held_out = {i.source_id for i in (*validation, *comparison)}
     if report["active_before"] is None:
         base = task.baseline()
-        if base is not None:
+        leaked = set() if base is None else task.trained_on(base) & held_out
+        if base is not None and leaked:
+            # Measured on recordings it was fitted on, it would look better than it is.
+            report["baseline_skipped"] = (
+                f"既存の版は VALIDATION・DEV_COMPARISON の {len(leaked)} 本で学習済みのため、"
+                "比較の基準にしない")
+        elif base is not None:
             metrics = _prefixed("validation", task.evaluate(base, validation))
             base_id = _register(models, task, base, metrics, "baseline")
             if models.versions[base_id].status == "CANDIDATE":
                 models.decide(base_id, task.policy)
             report["baseline"] = base_id
+    active_id = models.active_id(task.name)
+    if active_id is not None:
+        leaked = task.trained_on(task.load(models, active_id)) & held_out
+        if leaked:
+            models.retire(active_id, f"fitted on {len(leaked)} held-out recordings")
+            report["active_retired"] = (
+                f"いまの版は VALIDATION・DEV_COMPARISON の {len(leaked)} 本で学習済みのため、"
+                "比較から外した")
     fitted = task.fit(train)
     metrics = _prefixed("validation", task.evaluate(fitted, validation))
     if comparison:
@@ -269,6 +294,10 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         before = (t.get("active_metrics_now") or {}).get("validation_accuracy")
         after = (t.get("candidate_metrics") or {}).get("validation_accuracy")
         reason = (t.get("decision") or {}).get("reason") or t.get("reason", "")
+        note = t.get("baseline_skipped") or t.get("active_retired")
+        if note:
+            reason = f"{reason}（{note}）"
+
         lines.append(f"| {t.get('title') or t['task']} | {STATUS_JA.get(t['status'], t['status'])}"
                      f" | {_fmt(before)} → {_fmt(after)} | "
                      f"{(t.get('usable') or {}).get('TRAIN', '-')} | {reason} |")
