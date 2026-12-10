@@ -146,7 +146,8 @@ def test_plants_failing_a_gate_are_counted_not_promoted(values: dict[str, str], 
     result = promote(two_rounds())
     report = SpikePlantPromoter().augment(
         result, [row(**values)], timeline_sha256=SHA, rows_sha256=SHA)
-    assert not any(e["type"] == "spike_planted" for e in result.rounds[0].events)
+    assert not any(e["type"] in {"spike_planted", "objective_state"}
+                   for e in result.rounds[0].events)
     assert report.to_dict()["abstentions"] == {reason: 1}
 
 
@@ -213,3 +214,33 @@ def test_without_the_option_no_plant_is_promoted():
                                    promoter=TimelinePromoter())
     assert evaluation.spike_plant is None
     assert not any(e["type"] == "spike_planted" for p in evaluation.packages for e in p["events"])
+
+
+@pytest.mark.parametrize(("clock_confidence", "has_clock"), [(0.9, True), (0.89, False)])
+def test_objective_state_uses_only_the_confident_same_second_clock(clock_confidence, has_clock):
+    result = promote(two_rounds())
+    first = result.rounds[0]
+    first.snapshots.append({"time_sec": 41.0, "round_time_remaining_sec": 79,
+                            "source_confidence": {"round_time_remaining_sec": clock_confidence}})
+    SpikePlantPromoter().augment(result, [row()], timeline_sha256=SHA, rows_sha256=SHA)
+    objectives = [e for e in first.events if e["type"] == "objective_state"]
+    assert len(objectives) == 1
+    event = objectives[0]
+    assert event["time_sec"] == 41
+    assert event["attributes"]["qualification"] == FORMAL_QUALIFICATION
+    assert event["attributes"]["evidence_provenance"]["evidence_refs"]
+    assert ("round_time_remaining_sec" in event["attributes"]) is has_clock
+
+
+def test_plant_makes_all_three_objective_rules_available_without_a_clock():
+    evaluation = evaluate_timeline(
+        two_rounds(), match_id="DEV-objective", source_video=SOURCE_VIDEO,
+        promoter=TimelinePromoter(), spike_plants=([row()], SHA))
+    from valorant_ai_coach.application.timeline_evaluation import default_round_analyzer
+
+    candidates = default_round_analyzer().selector.select(evaluation.analyses[0].round_package)
+    ready = {c.rule_id for c in candidates if not c.missing_fact_keys}
+    assert {"POS-04", "OBJ-03", "DEC-05"} <= ready
+    objectives = [e for e in evaluation.packages[0]["events"] if e["type"] == "objective_state"]
+    assert len(objectives) == 1
+    assert "round_time_remaining_sec" not in objectives[0]["attributes"]

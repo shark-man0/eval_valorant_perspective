@@ -69,6 +69,7 @@ def measure(
     features: Sequence[Path] = (), catalog: Path | None = None,
     coach_model: str | None = None, motion: Sequence[Path] = (), ammo: Sequence[Path] = (),
     map_facts: Mapping[str, Path] | None = None, feed: Sequence[Path] = (),
+    spike_plants: Mapping[str, tuple[Path, Path]] | None = None,
 ) -> dict[str, Any]:
     """``coach_model`` runs the OpenAI coach (API key required); otherwise the offline
     coach, whose GOOD/IMPROVE are never formal (only Rule Engine decisions are)."""
@@ -78,9 +79,14 @@ def measure(
     motion_by_sha = {_motion_sha(path): path for path in motion}
     ammo_by_sha = {_motion_sha(path): path for path in ammo}
     feed_by_sha = {_motion_sha(path): path for path in feed}
+    plants_by_name = dict(spike_plants or {})
+    unknown = plants_by_name.keys() - {name for name, *_ in unique}
+    if unknown:
+        raise ValueError(f"Plant inputs have no retained timeline: {sorted(unknown)}")
     rows: list[dict[str, Any]] = []
     for name, kind, path, sha in unique:
         started = time.perf_counter()
+        plant_path, context_path = plants_by_name.get(name, (None, None))
         report = run(
             timeline_path=path if kind == "timeline" else None,
             replay_path=path if kind == "replay" else None,
@@ -93,10 +99,12 @@ def measure(
             feed_path=feed_by_sha.get(sha),
             coach=None if coach_model is None else openai_coach(coach_model),
             development_map_facts_path=(map_facts or {}).get(name),
+            spike_plant_path=plant_path,
+            spike_plant_context_path=context_path,
         )
         feature = report.get("second_feature_promotion") or {}
         promotion = report["formal_promotion"] or {}
-        checks = report.get("independent_signal_checks", {}).get("counts", {})
+        signal_checks = report.get("independent_signal_checks", {}).get("counts", {})
         rows.append(
             {
                 "name": name,
@@ -112,7 +120,7 @@ def measure(
                 "rule_outputs": report["rule_outputs"],
                 "abstentions": promotion.get("abstentions", {}),
                 "rejected_candidates": promotion.get("rejected_candidates", {}),
-                "independent_signal_checks": checks,
+                "independent_signal_checks": signal_checks,
                 "second_features": None if not feature else {
                     "recorder_agent": feature["recorder_agent"],
                     "side_status": feature["side_status"],
@@ -275,14 +283,22 @@ def main(argv: Sequence[str] | None = None) -> int:
                         help="NAME=PATH：開発用評価経路に渡すMap位置候補（正式経路には使わない）")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--coach-model", help="指定するとOpenAI APIで採点する（APIキーが必要）")
+    parser.add_argument("--spike-plant", type=_pair, action="append", default=[],
+                        help="NAME=PATH：設置と電子音の表")
+    parser.add_argument("--spike-plant-context", type=_pair, action="append", default=[],
+                        help="NAME=PATH：同じ録画のround_context_summary_PRIVATE.json")
     args = parser.parse_args(argv)
+    plants, contexts = dict(args.spike_plant), dict(args.spike_plant_context)
+    if plants.keys() != contexts.keys():
+        parser.error("--spike-plant と --spike-plant-context のNAMEを一致させてください")
     inputs = [(n, "timeline", p) for n, p in args.timeline] + [
         (n, "replay", p) for n, p in args.replay
     ]
     if not inputs:
         parser.error("--timeline か --replay を1件以上指定してください")
     summary = measure(inputs, args.output, args.features, args.catalog, args.coach_model,
-                      args.motion, args.ammo, dict(args.map_facts), args.feed)
+                      args.motion, args.ammo, dict(args.map_facts), args.feed,
+                      {name: (path, contexts[name]) for name, path in plants.items()})
     print(json.dumps({k: summary[k] for k in ("coach", "inputs", "distinct_sources", "totals",
                                               "independent_signal_checks",
                                               "rules_ready_for_api")},
