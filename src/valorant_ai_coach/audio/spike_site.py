@@ -118,13 +118,13 @@ class SiteAudioModel:
     """log P(loudness bin | distance bin), learned from rounds with a known site."""
 
     log_prob: NDArray[np.float64]
-    min_margin: float
+    min_margin: float | None
     trained_on: tuple[str, ...] = ()
     counts: NDArray[np.float64] | None = None
 
     @classmethod
-    def fit(cls, rows: Iterable[tuple[float, float]], *, min_margin: float, alpha: float = 1.0,
-            trained_on: Sequence[str] = ()) -> SiteAudioModel:
+    def fit(cls, rows: Iterable[tuple[float, float]], *, min_margin: float | None,
+            alpha: float = 1.0, trained_on: Sequence[str] = ()) -> SiteAudioModel:
         """``rows`` are (distance to the true site in m, relative level in dB)."""
         pairs = list(rows)
         counts = np.full((len(DISTANCE_EDGES_M) - 1, len(LEVEL_EDGES_DB) - 1), 0.0)
@@ -132,7 +132,7 @@ class SiteAudioModel:
             d, lv = _bins(np.array([p[0] for p in pairs]), np.array([p[1] for p in pairs]))
             np.add.at(counts, (d, lv), 1.0)
         smoothed = counts + alpha
-        return cls(np.log(smoothed / smoothed.sum(axis=1, keepdims=True)), float(min_margin),
+        return cls(np.log(smoothed / smoothed.sum(axis=1, keepdims=True)), min_margin,
                    tuple(sorted(trained_on)), counts)
 
     def score(self, obs: Sequence[SiteObservation]) -> dict[str, float]:
@@ -152,6 +152,8 @@ class SiteAudioModel:
                  min_margin: float | None = None) -> SiteDecision:
         """``extra`` adds per-site log-likelihoods from other cues (the beeps' direction)."""
         heard = sum(o.heard for o in obs)
+        if self.min_margin is None:
+            return SiteDecision(UNKNOWN, "no_validated_margin", None, len(obs), heard)
         if not obs:
             return SiteDecision(UNKNOWN, "no_positioned_seconds")
         scores = self.score(obs)
@@ -190,7 +192,16 @@ class SiteAudioModel:
         if edges != list(DISTANCE_EDGES_M) or levels != list(LEVEL_EDGES_DB):
             raise ValueError("Model bins differ from this code")
         counts = doc.get("counts")
-        return cls(np.array(doc["log_prob"], float), float(doc["min_margin"]),
+        margin = None if doc["min_margin"] is None else float(doc["min_margin"])
+        # Older fit outputs saved the largest threshold even when every threshold failed.
+        selection = doc.get("margin_selection")
+        if selection is not None and not any(
+            row["min_margin"] == margin and row["decided"] > 0
+            and row["correct"] / row["decided"] >= selection["target_precision"]
+            for row in selection["leave_one_recording_out"]
+        ):
+            margin = None
+        return cls(np.array(doc["log_prob"], float), margin,
                    tuple(doc.get("trained_on", ())),
                    None if counts is None else np.array(counts, float))
 

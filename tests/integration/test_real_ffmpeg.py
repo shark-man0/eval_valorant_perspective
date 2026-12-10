@@ -58,6 +58,38 @@ def test_real_ffmpeg_generates_bounded_playable_clip(tmp_path: Path) -> None:
     assert (clip_metadata.width, clip_metadata.height) == (160, 90)
 
 
+@pytest.mark.parametrize(("extension", "requested"), [("mkv", 2.5), ("mp4", 5.0)])
+def test_offset_clip_starts_on_the_evidence_frame(
+    tmp_path: Path, extension: str, requested: float,
+) -> None:
+    import cv2
+
+    ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
+    if ffmpeg is None or ffprobe is None:
+        pytest.skip("ffmpeg/ffprobe are not installed on this host")
+    source = tmp_path / f"offset.{extension}"
+    # Four seconds of distinct gray levels starting at container PTS 2.0.
+    pixels = b"".join(bytes([16 + 12 * index]) * (32 * 32) for index in range(16))
+    subprocess.run(
+        [ffmpeg, "-v", "error", "-f", "rawvideo", "-pix_fmt", "gray", "-s", "32x32",
+         "-r", "4", "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-output_ts_offset", "2", str(source)],
+        input=pixels, check=True, capture_output=True, timeout=30,
+    )
+    video = VideoService(ffprobe)
+    assert video.presentation_times(source)[0] == pytest.approx(2.0)
+    evidence, = video.extract_frames(source, [requested], tmp_path / "frames")
+    assert evidence.time_sec == pytest.approx(requested)
+    artifact = ClipService(ffmpeg, ffprobe, tmp_path / "clips", video_service=video).create_clip(
+        source, evidence.time_sec, evidence.time_sec + 0.5,
+    )
+    assert (artifact.start_sec, artifact.end_sec) == (requested, requested + 0.5)
+    assert video.probe(artifact.path).duration_sec == pytest.approx(0.5, abs=0.01)
+    first, = video.extract_frames(artifact.path, [0.0], tmp_path / "clip-frames")
+    expected = cv2.imread(str(evidence.path)).mean()
+    assert cv2.imread(str(first.path)).mean() == pytest.approx(expected, abs=3)
+
+
 def test_real_multitrack_video_runs_coach_sqlite_and_shared_clip(tmp_path: Path) -> None:
     ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
     if ffmpeg is None or ffprobe is None:

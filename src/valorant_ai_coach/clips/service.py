@@ -55,14 +55,18 @@ class ClipService:
         self.video_service = video_service or VideoService(self.ffprobe_path)
 
     @staticmethod
-    def clamp_range(start_sec: float, end_sec: float, duration_sec: float) -> tuple[float, float]:
+    def clamp_range(
+        start_sec: float, end_sec: float, duration_sec: float, source_start_sec: float = 0.0,
+    ) -> tuple[float, float]:
         start = float(start_sec)
         end = float(end_sec)
         duration = float(duration_sec)
-        if not all(math.isfinite(value) for value in (start, end, duration)) or duration <= 0:
+        lower = float(source_start_sec)
+        upper = lower + duration
+        if not all(math.isfinite(value) for value in (start, end, lower, upper)) or duration <= 0:
             raise ValueError("動画時間とクリップ範囲は有限値で指定してください")
-        start = min(max(0.0, start), duration)
-        end = min(max(0.0, end), duration)
+        start = min(max(lower, start), upper)
+        end = min(max(lower, end), upper)
         if end <= start:
             raise ValueError("クリップの終了時刻は開始時刻より後にしてください")
         return start, end
@@ -76,7 +80,9 @@ class ClipService:
         clip_id: str | None = None,
         *,
         cancel_event: Event | None = None,
+        source_start_sec: float = 0.0,
     ) -> ClipArtifact:
+        """Cut a container-PTS interval. Supply both stream start and duration if pre-probed."""
         if cancel_event is not None and cancel_event.is_set():
             raise ClipCancelled("クリップ生成がキャンセルされました")
         source = Path(video_path).expanduser().resolve()
@@ -86,14 +92,16 @@ class ClipService:
             raise ClipGenerationError("対応していない入力動画形式です")
         if source_duration_sec is None:
             if cancel_event is None:
-                duration = self.video_service.probe(source).duration_sec
+                metadata = self.video_service.probe(source)
             else:
-                duration = self.video_service.probe(source, cancel_event=cancel_event).duration_sec
+                metadata = self.video_service.probe(source, cancel_event=cancel_event)
+            source_start_sec = metadata.video_start_sec
+            duration = metadata.presentation_end_sec - source_start_sec
         else:
             duration = float(source_duration_sec)
         if cancel_event is not None and cancel_event.is_set():
             raise ClipCancelled("クリップ生成がキャンセルされました")
-        start, end = self.clamp_range(start_sec, end_sec, duration)
+        start, end = self.clamp_range(start_sec, end_sec, duration, source_start_sec)
         identifier = clip_id or uuid.uuid4().hex
         if not self._safe_id.fullmatch(identifier) or identifier in {".", ".."}:
             raise ValueError("clip_idに使用できない文字が含まれています")
@@ -118,6 +126,9 @@ class ClipService:
             "-loglevel",
             "error",
             "-y",
+            # FrameSample.time_sec and evaluation intervals are in container time.
+            "-seek_timestamp",
+            "1",
             "-ss",
             f"{start:.6f}",
             "-i",

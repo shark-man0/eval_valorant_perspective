@@ -369,7 +369,9 @@ def leave_one_out(recs: Sequence[Recording], weights: Sequence[float] = (0.0,)
     return out
 
 
-def choose_margin(loo: Sequence[tuple[str, float, bool]]) -> tuple[float, list[dict[str, Any]]]:
+def choose_margin(
+    loo: Sequence[tuple[str, float, bool]],
+) -> tuple[float | None, list[dict[str, Any]]]:
     table = []
     chosen = None
     for m in MARGIN_GRID:
@@ -381,21 +383,23 @@ def choose_margin(loo: Sequence[tuple[str, float, bool]]) -> tuple[float, list[d
                           _wilson_lower(sum(kept), len(kept)) or 0.0, 4)})
         if chosen is None and prec is not None and prec >= TARGET_PRECISION:
             chosen = float(m)
-    return (chosen if chosen is not None else float(MARGIN_GRID[-1])), table
+    return chosen, table
 
 
-def load_all(args: argparse.Namespace) -> list[Recording]:
+def load_all(args: argparse.Namespace, *, split: str | None = None) -> list[Recording]:
     splits = {row[0]: row[1] for row in csv.reader(
         args.splits.open(encoding="utf-8", newline=""), delimiter="\t") if row}
     recs = []
     for rid in sorted(splits):
+        if split is not None and splits[rid] != split:
+            continue
         if (args.tones / f"{rid}.npz").exists():
             recs.append(load_recording(rid, splits[rid], args))
     return recs
 
 
 def cmd_fit(args: argparse.Namespace) -> int:
-    recs = [r for r in load_all(args) if r.split == "DEVELOPMENT"]
+    recs = load_all(args, split="DEVELOPMENT")
     with_views = any(r.views for r in recs)
     weights = DIRECTION_WEIGHTS if with_views else (0.0,)
     loo = leave_one_out(recs, weights)
@@ -404,7 +408,7 @@ def cmd_fit(args: argparse.Namespace) -> int:
     choices = []
     for w in weights:
         margin, table = choose_margin(loo[w])
-        kept = [ok for _, m, ok in loo[w] if m >= margin]
+        kept = [ok for _, m, ok in loo[w] if margin is not None and m >= margin]
         choices.append((-sum(kept), len(kept) - sum(kept), w, margin, table))
     _, _, weight, margin, table = min(choices)
     centres = site_centres(recs)

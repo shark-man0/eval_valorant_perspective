@@ -9,7 +9,8 @@
    - 上部バー中央の設置表示（`knowledge.top_bar.spike_planted_indicator`）
    - ミニマップの置き方（`map_canonical_pass.RegistrationModes`。公式マップ画像に `PublicMapPixels` で位置合わせした結果）
    - スパイクの色（金と赤）の塊と、マップの床からの距離
-   `--budget` で途中で止め、もう一度実行すると続きから再開する（終了コード3）。
+   `--budget` で途中で止め、もう一度実行すると続きから再開する（終了コード3）。再開時も入力動画の SHA-256 を計算し、作業フォルダーの記録と照合する。旧版の途中データ（`source_sha256.txt`）は、各行が同じ動画に由来するか確認できないため、新しい `--scratch` を指定して抽出し直す。
+   出力先は `--scratch/<source-id>/results/` などにも置ける。`crops/` とチェックポイントのファイル名は抽出処理が使う。
 2. `python -m valorant_ai_coach.temporal.round_context --timeline timeline.tgz --acquisition acquisition.tgz --features <features> --output <dir>`
    共通タイムラインの Round に結び付け、Round の表と1秒の表を書く。元動画の SHA-256 と時刻の原点が取得時の記録と違えば止まる。
 
