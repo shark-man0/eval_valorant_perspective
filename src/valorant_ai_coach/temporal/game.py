@@ -24,6 +24,10 @@ VERSION = "development_game_timeline_v2"
 _MEASURED_VIEW_SIGNALS = frozenset({"owner_hud", "spectator", "remote"})
 # Longest purchase phase plus the transition into it (competitive format).
 PURCHASE_PHASE_LIMIT = Fraction(45)
+# Default windows of the timeline engine. Module attributes so that a development run
+# can try other values (``learning.tunable``); the constructor reads them at call time.
+DEFAULT_MAX_CARRY_SECONDS = Fraction(2)
+DEFAULT_FUTURE_SECONDS = Fraction(3)
 
 
 class RoundState(StrEnum):
@@ -304,8 +308,8 @@ class DevelopmentGameTimeline:
     def __init__(
         self,
         *,
-        max_carry_seconds: Fraction = Fraction(2),
-        future_seconds: Fraction = Fraction(3),
+        max_carry_seconds: Fraction | None = None,
+        future_seconds: Fraction | None = None,
         fuse_exact_native_evidence: bool = False,
         forward_only: bool = False,
         mark_round_transition_gaps: bool = False,
@@ -321,6 +325,10 @@ class DevelopmentGameTimeline:
         evidence_continuity: bool = False,
         measured_view_precedence: bool = False,
     ) -> None:
+        if max_carry_seconds is None:
+            max_carry_seconds = DEFAULT_MAX_CARRY_SECONDS
+        if future_seconds is None:
+            future_seconds = DEFAULT_FUTURE_SECONDS
         if max_carry_seconds <= 0 or future_seconds <= 0:
             raise ValueError("Positive finite windows required")
         self.max_carry = max_carry_seconds
