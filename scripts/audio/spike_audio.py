@@ -400,6 +400,20 @@ def load_all(args: argparse.Namespace, *, split: str | None = None) -> list[Reco
 
 def cmd_fit(args: argparse.Namespace) -> int:
     recs = load_all(args, split="DEVELOPMENT")
+    doc, loo_rounds = _fit(recs)
+    args.model.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    with_views = "direction" in doc
+    print(f"recordings={len(recs)} loo_rounds={loo_rounds} min_margin={doc['min_margin']} "
+          f"direction_weight={doc.get('direction_weight') if with_views else None}")
+    return 0
+
+
+def fit_document(recs: Sequence[Recording]) -> dict[str, Any]:
+    """The model document fitted on ``recs`` (the caller decides which recordings)."""
+    return _fit(recs)[0]
+
+
+def _fit(recs: Sequence[Recording]) -> tuple[dict[str, Any], int]:
     with_views = any(r.views for r in recs)
     weights = DIRECTION_WEIGHTS if with_views else (0.0,)
     loo = leave_one_out(recs, weights)
@@ -424,10 +438,7 @@ def cmd_fit(args: argparse.Namespace) -> int:
         doc["direction_weight_selection"] = [
             {"weight": c[2], "min_margin": c[3], "correct": -c[0], "wrong": c[1]}
             for c in sorted(choices, key=lambda c: c[2])]
-    args.model.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"recordings={len(recs)} loo_rounds={len(loo[weight])} min_margin={margin} "
-          f"direction_weight={weight if with_views else None}")
-    return 0
+    return doc, len(loo[weight])
 
 
 ROW_FIELDS = (

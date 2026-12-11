@@ -7,6 +7,7 @@ Recording seconds are views; native samples/observations and conflicts survive.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import importlib
 import json
@@ -612,6 +613,10 @@ def main() -> None:
     export.add_argument("--practical-visual-state", action="store_true")
     export.add_argument("--evidence-continuity", action="store_true")
     export.add_argument("--measured-view-precedence", action="store_true")
+    export.add_argument(
+        "--tuned-parameters", type=Path,
+        help="Development only: a tuned threshold set (active/temporal_thresholds.json "
+        "written by the automatic improvement cycle)")
     generate = sub.add_parser("generate")
     for name in ("policy", "reader-config", "output"):
         generate.add_argument("--" + name, type=Path, required=True)
@@ -743,26 +748,39 @@ def main() -> None:
             zone_observations=args.zone_observations,
         )
     else:
-        result = export_application(
-            timeline_path=args.timeline,
-            receipt_path=args.receipt,
-            policy_path=args.policy,
-            output=args.output,
-            practical_visual_state=args.practical_visual_state,
-            evidence_continuity=args.evidence_continuity,
-            measured_view_precedence=args.measured_view_precedence,
-            current_menu_return_candidate=args.current_menu_return_candidate,
-            supplements=args.supplement,
-            provisional_map_roles=args.provisional_map_roles,
-            active_clock_bridge=args.active_clock_bridge,
-            return_display_tail=args.return_display_tail,
-            buy_clock_tail=args.buy_clock_tail,
-            current_hp_return_candidate=args.current_hp_return_candidate,
-            hud_values=args.hud_values,
-            hud_visibility=args.hud_visibility,
-            zone_observations=args.zone_observations,
-        )
+        tuned: Any = contextlib.nullcontext()
+        if args.tuned_parameters is not None:
+            from valorant_ai_coach.learning.tunable import ParameterSpace, load_values, overlay
+
+            tuned = overlay(ParameterSpace.load(), load_values(args.tuned_parameters))
+        with tuned:
+            result = _export_from_args(args)
+        if args.tuned_parameters is not None:
+            (args.output / "tuned_parameters_PRIVATE.json").write_text(
+                args.tuned_parameters.read_text(encoding="utf-8"), encoding="utf-8")
     print(json.dumps({"version": result["version"], "formal_outputs": 0}))
+
+
+def _export_from_args(args: argparse.Namespace) -> dict[str, Any]:
+    return export_application(
+        timeline_path=args.timeline,
+        receipt_path=args.receipt,
+        policy_path=args.policy,
+        output=args.output,
+        practical_visual_state=args.practical_visual_state,
+        evidence_continuity=args.evidence_continuity,
+        measured_view_precedence=args.measured_view_precedence,
+        current_menu_return_candidate=args.current_menu_return_candidate,
+        supplements=args.supplement,
+        provisional_map_roles=args.provisional_map_roles,
+        active_clock_bridge=args.active_clock_bridge,
+        return_display_tail=args.return_display_tail,
+        buy_clock_tail=args.buy_clock_tail,
+        current_hp_return_candidate=args.current_hp_return_candidate,
+        hud_values=args.hud_values,
+        hud_visibility=args.hud_visibility,
+        zone_observations=args.zone_observations,
+    )
 
 
 if __name__ == "__main__":
