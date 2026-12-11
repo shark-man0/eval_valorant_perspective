@@ -194,12 +194,22 @@ class FormalMapPositionPromoter:
             event_ids.add(eid)
             observations = [{"sec": p["sec"], "map_reference_px": p["map_reference_px"],
                              "sample_sha256": ref.removeprefix("sample:"),
+                             "native_pts_tick": self.points[ref.removeprefix("sample:")][
+                                 "sample"]["native_pts_tick"],
+                             "native_time_base": self.points[ref.removeprefix("sample:")][
+                                 "sample"]["native_time_base"],
                              **self.pixels[ref.removeprefix("sample:")]}
                             for ref, p in zip(refs, admitted, strict=True)]
             attributes = {k: v for k, v in item.items()
                           if k not in {"type", "round_no", "confidence", "evidence_refs"}}
             attributes.update({"qualification": FORMAL_QUALIFICATION, "producer": VERSION,
                                "evidence_refs": refs, "observations": observations,
+                               "source_sha256": self.source_sha256,
+                               "timeline_sha256": self.timeline_sha256,
+                               "map_report_sha256": self.quality.bindings[self.source_sha256][
+                                   "report"]["sha256"],
+                               "map_candidates_sha256": self.quality.bindings[self.source_sha256][
+                                   "candidates"]["sha256"],
                                "map_id": self.candidates["map_id"],
                                "reference_sha256": self.quality.bindings[self.source_sha256][
                                    "reference_sha256"],

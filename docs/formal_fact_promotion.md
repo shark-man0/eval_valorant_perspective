@@ -417,3 +417,53 @@ buy_phaseトリガーで候補になる。ADV-07には、別途、実際のsave_
 weapon_pickupまたはposition_changeの観測が必要になる。
 元のスコアが不明・不一致、Round未確定、購入フェーズ欠落の場合は理由を
 記録して見送る。既定ではオプションを有効にしていない。
+
+## Map位置の任意正式昇格
+
+`--formal-map-positions` を明示したときだけ、確認済みのMap候補から
+`position_hold`・`position_change`と位置のFactを正式経路へ接続する。
+本人の輪とMapライブラリが一致した候補に限定し、現在のタイムラインで
+開始・終了を確定したRoundの戦闘区間を使う。位置の秒とその次の秒がともに
+SELF/ALIVEかつOBSERVEDでなければ採用しない。
+
+品質確認、候補、Mapレポート、タイムライン、元フレームの内容をhashで結ぶ。
+レビューの成功件数を信用して使うのではなく、固定した輪の外周ラベルと
+元のnative全画素を読み、座標の不確実性を含む誤差上限2.5m以内の件数と
+Wilson95%下限を再計算する。下限0.90未満のレビュー、未確認の元録画、
+変更された候補/レポートは拒否する。AIのレビューはprovisionalのままで、
+独立認定へ読み替えない。各録画は最新カタログでDEVELOPMENTを確認する。
+
+各イベントの親となる全位置について、タイムラインのnative標本と元フレームの
+全画素hashを照合する。ROIの一致で全画素の一致を代用しない。親が1つでも
+不足したイベントは全体を見送り、残った点だけでイベントを作り直さない。
+Factは、昇格した位置イベントのIDを出所として保持する。Zoneは既存の
+確認済みレイヤーでinsideになった場合だけ採用し、未検証calloutを正式Zoneにしない。
+
+位置の点から、途中の移動経路・速度・移動中の射撃・ピーク・射線数・
+味方の進入を推測しない。地図座標が得られたことは遮蔽や退路の存在の証明ではなく、
+`cover_available`などの値も作らない。
+
+```sh
+# 元フレームを復元し、各親位置の証拠を作る（正式出力はまだ0件）。
+python scripts/map_canonical/prepare_formal_evidence.py \
+  --catalog private_catalog --recording RECORDING_ID --index index_PRIVATE.json \
+  --report map_PRIVATE.json --candidates candidates_PRIVATE.json --output evidence_dir
+
+# 承認した品質レビューと証拠を明示して評価・保存経路へ渡す。
+python -m valorant_ai_coach.application.timeline_evaluation evaluate \
+  --timeline timeline_PRIVATE.json.gz --output result_dir --match-id DEV-example \
+  --formal-map-positions --formal-map-report map_PRIVATE.json \
+  --formal-map-candidates candidates_PRIVATE.json \
+  --formal-map-evidence evidence_dir/evidence_PRIVATE.json \
+  --formal-map-review quality_manifest_PRIVATE.json --formal-map-catalog private_catalog
+```
+
+品質manifestの版は`development_map_position_review_v1`。
+cohort・labels・results・protocolはそれぞれpathとsha256で参照する。
+許可する録画と、録画ごとの候補/Mapレポートのhashを固定する。
+`frames_directory/frame-new-<index3桁>.png`が各レビューの元フレームである。
+新しい録画やモデル・候補を既存のレビューへ無条件に追加しない。
+
+復元不能なフレームは証拠manifestのmissing_samplesに残す。
+昇格・棄権の件数は`map_position_promotion`に記録する。
+API評価の候補になった件数とGOOD/IMPROVEの採点、独立認定は分けて扱う。
