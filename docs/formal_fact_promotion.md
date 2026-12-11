@@ -382,3 +382,22 @@ Eventは `cue_type=spike_beep` と音の元録画・Round行・秒の参照、�
 本人視点の証拠参照を保持する。方向や敵位置の属性は付けない。
 FactBuilderの既存処理で `audio_cue_observed` を作り、INFO-02の候補選択に渡す。
 音の聞き取り、方向、行動の妥当性を採点した結果は、この接続の件数に含まれない。
+
+### ピストル敗北後のチーム資金制約
+
+--save-economy-context を指定したとき、前半・後半のピストルRoundと
+次Roundがともに確定し、前Roundの敗北と次Roundのスコアが一致する場合に、
+次の確定購入フェーズへ team_budget_context を付ける。
+FactBuilderはこの状況から save_context_observed を導く。
+
+初期資金、最初の敗北報酬、設置報酬、復活を含めてチームで最大10件とした
+撃破報酬をすべて残したチーム平均資金の上限を、既存の経済推定と同じ
+ゲーム知識から計算する。最高額Rifleとヘビーシールドの費用を比較基準とし、
+上限がその基準を下回るときに限る。集計単位はチーム平均であり、
+player_credits と実行した decision は UNKNOWN に保つ。
+
+このFactは資源配分の判断を必要とする状況を表す。ECO-02は既存の
+buy_phaseトリガーで候補になる。ADV-07には、別途、実際のsave_decision、
+weapon_pickupまたはposition_changeの観測が必要になる。
+元のスコアが不明・不一致、Round未確定、購入フェーズ欠落の場合は理由を
+記録して見送る。既定ではオプションを有効にしていない。
