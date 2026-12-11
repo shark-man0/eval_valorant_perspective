@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ally_entry_observation_v1",
+  "title": "Ally marker observations and site-entry candidates (development only)",
+  "type": "object",
+  "required": [
+    "schema", "schema_version", "producer_version", "qualified", "formal_outputs",
+    "source_sha256", "timeline_sha256", "map_id", "reference_sha256",
+    "decoder_fingerprint", "zone_version", "zone_hash", "counts",
+    "observations", "entry_candidates", "abstentions"
+  ],
+  "properties": {
+    "schema": {"const": "ally_entry_observation_v1"},
+    "schema_version": {"const": 1},
+    "producer_version": {"type": "string"},
+    "qualified": {"const": false},
+    "formal_outputs": {"const": 0},
+    "source_sha256": {"type": "string"},
+    "timeline_sha256": {"type": "string"},
+    "map_id": {"type": "string"},
+    "reference_sha256": {"type": "string"},
+    "decoder_fingerprint": {"type": "string"},
+    "model_sha256": {"type": ["string", "null"]},
+    "zone_version": {"type": "string"},
+    "zone_hash": {"type": "string"},
+    "counts": {
+      "type": "object",
+      "required": ["observations", "entry_candidates", "abstentions"],
+      "properties": {
+        "observations": {"type": "integer", "minimum": 0},
+        "entry_candidates": {"type": "integer", "minimum": 0},
+        "abstentions": {"type": "integer", "minimum": 0}
+      }
+    },
+    "observations": {"type": "array", "items": {"$ref": "#/$defs/marker_observation"}},
+    "entry_candidates": {"type": "array", "items": {"$ref": "#/$defs/entry_candidate"}},
+    "abstentions": {"type": "array", "items": {"$ref": "#/$defs/abstention"}}
+  },
+  "$defs": {
+    "evidence": {
+      "type": "object",
+      "required": ["kind", "detail", "confidence"],
+      "properties": {
+        "kind": {"type": "string"},
+        "detail": {"type": "string"},
+        "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+        "ref": {"type": ["string", "null"]}
+      }
+    },
+    "marker_observation": {
+      "type": "object",
+      "required": [
+        "observation_id", "acquisition_id", "epoch", "native_pts_tick",
+        "native_time_base", "time_sec", "round_no", "decoded_full_pixel_sha256",
+        "minimap_roi_pixel_sha256", "observed_team", "is_recorder",
+        "roi_center_px", "registration_method", "zone_status"
+      ],
+      "properties": {
+        "observation_id": {"type": "string"},
+        "acquisition_id": {"type": "string"},
+        "epoch": {"type": "integer"},
+        "native_pts_tick": {"type": "integer"},
+        "native_time_base": {"type": "string"},
+        "time_sec": {"type": "number"},
+        "round_no": {"type": "integer"},
+        "sample_sha256": {"type": ["string", "null"]},
+        "decoded_full_pixel_sha256": {"type": "string"},
+        "minimap_roi_pixel_sha256": {"type": "string"},
+        "timeline_pixel_match": {"type": ["boolean", "null"]},
+        "roi_box_1080p": {"type": "array", "items": {"type": "integer"}, "minItems": 4, "maxItems": 4},
+        "observed_team": {"enum": ["ALLY", "UNKNOWN"]},
+        "team_evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
+        "is_recorder": {"enum": ["true", "false", "UNKNOWN"]},
+        "recorder_evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
+        "agent_uuid": {"type": ["string", "null"]},
+        "identity_method": {"type": "string"},
+        "roi_center_px": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+        "map_reference_px": {"type": ["array", "null"], "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+        "position_uncertainty_px": {"type": ["number", "null"]},
+        "registration_method": {"enum": ["per_frame_verified", "interval_majority_provisional", "UNKNOWN"]},
+        "registration_fit": {"type": ["number", "null"]},
+        "zone_id": {"type": ["string", "null"]},
+        "zone_status": {"enum": ["INSIDE_SITE", "OUTSIDE_SITE", "UNKNOWN"]},
+        "occluded": {"type": "boolean"},
+        "overlap_with": {"type": "array", "items": {"type": "string"}},
+        "camera_state": {"enum": ["SELF", "SPECTATOR", "REMOTE", "UNKNOWN"]},
+        "life_state": {"enum": ["ALIVE", "DEAD", "UNKNOWN"]},
+        "state_observed": {"type": "boolean"},
+        "evidence_refs": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "entry_candidate": {
+      "type": "object",
+      "required": [
+        "candidate_id", "proposed_type", "track_id", "round_no",
+        "before_observation_id", "after_observation_id", "to_zone_id",
+        "site", "crossing_interval_sec", "tactical_intent"
+      ],
+      "properties": {
+        "candidate_id": {"type": "string"},
+        "proposed_type": {"const": "ally_entry_start"},
+        "track_id": {"type": "string"},
+        "round_no": {"type": "integer"},
+        "before_observation_id": {"type": "string"},
+        "after_observation_id": {"type": "string"},
+        "from_zone_id": {"type": ["string", "null"]},
+        "to_zone_id": {"type": "string"},
+        "site": {"type": "string"},
+        "crossing_interval_sec": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+        "entry_evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
+        "tactical_intent": {"const": "UNKNOWN"}
+      }
+    },
+    "abstention": {
+      "type": "object",
+      "required": ["reason_code", "detail"],
+      "properties": {
+        "reason_code": {"type": "string"},
+        "detail": {"type": "string"},
+        "observation_ids": {"type": "array", "items": {"type": "string"}},
+        "track_id": {"type": ["string", "null"]}
+      }
+    }
+  }
+}

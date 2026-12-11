@@ -71,3 +71,5 @@
 - `run_windows.ps1` / `build_windows.ps1` — Windows実行・テスト・ビルド
 - `.github/workflows/windows.yml` — Windows 3.12のテストとonedir成果物生成
 - `scripts/package_source.py` — ローカル動画・DB・仮想環境を除外したソースZIP生成
+- `schemas/ally_entry_observation_v1.json` — 味方位置・サイト進入の開発用観測バンドル（qualified=false固定、正式Schemaではない）
+- `docs/ALLY_ENTRY_READER.md` — 開発用 ally_entry reader の範囲・使い方・未実装の範囲
