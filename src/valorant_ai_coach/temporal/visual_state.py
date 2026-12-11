@@ -15,6 +15,9 @@ from .evidence import digest, native_time, source_scope
 from .round_visual import round_visual_candidates
 
 VERSION = "development_practical_visual_state_v1"
+# Minimum reader confidence of the displayed health that supports a living first-person
+# view (``learning.tunable`` may try other values in development runs).
+HP_MIN_CONFIDENCE = .90
 
 
 def _confidence(value: Any, minimum: float = 0) -> bool:
@@ -43,7 +46,7 @@ def _hp_support(rows: list[dict[str, Any]]) -> bool:
                 and raw.get("current_HUD_component_supported") is True
                 and not raw.get("owned_verb_phrase")
                 and isinstance(text, str) and text.isascii() and text.isdigit()
-                and 0 < int(text) <= 150 and _confidence(hp.get("confidence"), .90)):
+                and 0 < int(text) <= 150 and _confidence(hp.get("confidence"), HP_MIN_CONFIDENCE)):
             return True
     return False
 
