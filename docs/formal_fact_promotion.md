@@ -467,3 +467,6 @@ cohort・labels・results・protocolはそれぞれpathとsha256で参照する�
 復元不能なフレームは証拠manifestのmissing_samplesに残す。
 昇格・棄権の件数は`map_position_promotion`に記録する。
 API評価の候補になった件数とGOOD/IMPROVEの採点、独立認定は分けて扱う。
+
+2026-12-11の採用範囲、25試合の比較、残りの入力課題は
+[正式Map位置のオプション](formal_map_positions.md) にまとめた。
