@@ -1,17 +1,27 @@
 from __future__ import annotations
 
+import json
+import re
+from pathlib import Path
+
 import cv2
 import numpy as np
+import pytest
 
 from valorant_ai_coach.knowledge.timeline_view import TimelineView
 from valorant_ai_coach.knowledge.top_bar import BAR_ORIGIN, CENTRE_BOX, spike_planted_indicator
 from valorant_ai_coach.rules.coverage import (
+    FORMAL_LEVELS,
     LEVELS,
     blocker_ranking,
     coverage,
+    headline,
     load_producer_status,
     load_rules,
+    measured_evaluable,
+    measurement_gap,
     summarize,
+    validate_producer_status,
 )
 from valorant_ai_coach.rules.development_readiness import (
     FeedKill,
@@ -33,20 +43,100 @@ def test_status_registry_covers_every_rule_input() -> None:
             assert predicate["fact_key"] in status["facts"], predicate["fact_key"]
     for group in ("events", "facts"):
         for item in status[group].values():
-            assert LEVELS.index(item["after"]) >= LEVELS.index(item["before"])
+            assert item["development"] in LEVELS and item["formal"] in FORMAL_LEVELS
+    assert "baseline_commit" not in status  # history lives in git (--base REF)
 
 
-def test_readiness_before_and_after() -> None:
-    before = summarize(coverage("before"))
-    after = summarize(coverage("after"))
-    assert sum(before.values()) == sum(after.values()) == 44
-    assert before["qualified"] == after["qualified"] == 0
-    assert after["development"] > before["development"]
-    ready = {r.rule_id for r in coverage("after") if r.readiness == "development"}
+def test_formal_count_is_the_official_number() -> None:
+    rows = coverage("formal")
+    info = headline(rows)
+    assert info["rules"] == 44
+    assert info["formal_evaluable"] == info["default"] + info["option"]
+    # A Map candidate, an audio cue or a save context is not formal until a promoter
+    # for it is merged and the status file says so.
+    assert {"POS-01", "MOV-03", "ADV-07"}.isdisjoint(info["evaluable_rules"])
+    options = {row.rule_id: row.options for row in rows if row.readiness == "option"}
+    assert set(options) == set(info["option_rules"])
+    assert options["OBJ-03"] == ("--spike-plant",)
+    assert options["INFO-02"] == ("--spike-plant --spike-audio-cues",)
+    assert options["ECO-02"] == ("--save-economy-context",)
+    assert summarize(rows, "formal")["none"] == 44 - info["formal_evaluable"]
+
+
+def test_formal_inputs_name_their_promoter_module() -> None:
+    root = Path(__file__).resolve().parents[2] / "src" / "valorant_ai_coach"
+    status = load_producer_status()
+    for group in ("events", "facts"):
+        for key, item in status[group].items():
+            if item["formal"] == "none":
+                continue
+            modules = re.findall(r"facts/[a-z_]+\.py", item["formal_producer"])
+            assert modules, (group, key)
+            text = "".join((root / m).read_text(encoding="utf-8") for m in modules)
+            if group == "events":
+                assert f'"{key}"' in text, (key, modules)
+
+
+def test_recorded_measurement_matches_the_code_count() -> None:
+    """Moving the formal number needs a measurement, or an explicit 'unmeasured' reason.
+
+    Run scripts/measure_formal_promotion.py, then
+    scripts/rules/rule_coverage_report.py --measurement SUMMARY --record.
+    """
+    status = load_producer_status()
+    measurement = status["formal_measurement"]
+    gap = measurement_gap(coverage("formal", status=status), measurement)
+    assert gap["code_only"] == [], gap
+    assert gap["measured_only"] == [], gap
+    assert all(str(reason).strip() for reason in measurement["unmeasured"].values())
+
+
+def test_measured_evaluable_reads_both_summary_shapes() -> None:
+    summary = {"scorability_per_rule": {"AIM-01": {"ready_for_api": 3},
+                                        "ADV-03": {"deterministic_decided": 1},
+                                        "INFO-02": {"missing_facts": 4}},
+               "development_evaluation": {"rules_evaluable": {"formal": ["UTL-01"],
+                                                              "development": ["POS-01"]}}}
+    assert measured_evaluable(summary) == ["ADV-03", "AIM-01", "UTL-01"]
+    assert measured_evaluable({}) == []
+
+
+def test_option_inputs_need_an_option_name() -> None:
+    status = load_producer_status()
+    broken = json.loads(json.dumps(status))
+    broken["events"]["spike_planted"].pop("formal_option")
+    with pytest.raises(ValueError, match="formal_option"):
+        validate_producer_status(broken)
+    broken = json.loads(json.dumps(status))
+    broken["facts"]["weapon"]["formal"] = "promoted"
+    with pytest.raises(ValueError, match="unknown level"):
+        validate_producer_status(broken)
+
+
+def test_development_readiness_is_kept_for_reference() -> None:
+    rows = coverage("development")
+    counts = summarize(rows, "development")
+    assert sum(counts.values()) == 44 and counts["qualified"] == 0
+    ready = {r.rule_id for r in rows if r.readiness == "development"}
     assert {"UTL-01", "ADV-08", "ROLE-02", "INFO-03", "ADV-01", "ADV-02", "OBJ-03",
             "POS-04", "DEC-05"} <= ready
     assert all(not blocker.startswith("fact:player_role")
-               for blocker, _ in blocker_ranking(coverage("after")))
+               for blocker, _ in blocker_ranking(rows))
+
+
+def test_report_prints_one_number_and_the_delta(capsys) -> None:  # type: ignore[no-untyped-def]
+    import importlib.util
+
+    script = Path(__file__).resolve().parents[2] / "scripts" / "rules" / "rule_coverage_report.py"
+    spec = importlib.util.spec_from_file_location("rule_coverage_report", script)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.main(["--no-table"]) == 0
+    out = capsys.readouterr().out
+    info = headline(coverage("formal"))
+    assert out.startswith(f"正式経路で評価できるルール: {info['formal_evaluable']}/44")
+    assert "計測で確認" in out
 
 
 def _obs(sec: float, agent: str | None, charges: tuple[float, float, float, float],

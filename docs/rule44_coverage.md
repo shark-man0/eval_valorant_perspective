@@ -1,20 +1,42 @@
 # プレイ評価44ルールの成立状況（Issue #32）
 
+## 数え方の正本（2026-12-11 から）
+
+「何ルール成立したか」は **正式経路で評価できるルール数** の1つだけで言う。
+
+- 正式経路で評価できる：トリガーの Event のうち1つ以上と、必須 Fact のすべてを、正式経路が `tl-` の Event・Fact として昇格させる。`config/rule_producer_status_v2.json` の `formal` 欄（`none` / `option` / `default`）から `rules/coverage.py` が数える。`option` は、計測や評価で明示的なオプション（例 `--spike-plant`）を渡したときだけ昇格する入力。
+- 現在の値：**26/44**（既定 21・オプションが要るもの 5）。main 93f4fcc（PR #225）時点。オプションが要るのは、POS-04・OBJ-03・DEC-05（`--spike-plant`）、INFO-02（`--spike-plant --spike-audio-cues`）、ECO-02（`--save-economy-context`）。
+- 実録画での確認：`formal_measurement` に最後の計測（`scripts/measure_formal_promotion.py`）を記録する。単体テストが「コードから数えた一覧＝記録した計測の一覧」を確かめるので、正式経路の数を動かす変更は、同じ差分で `formal` 欄と計測の記録を更新する。計測できない場合は `formal_measurement.unmeasured` にルールと理由を書く。
+- 以前の「開発観測22」は、開発用の経路で入力が観測できたかという別の物差しで、正式な数ではない。参考として `development` 欄に残す。v1 にあった `before` と `baseline_commit` はやめた。差分は git で比べる。
+
+```sh
+PYTHONPATH=src python3 scripts/rules/rule_coverage_report.py                    # 数と表
+PYTHONPATH=src python3 scripts/rules/rule_coverage_report.py --base origin/main # 増えたルール
+# 計測の結果を比べて記録する
+PYTHONPATH=src python3 scripts/rules/rule_coverage_report.py \
+    --measurement OUT/summary_PRIVATE.json \
+    --options spike-plant spike-audio-cues save-economy-context --record
+```
+
+計測の結果は `measure_formal_promotion.py` の `scorability_per_rule` で、確定Roundに `ready_for_api` か `deterministic_decided` が1回以上あったルールを数える（Map 候補を渡したときの `rules_evaluable.formal` と同じ判定）。
+
+以下の節は Issue #32 当時の記録で、「開発観測」の数は参考値。
+
 44ルールそれぞれについて、トリガーとなるイベントと必須の状態（Fact）が実動画で観測できるかを、コードから機械的に集計できるようにした。あわせて、外部知識（#96）を使う読み取り器で不足していた入力を増やし、実動画で評価候補が出るルールを増やした。
 
 ここでいう「評価候補」は開発用の観測で、正式なFact・Event・評価ではない（`formal_outputs = 0`）。
 
 ## 判定の仕組み
 
-- `config/rule_producer_status_v1.json`：イベント31種・Fact37種ごとに、生成器と成熟度（`none` / `contract` / `development` / `qualified`）を変更前と変更後で記録する。
+- `config/rule_producer_status_v2.json`：イベント31種・Fact37種ごとに、生成器と開発用の成熟度（`development` 欄：`none` / `contract` / `development` / `qualified`）、正式経路の昇格（`formal` 欄）を記録する。Issue #32 当時は v1 で、変更前と変更後を並べていた。
   - `contract`：生成器はあるが、スキーマと合成テストだけで実録画での観測がない
   - `development`：開発用の経路で実録画から観測している
   - `qualified`：独立した実動画検証に合格（現時点ではゼロ）
-- `rules/coverage.py`：ルールの成立度を「トリガーのうち最も成熟したもの」と「必須Factのうち最も弱いもの」の低い方で決める。`allow_unscored` の必須Factも、ないと `unscored` にしかならないので必須として数える。
+- `rules/coverage.py`：経路ごとに、ルールの成立度を「トリガーのうち最も成熟したもの」と「必須Factのうち最も弱いもの」の低い方で決める。`allow_unscored` の必須Factも、ないと `unscored` にしかならないので必須として数える。
 - `rules/development_readiness.py`：実録画から得た観測列から候補Fact・候補イベントを作り、ルールの述語（eq / in / gt / gte）を満たす回数を数える。
 
 ```sh
-PYTHONPATH=src python3 scripts/rules/rule_coverage_report.py [--occurrences REPORT.json]
+PYTHONPATH=src python3 scripts/rules/rule_coverage_report.py
 PYTHONPATH=src python3 scripts/rules/rule_readiness_real_video.py --cache ASSETS --out PRIVATE.json CROPS/*.zip
 # 1秒ごと（元動画のキーフレーム）。特徴量は extract_second_features.py で作る
 PYTHONPATH=src python3 scripts/rules/rule_readiness_seconds.py --features SEC_DIR --out PRIVATE.json
@@ -73,7 +95,7 @@ PYTHONPATH=src python3 scripts/rules/rule_readiness_seconds.py --features SEC_DI
 
 ## 結果
 
-### 成立度（コードからの集計、44ルール）
+### 開発観測の成熟度（Issue #32 当時、コードからの集計、44ルール。正式な数ではない）
 
 | 成熟度 | 変更前 | 前回 | 今回 |
 |---|---|---|---|

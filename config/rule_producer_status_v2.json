@@ -1,0 +1,438 @@
+{
+ "version": "rule_producer_status_v2",
+ "note": "formal is the official count (docs/rule44_coverage.md). development is the older development-only maturity scale, kept for reference. History lives in git: compare with scripts/rules/rule_coverage_report.py --base REF.",
+ "levels": {
+  "none": "No producer.",
+  "contract": "Producer exists with schema/synthetic tests only; no real-recording observation.",
+  "development": "Observed on DEVELOPMENT recordings in a development-only path (formal_outputs = 0).",
+  "qualified": "Independent real-video qualification passed (none yet)."
+ },
+ "formal_levels": {
+  "none": "No formal promoter: the input is never a tl- Event/Fact.",
+  "option": "Promoted to a tl- Event/Fact only when an explicit input option is given (formal_option).",
+  "default": "Promoted to a tl- Event/Fact by the formal path without extra options."
+ },
+ "formal_measurement": {
+  "source": "PR #222, #223 and #225 descriptions: measure_formal_promotion.py on the same 25 DEVELOPMENT matches (371 confirmed Rounds), 21 -> 24 (--spike-plant: POS-04, OBJ-03, DEC-05) -> 25 (--spike-audio-cues: INFO-02) -> 26 (--save-economy-context: ECO-02). The per-rule list is not from a summary file: it is the 2026-12-10 code reading (21) plus the rules those PRs name. Replace it with rule_coverage_report.py --measurement SUMMARY --record at the next measurement.",
+  "commit": "93f4fcc",
+  "date": "2026-12-11",
+  "inputs": 25,
+  "rounds_confirmed": 371,
+  "options": [
+   "--spike-plant",
+   "--spike-audio-cues",
+   "--save-economy-context"
+  ],
+  "rules_evaluable": [
+   "ADV-01",
+   "ADV-02",
+   "ADV-03",
+   "ADV-06",
+   "ADV-08",
+   "AIM-01",
+   "AIM-02",
+   "AIM-03",
+   "AIM-04",
+   "DEC-01",
+   "DEC-02",
+   "DEC-05",
+   "ECO-01",
+   "ECO-02",
+   "INFO-02",
+   "INFO-03",
+   "MOV-02",
+   "OBJ-02",
+   "OBJ-03",
+   "POS-04",
+   "POS-05",
+   "ROLE-02",
+   "ROLE-03",
+   "ROLE-07",
+   "UTL-01",
+   "WPN-01"
+  ],
+  "unmeasured": {}
+ },
+ "events": {
+  "ability_state": {
+   "development": "development",
+   "producer": "ability HUD reader with official icons (this change)",
+   "formal": "default",
+   "formal_producer": "facts/second_feature_promotion.py"
+  },
+  "ally_enter_site": {
+   "development": "contract",
+   "producer": "visual_analyzer (implemented with synthetic contracts; no real-video qualification)",
+   "formal": "none"
+  },
+  "ally_entry_start": {
+   "development": "contract",
+   "producer": "visual_analyzer (implemented with synthetic contracts; no real-video qualification)",
+   "formal": "none"
+  },
+  "audio_cue": {
+   "development": "none",
+   "producer": "disabled for MVP",
+   "formal": "option",
+   "formal_producer": "facts/spike_plant_promotion.py",
+   "formal_option": "--spike-plant --spike-audio-cues"
+  },
+  "buy_phase": {
+   "development": "development",
+   "producer": "shared timeline buy-phase template",
+   "formal": "default",
+   "formal_producer": "facts/timeline_promotion.py"
+  },
+  "enemy_lost": {
+   "development": "contract",
+   "producer": "visual_analyzer (implemented with synthetic contracts; no real-video qualification)",
+   "formal": "none"
+  },
+  "enemy_reengage": {
+   "development": "contract",
+   "producer": "visual_analyzer (implemented with synthetic contracts; no real-video qualification)",
+   "formal": "none"
+  },
+  "enemy_spotted": {
+   "development": "contract",
+   "producer": "visual_analyzer (implemented with synthetic contracts; no real-video qualification)",
+   "formal": "none"
+  },
+  "engagement_end": {
+   "development": "contract",
+   "producer": "visual_analyzer (implemented with synthetic contracts; no real-video qualification)",
+   "formal": "none"
+  },
+  "engagement_start": {
+   "development": "development",
+   "producer": "first shot after a 3 s pause (this change)",
+   "formal": "default",
+   "formal_producer": "facts/second_feature_promotion.py"
+  },
+  "hold_angle": {
+   "development": "contract",
+   "producer": "visual_analyzer (implemented with synthetic contracts; no real-video qualification)",
+   "formal": "none"
+  },
+  "info_peek": {
+   "development": "contract",
+   "producer": "visual_analyzer (implemented with synthetic contracts; no real-video qualification); development detector exists but is gated off: 1 Hz detector precision 4/9; 60 fps parallax detector found 1 of 5 held-out moving intervals and most of its positive calls were screen effects",
+   "formal": "none"
+  },
+  "kill": {
+   "development": "development",
+   "producer": "kill feed entries read with official kill-feed portraits and team colours (this change); top-bar alive-count drop only where the kill feed was not captured",
+   "formal": "default",
+   "formal_producer": "facts/second_feature_promotion.py"
+  },
+  "movement_state": {
+   "development": "contract",
+   "producer": "visual_analyzer (implemented with synthetic contracts; no real-video qualification); development detector exists but is gated off: 1 Hz detector precision 4/9; 60 fps parallax detector found 1 of 5 held-out moving intervals and most of its positive calls were screen effects",
+   "formal": "none"
+  },
+  "objective_state": {
+   "development": "development",
+   "producer": "spike plant transition on the centre indicator (this change)",
+   "formal": "option",
+   "formal_producer": "facts/spike_plant_promotion.py",
+   "formal_option": "--spike-plant"
+  },
+  "peek": {
+   "development": "contract",
+   "producer": "visual_analyzer (implemented with synthetic contracts; no real-video qualification); development detector exists but is gated off: 1 Hz detector precision 4/9; 60 fps parallax detector found 1 of 5 held-out moving intervals and most of its positive calls were screen effects",
+   "formal": "none"
+  },
+  "player_death": {
+   "development": "development",
+   "producer": "shared timeline death hypotheses reconciled per round with the kill feed's local-player highlight (this change); ability-HUD owner change only without a timeline",
+   "formal": "default",
+   "formal_producer": "facts/timeline_promotion.py, facts/second_feature_promotion.py"
+  },
+  "position_change": {
+   "development": "contract",
+   "producer": "visual_analyzer (implemented with synthetic contracts; no real-video qualification)",
+   "formal": "none"
+  },
+  "position_hold": {
+   "development": "contract",
+   "producer": "visual_analyzer (implemented with synthetic contracts; no real-video qualification)",
+   "formal": "none"
+  },
+  "preaim_started": {
+   "development": "contract",
+   "producer": "visual_analyzer (implemented with synthetic contracts; no real-video qualification)",
+   "formal": "none"
+  },
+  "purchase": {
+   "development": "none",
+   "producer": "deferred",
+   "formal": "none"
+  },
+  "rotation_started": {
+   "development": "contract",
+   "producer": "visual_analyzer (implemented with synthetic contracts; no real-video qualification)",
+   "formal": "none"
+  },
+  "round_start": {
+   "development": "development",
+   "producer": "shared timeline (DevelopmentGameTimeline)",
+   "formal": "default",
+   "formal_producer": "facts/timeline_promotion.py"
+  },
+  "save_decision": {
+   "development": "contract",
+   "producer": "derived_event_builder",
+   "formal": "none"
+  },
+  "shot": {
+   "development": "development",
+   "producer": "magazine count drop between per-second keyframes in the recorder's own view (knowledge fire-rate cap, sidearm-switch guard); reviewed 28/30 correct (this change)",
+   "formal": "default",
+   "formal_producer": "facts/second_feature_promotion.py"
+  },
+  "site_state": {
+   "development": "contract",
+   "producer": "visual_analyzer (implemented with synthetic contracts; no real-video qualification)",
+   "formal": "none"
+  },
+  "spike_defuse_started": {
+   "development": "none",
+   "producer": "deferred",
+   "formal": "none"
+  },
+  "spike_planted": {
+   "development": "development",
+   "producer": "top-bar centre indicator turns into the red spike icon (this change)",
+   "formal": "option",
+   "formal_producer": "facts/spike_plant_promotion.py",
+   "formal_option": "--spike-plant"
+  },
+  "state_snapshot": {
+   "development": "development",
+   "producer": "derived snapshot; top-bar alive counts and ability HUD give real-video snapshots (this change)",
+   "formal": "default",
+   "formal_producer": "facts/timeline_promotion.py, facts/second_feature_promotion.py"
+  },
+  "utility_used": {
+   "development": "development",
+   "producer": "charge-bar decrease on the recorder's own HUD (this change, 5 s sampling)",
+   "formal": "default",
+   "formal_producer": "facts/second_feature_promotion.py"
+  },
+  "weapon_pickup": {
+   "development": "none",
+   "producer": "deferred",
+   "formal": "none"
+  }
+ },
+ "facts": {
+  "ally_entry_active": {
+   "development": "contract",
+   "producer": "visual_analyzer",
+   "formal": "none"
+  },
+  "audio_cue_observed": {
+   "development": "none",
+   "producer": "audio disabled",
+   "formal": "option",
+   "formal_producer": "facts/builder.py (formal audio_cue from facts/spike_plant_promotion.py)",
+   "formal_option": "--spike-plant --spike-audio-cues"
+  },
+  "buy_phase_observed": {
+   "development": "development",
+   "producer": "shared timeline",
+   "formal": "default",
+   "formal_producer": "facts/builder.py (formal buy_phase)"
+  },
+  "clutch_state": {
+   "development": "development",
+   "producer": "top bar: only the recorder alive vs >=2 enemies while the HUD shows the recorder (this change)",
+   "formal": "default",
+   "formal_producer": "facts/builder.py (formal state_snapshot from facts/second_feature_promotion.py)"
+  },
+  "cover_available": {
+   "development": "none",
+   "producer": "",
+   "formal": "none"
+  },
+  "disadvantageous_effect_active": {
+   "development": "contract",
+   "producer": "hud status_effect",
+   "formal": "none"
+  },
+  "enemy_eco_likely": {
+   "development": "none",
+   "producer": "no producer",
+   "formal": "default",
+   "formal_producer": "facts/builder.py (enemy_economy on formal events, facts/second_feature_promotion.py)"
+  },
+  "enemy_spotted_count": {
+   "development": "contract",
+   "producer": "visual_analyzer",
+   "formal": "none"
+  },
+  "escape_route_available": {
+   "development": "none",
+   "producer": "",
+   "formal": "none"
+  },
+  "exposed_directions_count": {
+   "development": "contract",
+   "producer": "visual_analyzer",
+   "formal": "none"
+  },
+  "first_death_by_player": {
+   "development": "development",
+   "producer": "first kill-feed entry of the round carries the local-player highlight on the victim end (this change)",
+   "formal": "default",
+   "formal_producer": "facts/builder.py (formal player_death / kill)"
+  },
+  "first_kill_by_player": {
+   "development": "development",
+   "producer": "first kill-feed entry of the round carries the local-player highlight on the killer end (this change)",
+   "formal": "default",
+   "formal_producer": "facts/builder.py (formal kill)"
+  },
+  "first_shot_detected": {
+   "development": "development",
+   "producer": "first shot after a 3 s pause (this change)",
+   "formal": "default",
+   "formal_producer": "facts/builder.py (formal shot)"
+  },
+  "first_shot_stationary": {
+   "development": "contract",
+   "producer": "visual_analyzer; gated off with the movement detector (60 fps review: recall 1/5, positive calls mostly screen effects)",
+   "formal": "none"
+  },
+  "line_of_sight_state": {
+   "development": "none",
+   "producer": "",
+   "formal": "none"
+  },
+  "lurk_context_observed": {
+   "development": "none",
+   "producer": "no producer",
+   "formal": "none"
+  },
+  "numbers_state": {
+   "development": "development",
+   "producer": "top-bar alive portraits (this change)",
+   "formal": "default",
+   "formal_producer": "facts/builder.py (formal state_snapshot from facts/second_feature_promotion.py)"
+  },
+  "objective_state_observed": {
+   "development": "development",
+   "producer": "top-bar centre indicator read (timer or spike) (this change)",
+   "formal": "option",
+   "formal_producer": "facts/builder.py (formal objective_state)",
+   "formal_option": "--spike-plant"
+  },
+  "player_buy_class": {
+   "development": "none",
+   "producer": "",
+   "formal": "none"
+  },
+  "player_died": {
+   "development": "development",
+   "producer": "round-reconciled recorder deaths (timeline + kill feed; HUD only without a timeline) (this change)",
+   "formal": "default",
+   "formal_producer": "facts/builder.py (formal player_death)"
+  },
+  "player_role": {
+   "development": "development",
+   "producer": "recorder agent from ability HUD + knowledge agent->role (this change)",
+   "formal": "default",
+   "formal_producer": "facts/builder.py (formal state_snapshot from facts/second_feature_promotion.py)"
+  },
+  "preaim_lead_sec": {
+   "development": "contract",
+   "producer": "visual_analyzer",
+   "formal": "none"
+  },
+  "round_time_remaining_sec": {
+   "development": "development",
+   "producer": "top-bar round timer (TRAIN-built digit templates; 23/23 correct on a fresh held-out review) (this change)",
+   "formal": "default",
+   "formal_producer": "facts/builder.py (formal state_snapshot from facts/second_feature_promotion.py)"
+  },
+  "save_context_observed": {
+   "development": "contract",
+   "producer": "derived",
+   "formal": "option",
+   "formal_producer": "facts/builder.py (formal buy_phase budget context from facts/save_context_promotion.py)",
+   "formal_option": "--save-economy-context"
+  },
+  "shot_while_moving": {
+   "development": "contract",
+   "producer": "visual_analyzer; gated off with the movement detector (60 fps review: recall 1/5, positive calls mostly screen effects)",
+   "formal": "none"
+  },
+  "side": {
+   "development": "development",
+   "producer": "spike header in the recorder's own weapon inventory (two sightings or one clear) and spike detonation wins mark rounds; the round ordinal comes from the shared timeline or the top-bar score, and the regulation half structure (game knowledge) gives the other regulation rounds (this change)",
+   "formal": "default",
+   "formal_producer": "facts/builder.py (formal state_snapshot from facts/second_feature_promotion.py)"
+  },
+  "site_incoming_damage_risk_observed": {
+   "development": "none",
+   "producer": "",
+   "formal": "none"
+  },
+  "spatial_context_available": {
+   "development": "contract",
+   "producer": "map pipeline (Map work in progress elsewhere)",
+   "formal": "none"
+  },
+  "spike_carried_by_player": {
+   "development": "development",
+   "producer": "spike header in the recorder's own weapon inventory, matched with a private template built from DEVELOPMENT recordings; false on defense rounds (this change)",
+   "formal": "default",
+   "formal_producer": "facts/builder.py (formal state_snapshot from facts/second_feature_promotion.py)"
+  },
+  "spike_planted": {
+   "development": "development",
+   "producer": "top-bar centre indicator (this change)",
+   "formal": "option",
+   "formal_producer": "facts/builder.py (formal spike_planted)",
+   "formal_option": "--spike-plant"
+  },
+  "team_buy_class": {
+   "development": "none",
+   "producer": "",
+   "formal": "none"
+  },
+  "tradeable_ally_nearby": {
+   "development": "none",
+   "producer": "",
+   "formal": "none"
+  },
+  "ultimate_available": {
+   "development": "development",
+   "producer": "ultimate charge bar (this change)",
+   "formal": "default",
+   "formal_producer": "facts/builder.py (formal ability_state)"
+  },
+  "uncleared_zone_ahead": {
+   "development": "none",
+   "producer": "",
+   "formal": "none"
+  },
+  "utility_available_count": {
+   "development": "development",
+   "producer": "charge bars on the recorder's own HUD (this change)",
+   "formal": "default",
+   "formal_producer": "facts/builder.py (formal ability_state)"
+  },
+  "weapon": {
+   "development": "contract",
+   "producer": "hud weapon registry contract; templates not yet sourced",
+   "formal": "default",
+   "formal_producer": "facts/builder.py (formal state_snapshot from facts/second_feature_promotion.py)"
+  },
+  "zone_id": {
+   "development": "contract",
+   "producer": "map zone resolver (Summit only)",
+   "formal": "none"
+  }
+ }
+}

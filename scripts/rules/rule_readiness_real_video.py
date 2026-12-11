@@ -183,8 +183,7 @@ def main() -> int:
         "development_only": True,
         "formal_outputs": 0,
         "matches": len(per_match),
-        "readiness_before": summarize(coverage("before", rules)),
-        "readiness_after": summarize(coverage("after", rules)),
+        "readiness_development": summarize(coverage("development", rules)),
         "rules_with_real_video_candidates": fired,
         "rule_candidate_totals": totals,
         "rule_matches_with_candidates": matches_with,
@@ -192,7 +191,7 @@ def main() -> int:
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(json.dumps({k: report[k] for k in ("matches", "readiness_before", "readiness_after",
+    print(json.dumps({k: report[k] for k in ("matches", "readiness_development",
                                              "rules_with_real_video_candidates")},
                      ensure_ascii=False))
     return 0
