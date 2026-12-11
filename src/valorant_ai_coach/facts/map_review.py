@@ -11,9 +11,11 @@ import hashlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import cv2
+import numpy as np
+from numpy.typing import NDArray
 
 from valorant_ai_coach.recordings.catalog import RecordingCatalog
 from valorant_ai_coach.temporal.evidence import freeze_native_sample, is_sha
@@ -30,6 +32,16 @@ def checked_json(base: Path, item: dict[str, str]) -> Any:
     if not is_sha(item.get("sha256")) or hashlib.sha256(data).hexdigest() != item["sha256"]:
         raise ValueError("Map review input changed")
     return json.loads(data)
+
+
+def read_pixels(path: Path) -> NDArray[np.uint8] | None:
+    """Keep non-ASCII evidence paths out of OpenCV's platform filename handling."""
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    return None if image is None else cast(NDArray[np.uint8], image)
 
 
 @dataclass(frozen=True)
@@ -121,7 +133,7 @@ class ReviewedMapQuality:
             if (reviewed_positions.get(sample["sample_sha256"]) != case["position"]
                     or reviewed_samples.get(sample["sample_sha256"]) != sample):
                 raise ValueError("Review labels describe another Map artifact")
-            image = cv2.imread(str(frames_root / f"frame-new-{i:03d}.png"))
+            image = read_pixels(frames_root / f"frame-new-{i:03d}.png")
             if (image is None or list(image.shape[:2][::-1]) != sample["frame_size_px"]
                     or hashlib.sha256(image.tobytes()).hexdigest()
                     != sample["native_pixel_sha256"]):

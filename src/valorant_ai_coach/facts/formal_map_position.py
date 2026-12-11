@@ -11,12 +11,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import cv2
-
 from valorant_ai_coach.temporal.evidence import freeze_native_sample
 from valorant_ai_coach.temporal.map_timeline_report import bind_map_timeline
 
-from .map_review import ReviewedMapQuality, checked_json
+from .map_review import ReviewedMapQuality, checked_json, read_pixels
 from .timeline_promotion import FORMAL_QUALIFICATION, PromotionResult
 
 VERSION = "formal_map_position_promotion_v1"
@@ -95,12 +93,12 @@ class FormalMapPositionPromoter:
             if (not image_path.is_relative_to(frames_root)
                     or not native_path.is_relative_to(frames_root) or sample != frozen):
                 raise ValueError("Map crop is outside its evidence or native sample scope")
-            native = cv2.imread(str(native_path))
+            native = read_pixels(native_path)
             if (native is None or native.shape != (1080, 1920, 3)
                     or hashlib.sha256(native.tobytes()).hexdigest()
                     != sample["native_pixel_sha256"]):
                 raise ValueError("Original native Map pixels are missing or changed")
-            roi = cv2.imread(str(image_path))
+            roi = read_pixels(image_path)
             expected = hashlib.sha256(native[48:475, 20:475].tobytes()).hexdigest()
             original_roi = (index.get("minimap_roi_pixel_sha256") or {}).get(key)
             if (roi is None or roi.shape != (427, 455, 3)

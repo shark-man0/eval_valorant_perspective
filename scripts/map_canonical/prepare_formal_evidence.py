@@ -64,9 +64,11 @@ def prepare(*, catalog_path: Path, recording_id: str, index_path: Path,
         key = sample["sample_sha256"]
         roi = image[48:475, 20:475]
         native_name, roi_name = f"native-{key}.png", f"roi-{key}.png"
-        if (not cv2.imwrite(str(output / native_name), image)
-                or not cv2.imwrite(str(output / roi_name), roi)):
-            raise OSError("Native Map evidence could not be written")
+        for name, pixels in ((native_name, image), (roi_name, roi)):
+            ok, encoded = cv2.imencode(".png", pixels)
+            if not ok:
+                raise OSError("Native Map evidence could not be encoded")
+            (output / name).write_bytes(encoded.tobytes())
         frames.append({"sample_sha256": key, "native_path": native_name, "roi_path": roi_name,
                        "full_pixel_sha256": hashlib.sha256(image.tobytes()).hexdigest(),
                        "roi_pixel_sha256": hashlib.sha256(roi.tobytes()).hexdigest()})

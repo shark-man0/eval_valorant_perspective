@@ -40,9 +40,13 @@ def fixture(tmp_path):
         image = np.full((1080, 1920, 3), 150, np.uint8)
         image[50, 22, 0] = sec
         native_path, roi_path = tmp_path / f"full-{sec}.png", tmp_path / f"roi-{sec}.png"
-        assert cv2.imwrite(str(native_path), image)
+        ok, encoded = cv2.imencode(".png", image)
+        assert ok
+        native_path.write_bytes(encoded.tobytes())
         roi = image[48:475, 20:475]
-        assert cv2.imwrite(str(roi_path), roi)
+        ok, encoded = cv2.imencode(".png", roi)
+        assert ok
+        roi_path.write_bytes(encoded.tobytes())
         pixel = hashlib.sha256(image.tobytes()).hexdigest()
         sample = freeze_native_sample({
             "source_id": "synthetic", "source_sha256": "a" * 64,
@@ -188,3 +192,12 @@ def test_cli_needs_the_explicit_option_and_all_inputs(tmp_path):
         run(**kwargs, formal_map_report_path=tmp_path / "report.json")
     with pytest.raises(ValueError, match="正式Mapには"):
         run(**kwargs, formal_map_positions=True)
+
+
+def test_unicode_evidence_directory_is_supported(tmp_path):
+    path = tmp_path / "位置の証拠"
+    path.mkdir()
+    bundle, promoter, _, _ = fixture(path)
+    result = evaluate_timeline(bundle, match_id="DEV-unicode-map", source_video=SOURCE_VIDEO,
+                               promoter=TimelinePromoter(), map_position_promoter=promoter)
+    assert result.map_position["counts"]["position_hold"] == 1
