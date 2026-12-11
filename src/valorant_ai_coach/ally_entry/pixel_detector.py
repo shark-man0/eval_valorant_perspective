@@ -82,7 +82,7 @@ ZoneLookup = Callable[[tuple[float, float]], tuple[ZoneStatus, str | None]]
 
 def _observation_id(frame: FrameInput, index: int) -> str:
     digest = hashlib.sha256(
-        f"{frame.acquisition_id}:{frame.native_pts_tick}:{index}".encode("utf-8")).hexdigest()
+        f"{frame.acquisition_id}:{frame.native_pts_tick}:{index}".encode("utf-8")).hexdigest()  # noqa: UP012
     return f"obs-{digest[:16]}"
 
 
