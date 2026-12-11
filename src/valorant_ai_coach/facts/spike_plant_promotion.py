@@ -295,14 +295,17 @@ class SpikePlantPromoter:
                 self._abstain(item, report, "plant_row_reused")
                 continue
             used.add(row.round_index)
-            self._promote(item, row, report)
+            self._promote(item, row, report, timeline_sha256)
         return report
 
     def _abstain(self, item: RoundPromotion, report: SpikePlantReport, reason: str) -> None:
         item.abstentions[f"spike_planted:{reason}"] += 1
         report.abstentions[reason] += 1
 
-    def _promote(self, item: RoundPromotion, row: PlantRow, report: SpikePlantReport) -> None:
+    def _promote(
+        self, item: RoundPromotion, row: PlantRow, report: SpikePlantReport,
+        source_sha256: str,
+    ) -> None:
         policy = self.policy
         assert row.plant_by_sec is not None and item.window is not None
         if row.plant_after_sec is None:
@@ -330,6 +333,11 @@ class SpikePlantPromoter:
             "plant_time_source": "top_bar",
             "site_source": decision.source,
             "evidence_provenance": {
+                "source": "shared_timeline",
+                "evidence_refs": [
+                    f"round-context:{source_sha256}:R{row.round_index}:"
+                    f"{row.plant_after_sec}-{row.plant_by_sec}",
+                ],
                 "plant_source": "round_context_top_bar",
                 "corroboration": "spike_beeps" if row.audio_spike else None,
                 "audio_first_beep_sec": row.audio_first_beep_sec,
@@ -349,7 +357,7 @@ class SpikePlantPromoter:
             attributes["audio_site_disagrees"] = True
         side = item.round_meta.get("side")
         actor = {"attack": "team", "defense": "enemy"}.get(str(side), "unknown")
-        event = {
+        event: dict[str, Any] = {
             "event_id": f"{EVENT_ID_PREFIX}spike_planted-R{item.round_no}-{second}",
             "time_sec": float(second),
             "type": "spike_planted",
@@ -362,8 +370,38 @@ class SpikePlantPromoter:
             "confidence": round(float(confidence), 4),
         }
         self.contract.validate_event(event, "hud_analyzer")
-        item.events.append(event)
+        objective_attributes: dict[str, Any] = {
+            **event["attributes"],
+            "objective_state": "spike_planted",
+            "evidence_provenance": {
+                **attributes["evidence_provenance"],
+                "evidence_refs": [
+                    *attributes["evidence_provenance"]["evidence_refs"],
+                    event["event_id"],
+                ],
+            },
+        }
+        # Only an already promoted reading at this exact second can supply the clock.
+        snapshot = next((s for s in item.snapshots if s["time_sec"] == second), None)
+        if snapshot is not None and (
+            snapshot.get("source_confidence", {}).get("round_time_remaining_sec", 0) >= 0.9
+            and snapshot.get("round_time_remaining_sec") is not None
+        ):
+            objective_attributes["round_time_remaining_sec"] = snapshot["round_time_remaining_sec"]
+            for existing in item.events:
+                if existing["type"] == "state_snapshot" and existing["time_sec"] == second:
+                    objective_attributes["evidence_provenance"]["evidence_refs"].append(
+                        existing["event_id"])
+        objective = {
+            **event,
+            "event_id": f"{EVENT_ID_PREFIX}objective_state-R{item.round_no}-{second}",
+            "type": "objective_state",
+            "attributes": objective_attributes,
+        }
+        self.contract.validate_event(objective, "derived_event_builder")
+        item.events.extend([event, objective])
         item.events.sort(key=_event_order)
+        report.counts["objective_state_events"] += 1
         report.counts["spike_planted_events"] += 1
         report.per_round[item.round_no] = {
             "time_sec": second, "site": decision.site, "site_source": decision.source,

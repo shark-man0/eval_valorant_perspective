@@ -348,3 +348,23 @@ FactBuilder は `spike_planted` Event から `spike_planted = true` の Fact を
 ```
 python scripts/audio/plant_promotion_dry_run.py 36試合の表.csv full_match_7の表.csv --model spike_site_audio_model_v2_PRIVATE.json
 ```
+
+
+### 設置後の目的状態とルール成立
+
+明示的に設置昇格を指定し、既存の設置条件を満たした確定Roundでは、
+同じ秒に `spike_planted` と `objective_state` を1件ずつ作る。
+目的状態は `spike_planted` とし、元録画SHA-256・Round表の行・設置時刻区間、
+設置Eventを証拠参照に持つ。これにより FactBuilder の既存の導出から
+`objective_state_observed=true` が得られ、POS-04・OBJ-03・DEC-05の
+必須Factがそろう。設置を見送ったRoundには目的状態も追加しない。
+
+残り時間は、その秒の正式スナップショットに信頼度0.9以上の読み取りが
+ある場合だけ付ける。近隣秒からの補間は行わず、読み取りがなければ項目を省く。
+残り時間はDEC-05の補助Factであり、必須Factは `objective_state_observed`。
+この接続による成立数は採点精度や独立認定の結果を表さない。
+
+複数試合の計測には `scripts/measure_formal_promotion.py` の
+`--spike-plant NAME=PATH` と `--spike-plant-context NAME=PATH` を組にして渡す。
+NAMEは保持されたタイムライン入力に一致させる。既存の設置昇格オプションを
+指定する運用を継続する。
