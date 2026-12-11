@@ -121,13 +121,15 @@ class MinimapMarkerDetector:
     def __init__(self, *, load_roi: RoiLoader, register: Registrar,
                  read_recorder: RecorderReader, zone: ZoneLookup,
                  parameters: MarkerParameters | None = None,
-                 position_uncertainty_px: float | None = None) -> None:
+                 position_uncertainty_px: float | None = None,
+                 static_teal: NDArray[np.float32] | None = None) -> None:
         self.parameters = parameters or MarkerParameters()
         self._load_roi = load_roi
         self._register = register
         self._read_recorder = read_recorder
         self._zone = zone
         self._uncertainty = position_uncertainty_px
+        self._static_teal = static_teal
         self.last_candidates: list[dict[str, Any]] = []
 
     def detect(self, frame: FrameInput) -> tuple[list[MarkerObservation], list[Abstention]]:
@@ -135,7 +137,7 @@ class MinimapMarkerDetector:
         roi = self._load_roi(frame)
         recorder = self._read_recorder(roi)
         candidates = read_markers(roi, recorder_center_px=recorder.center_roi_px,
-                                  parameters=p)
+                                  parameters=p, static_teal=self._static_teal)
         self.last_candidates = [c.to_dict() for c in candidates]
         accepted = accepted_markers(candidates)
         if not accepted:

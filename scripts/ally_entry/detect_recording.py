@@ -15,8 +15,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +27,7 @@ import numpy as np
 
 from valorant_ai_coach.ally_entry.crossing import CrossingConfig, find_entries
 from valorant_ai_coach.ally_entry.detector import FrameInput
-from valorant_ai_coach.ally_entry.minimap_markers import MarkerParameters
+from valorant_ai_coach.ally_entry.minimap_markers import MarkerParameters, static_teal_overlay
 from valorant_ai_coach.ally_entry.models import (
     Abstention,
     MarkerObservation,
@@ -37,6 +39,11 @@ from valorant_ai_coach.ally_entry.pixel_detector import (
     FrameRegistration,
     MinimapMarkerDetector,
     RecorderReference,
+)
+from valorant_ai_coach.ally_entry.static_fixtures import (
+    FixtureParameters,
+    find_fixtures,
+    near_fixture,
 )
 from valorant_ai_coach.ally_entry.tracking import associate
 from valorant_ai_coach.facts.map_position_promotion import (
@@ -128,6 +135,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--evaluation", type=Path, required=True)
     parser.add_argument("--px-per-m", type=float, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--fixtures", type=Path,
+                        help="static map fixtures from find_fixtures.py (second pass)")
     parser.add_argument("--candidates-out", type=Path,
                         help="optional JSON lines of every pixel candidate per sample")
     args = parser.parse_args(argv)
@@ -189,14 +198,13 @@ def main(argv: list[str] | None = None) -> int:
         return RecorderReference(ring["status"], tuple(centre) if centre else None,
                                  ring["parameters_sha256"])
 
-    detector = MinimapMarkerDetector(load_roi=load_roi, register=register,
-                                     read_recorder=read_recorder, zone=zone, parameters=p)
     observations: list[MarkerObservation] = []
     abstentions: list[Abstention] = []
     counts: dict[str, int] = {"own_live_samples": len(own), "read": 0, "no_round": 0,
                               "no_crop": 0, "pixel_mismatch": 0}
     log = args.candidates_out.open("w", encoding="utf-8") if args.candidates_out else None
     frames = index["native_frames"]
+    to_read: list[FrameInput] = []
     for key in sorted(own, key=lambda k: int(frames[k]["sample"]["native_pts_tick"])):
         sample = frames[key]["sample"]
         row = rows.get(key)
@@ -222,15 +230,55 @@ def main(argv: list[str] | None = None) -> int:
             roi_box_1080p=(ROI_1080P[0], ROI_1080P[1], ROI_1080P[2] - ROI_1080P[0],
                            ROI_1080P[3] - ROI_1080P[1]),
             camera_state="SELF", life_state="ALIVE", state_observed=True)
+        to_read.append(frame)
+
+    # Map-drawn teal (teleporter/path lines): pixels teal on most frames of this recording.
+    step = max(1, math.ceil(len(to_read) / p.overlay_sample_frames))
+    overlay_frames = to_read[::step]
+    static_teal = static_teal_overlay([load_roi(f) for f in overlay_frames], p)
+    overlay_sha256 = (hashlib.sha256(static_teal.tobytes()).hexdigest()
+                      if static_teal is not None else None)
+    detector = MinimapMarkerDetector(load_roi=load_roi, register=register,
+                                     read_recorder=read_recorder, zone=zone, parameters=p,
+                                     static_teal=static_teal)
+    for frame in to_read:
         found, skipped = detector.detect(frame)
         counts["read"] += 1
         observations.extend(found)
         abstentions.extend(a for a in skipped if a.reason_code != "no_marker_read")
         if log is not None:
-            log.write(json.dumps({"sample_sha256": key, "tick": tick,
+            log.write(json.dumps({"sample_sha256": frame.sample_sha256,
+                                  "tick": frame.native_pts_tick,
                                   "candidates": detector.last_candidates}) + "\n")
     if log is not None:
         log.close()
+
+    fixture_parameters = FixtureParameters()
+    own_fixtures = find_fixtures(observations, frames_read=counts["read"],
+                                 px_per_m=args.px_per_m, parameters=fixture_parameters)
+    model_sha256 = p.sha256()
+    fixtures_used: list[dict[str, Any]] = []
+    if args.fixtures is not None:
+        catalog = _load(args.fixtures)
+        if catalog["parameters_sha256"] != fixture_parameters.sha256():
+            raise SystemExit("fixtures were found with other parameters")
+        fixtures_used = catalog["maps"].get(reference_sha256, [])
+        model_sha256 = hashlib.sha256(
+            f"{p.sha256()}:{_sha(args.fixtures)}".encode("utf-8")).hexdigest()  # noqa: UP012
+        kept: list[MarkerObservation] = []
+        for obs in observations:
+            if near_fixture(obs.map_reference_px, fixtures_used, px_per_m=args.px_per_m,
+                            parameters=fixture_parameters):
+                counts["static_map_fixture"] = counts.get("static_map_fixture", 0) + 1
+                abstentions.append(Abstention(
+                    "static_map_fixture", "reading on a map fixture position",
+                    (obs.observation_id,)))
+            else:
+                kept.append(obs)
+        dropped = {o.observation_id for o in observations} - {o.observation_id for o in kept}
+        observations = [replace(o, overlap_with=tuple(i for i in o.overlap_with
+                                                      if i not in dropped))
+                        for o in kept]
 
     tracks, track_abstentions = associate(observations)
     entries, crossing_abstentions = find_entries(
@@ -240,13 +288,18 @@ def main(argv: list[str] | None = None) -> int:
         map_id=map_id, reference_sha256=reference_sha256,
         decoder_fingerprint=canonical["decode_receipt_sha256"],
         zone_version="expanded_zones+callout_cells", zone_hash=_sha(args.zones),
-        model_sha256=p.sha256(), observations=observations, candidates=entries,
+        model_sha256=model_sha256, observations=observations, candidates=entries,
         abstentions=abstentions + track_abstentions + crossing_abstentions)
     result = bundle.to_dict()
     result["development_run"] = {
         "recording_id": args.recording,
         "split": admission["split"],
         "detector": "minimap_markers " + p.sha256(),
+        "fixture_parameters_sha256": fixture_parameters.sha256(),
+        "static_teal_overlay": {"frames_used": len(overlay_frames),
+                                "sha256": overlay_sha256},
+        "fixtures_found": own_fixtures,
+        "fixtures_used": fixtures_used,
         "counts": counts,
         "tracks": len(tracks),
         "registration": {m.value: sum(o.registration_method is m for o in observations)

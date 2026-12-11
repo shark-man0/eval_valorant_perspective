@@ -10,6 +10,7 @@ from valorant_ai_coach.ally_entry.minimap_markers import (
     MarkerParameters,
     accepted_markers,
     read_markers,
+    static_teal_overlay,
 )
 from valorant_ai_coach.ally_entry.models import (
     ObservedTeam,
@@ -124,3 +125,56 @@ def test_no_marker_means_an_abstention_not_an_observation() -> None:
                                  verified).detect(_frame())
     assert obs == []
     assert abstentions[0].reason_code == "no_marker_read"
+
+
+def _grey_icon(image: np.ndarray, centre: tuple[int, int], seed: int = 0) -> None:
+    """A textured but colourless centre, like a dark glyph with white strokes."""
+    rng = np.random.default_rng(seed)
+    x, y = centre
+    strokes = rng.random((13, 13)) < 0.5
+    grey = np.where(strokes, rng.integers(220, 250, size=(13, 13)),
+                    rng.integers(75, 105, size=(13, 13))).astype(np.uint8)
+    mask = np.zeros((13, 13), dtype=np.uint8)
+    cv2.circle(mask, (6, 6), 6, 255, -1)
+    region = image[y - 6:y + 7, x - 6:x + 7]
+    region[mask > 0] = np.repeat(grey[..., None], 3, axis=2)[mask > 0]
+    cv2.circle(image, centre, 9, TEAL_BGR, 2)
+
+
+def test_teal_ring_around_grey_textured_icon_is_rejected() -> None:
+    image = _floor()
+    _grey_icon(image, (50, 60))
+    _ally(image, (120, 60), seed=3)
+    candidates = read_markers(image)
+    found = accepted_markers(candidates)
+    assert len(found) == 1
+    assert abs(found[0].roi_center_px[0] - 120) <= 2
+    rejected = [c for c in candidates if abs(c.roi_center_px[0] - 50) <= 2]
+    assert rejected and all(c.reject_reason is not None for c in rejected)
+    assert "grey_icon_interior" in {c.reject_reason for c in rejected}
+
+
+def test_teal_ring_drawn_at_the_same_place_in_every_frame_is_rejected() -> None:
+    frames = []
+    for i in range(10):
+        image = _floor()
+        _ally(image, (50, 60), seed=7)  # map-drawn teal shape that never moves
+        _ally(image, (90 + 5 * i, 30 + 6 * i), seed=i)  # a moving ally
+        frames.append(image)
+    static = static_teal_overlay(frames)
+    assert static is not None
+    without = accepted_markers(read_markers(frames[4]))
+    assert len(without) == 2
+    candidates = read_markers(frames[4], static_teal=static)
+    found = accepted_markers(candidates)
+    assert len(found) == 1
+    assert abs(found[0].roi_center_px[0] - 110) <= 2
+    rejected = [c for c in candidates if abs(c.roi_center_px[0] - 50) <= 2]
+    assert "static_teal_overlay" in {c.reject_reason for c in rejected}
+
+
+def test_static_overlay_ignores_frames_of_another_size() -> None:
+    assert static_teal_overlay([]) is None
+    frames = [_floor(), np.zeros((10, 10, 3), dtype=np.uint8)]
+    static = static_teal_overlay(frames)
+    assert static is not None and static.shape == (120, 160)
