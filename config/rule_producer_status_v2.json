@@ -13,21 +13,23 @@
   "default": "Promoted to a tl- Event/Fact by the formal path without extra options."
  },
  "formal_measurement": {
-  "source": "PR #222, #223 and #225 descriptions: measure_formal_promotion.py on the same 25 DEVELOPMENT matches (371 confirmed Rounds), 21 -> 24 (--spike-plant: POS-04, OBJ-03, DEC-05) -> 25 (--spike-audio-cues: INFO-02) -> 26 (--save-economy-context: ECO-02). The per-rule list is not from a summary file: it is the 2026-12-10 code reading (21) plus the rules those PRs name. Replace it with rule_coverage_report.py --measurement SUMMARY --record at the next measurement.",
-  "commit": "93f4fcc",
+  "source": "Private 25-DEVELOPMENT wrapper: evaluate_timeline + scorability, baseline and opt-in Map rerun on the same 371 confirmed Rounds; runtime fingerprints fixed before and checked after measurement. No API scoring or independent qualification. See docs/formal_map_positions.md.",
+  "commit": "94e8b6d50e4fd12bd19dd17638e225e4a9d583e6",
   "date": "2026-12-11",
   "inputs": 25,
   "rounds_confirmed": 371,
   "options": [
    "--spike-plant",
    "--spike-audio-cues",
-   "--save-economy-context"
+   "--save-economy-context",
+   "--formal-map-positions"
   ],
   "rules_evaluable": [
    "ADV-01",
    "ADV-02",
    "ADV-03",
    "ADV-06",
+   "ADV-07",
    "ADV-08",
    "AIM-01",
    "AIM-02",
@@ -40,14 +42,21 @@
    "ECO-02",
    "INFO-02",
    "INFO-03",
+   "INFO-04",
    "MOV-02",
+   "MOV-03",
+   "MOV-04",
    "OBJ-02",
    "OBJ-03",
+   "POS-01",
+   "POS-03",
    "POS-04",
    "POS-05",
    "ROLE-02",
    "ROLE-03",
+   "ROLE-06",
    "ROLE-07",
+   "ROLE-08",
    "UTL-01",
    "WPN-01"
   ],
@@ -149,14 +158,18 @@
    "formal_producer": "facts/timeline_promotion.py, facts/second_feature_promotion.py"
   },
   "position_change": {
-   "development": "contract",
-   "producer": "visual_analyzer (implemented with synthetic contracts; no real-video qualification)",
-   "formal": "none"
+   "development": "development",
+   "producer": "Reviewed canonical Map positions; corroborated, confirmed own-live combat, exact native pixels; qualified=false review, independent qualification=0",
+   "formal": "option",
+   "formal_producer": "facts/formal_map_position.py",
+   "formal_option": "--formal-map-positions"
   },
   "position_hold": {
-   "development": "contract",
-   "producer": "visual_analyzer (implemented with synthetic contracts; no real-video qualification)",
-   "formal": "none"
+   "development": "development",
+   "producer": "Reviewed canonical Map positions; corroborated, confirmed own-live combat, exact native pixels; qualified=false review, independent qualification=0",
+   "formal": "option",
+   "formal_producer": "facts/formal_map_position.py",
+   "formal_option": "--formal-map-positions"
   },
   "preaim_started": {
    "development": "contract",
@@ -379,9 +392,11 @@
    "formal": "none"
   },
   "spatial_context_available": {
-   "development": "contract",
-   "producer": "map pipeline (Map work in progress elsewhere)",
-   "formal": "none"
+   "development": "development",
+   "producer": "Reviewed canonical Map positions; corroborated, confirmed own-live combat, exact native pixels; qualified=false review, independent qualification=0",
+   "formal": "option",
+   "formal_producer": "facts/formal_map_position.py",
+   "formal_option": "--formal-map-positions"
   },
   "spike_carried_by_player": {
    "development": "development",
@@ -430,9 +445,11 @@
    "formal_producer": "facts/builder.py (formal state_snapshot from facts/second_feature_promotion.py)"
   },
   "zone_id": {
-   "development": "contract",
-   "producer": "map zone resolver (Summit only)",
-   "formal": "none"
+   "development": "development",
+   "producer": "Reviewed canonical Map positions; corroborated, confirmed own-live combat, exact native pixels; qualified=false review, independent qualification=0",
+   "formal": "option",
+   "formal_producer": "facts/formal_map_position.py",
+   "formal_option": "--formal-map-positions"
   }
  }
 }
