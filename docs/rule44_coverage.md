@@ -5,7 +5,7 @@
 「何ルール成立したか」は **正式経路で評価できるルール数** の1つだけで言う。
 
 - 正式経路で評価できる：トリガーの Event のうち1つ以上と、必須 Fact のすべてを、正式経路が `tl-` の Event・Fact として昇格させる。`config/rule_producer_status_v2.json` の `formal` 欄（`none` / `option` / `default`）から `rules/coverage.py` が数える。`option` は、計測や評価で明示的なオプション（例 `--spike-plant`）を渡したときだけ昇格する入力。
-- 現在の値：**24/44**（既定 21・オプションが要るもの 3：POS-04・OBJ-03・DEC-05、`--spike-plant`）。main b47077e（PR #222）時点。
+- 現在の値：**26/44**（既定 21・オプションが要るもの 5）。main 93f4fcc（PR #225）時点。オプションが要るのは、POS-04・OBJ-03・DEC-05（`--spike-plant`）、INFO-02（`--spike-plant --spike-audio-cues`）、ECO-02（`--save-economy-context`）。
 - 実録画での確認：`formal_measurement` に最後の計測（`scripts/measure_formal_promotion.py`）を記録する。単体テストが「コードから数えた一覧＝記録した計測の一覧」を確かめるので、正式経路の数を動かす変更は、同じ差分で `formal` 欄と計測の記録を更新する。計測できない場合は `formal_measurement.unmeasured` にルールと理由を書く。
 - 以前の「開発観測22」は、開発用の経路で入力が観測できたかという別の物差しで、正式な数ではない。参考として `development` 欄に残す。v1 にあった `before` と `baseline_commit` はやめた。差分は git で比べる。
 
@@ -14,7 +14,8 @@ PYTHONPATH=src python3 scripts/rules/rule_coverage_report.py                    
 PYTHONPATH=src python3 scripts/rules/rule_coverage_report.py --base origin/main # 増えたルール
 # 計測の結果を比べて記録する
 PYTHONPATH=src python3 scripts/rules/rule_coverage_report.py \
-    --measurement OUT/summary_PRIVATE.json --options --spike-plant --record
+    --measurement OUT/summary_PRIVATE.json \
+    --options spike-plant spike-audio-cues save-economy-context --record
 ```
 
 計測の結果は `measure_formal_promotion.py` の `scorability_per_rule` で、確定Roundに `ready_for_api` か `deterministic_decided` が1回以上あったルールを数える（Map 候補を渡したときの `rules_evaluable.formal` と同じ判定）。

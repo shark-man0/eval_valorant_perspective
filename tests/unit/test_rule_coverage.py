@@ -54,11 +54,12 @@ def test_formal_count_is_the_official_number() -> None:
     assert info["formal_evaluable"] == info["default"] + info["option"]
     # A Map candidate, an audio cue or a save context is not formal until a promoter
     # for it is merged and the status file says so.
-    assert {"POS-01", "MOV-03", "INFO-02", "ECO-02"}.isdisjoint(info["evaluable_rules"])
-    assert {"POS-04", "OBJ-03", "DEC-05"} <= set(info["option_rules"])
-    for row in rows:
-        if row.readiness == "option":
-            assert row.options == ("--spike-plant",), row
+    assert {"POS-01", "MOV-03", "ADV-07"}.isdisjoint(info["evaluable_rules"])
+    options = {row.rule_id: row.options for row in rows if row.readiness == "option"}
+    assert set(options) == set(info["option_rules"])
+    assert options["OBJ-03"] == ("--spike-plant",)
+    assert options["INFO-02"] == ("--spike-plant --spike-audio-cues",)
+    assert options["ECO-02"] == ("--save-economy-context",)
     assert summarize(rows, "formal")["none"] == 44 - info["formal_evaluable"]
 
 

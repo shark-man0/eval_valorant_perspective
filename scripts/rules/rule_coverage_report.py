@@ -9,7 +9,8 @@ kept for reference only.
     PYTHONPATH=src python3 scripts/rules/rule_coverage_report.py --base origin/main
     # compare a real-recording measurement with the code count, and record it
     PYTHONPATH=src python3 scripts/rules/rule_coverage_report.py \\
-        --measurement OUT/summary_PRIVATE.json --options --spike-plant [--record]
+        --measurement OUT/summary_PRIVATE.json \\
+        --options spike-plant spike-audio-cues save-economy-context [--record]
 """
 
 from __future__ import annotations
@@ -87,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--measurement", type=Path,
                         help="measure_formal_promotion.py の summary_PRIVATE.json")
     parser.add_argument("--options", nargs="*", default=[],
-                        help="計測で渡したオプション（例 --spike-plant）")
+                        help="計測で渡したオプション。先頭の -- を省いて書く（例 spike-plant）")
     parser.add_argument("--record", action="store_true",
                         help="--measurement の結果を status ファイルの formal_measurement に書く")
     parser.add_argument("--no-table", action="store_true")
@@ -140,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
                 "date": dt.date.today().isoformat(),
                 "inputs": int(summary.get("inputs", 0)),
                 "rounds_confirmed": int((summary.get("totals") or {}).get("rounds_confirmed", 0)),
-                "options": list(args.options),
+                "options": ["--" + name.lstrip("-") for name in args.options],
                 "rules_evaluable": measured,
                 "unmeasured": {},
             }

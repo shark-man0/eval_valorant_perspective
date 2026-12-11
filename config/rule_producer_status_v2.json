@@ -13,13 +13,15 @@
   "default": "Promoted to a tl- Event/Fact by the formal path without extra options."
  },
  "formal_measurement": {
-  "source": "PR #222 description: measure_formal_promotion.py on 25 DEVELOPMENT matches, 21 -> 24 rules with --spike-plant. The per-rule list is not from a summary file: it is the 2026-12-10 code reading (21) plus the three rules PR #222 names. Replace it with rule_coverage_report.py --record SUMMARY at the next measurement.",
-  "commit": "b47077e",
+  "source": "PR #222, #223 and #225 descriptions: measure_formal_promotion.py on the same 25 DEVELOPMENT matches (371 confirmed Rounds), 21 -> 24 (--spike-plant: POS-04, OBJ-03, DEC-05) -> 25 (--spike-audio-cues: INFO-02) -> 26 (--save-economy-context: ECO-02). The per-rule list is not from a summary file: it is the 2026-12-10 code reading (21) plus the rules those PRs name. Replace it with rule_coverage_report.py --measurement SUMMARY --record at the next measurement.",
+  "commit": "93f4fcc",
   "date": "2026-12-11",
   "inputs": 25,
   "rounds_confirmed": 371,
   "options": [
-   "--spike-plant"
+   "--spike-plant",
+   "--spike-audio-cues",
+   "--save-economy-context"
   ],
   "rules_evaluable": [
    "ADV-01",
@@ -35,6 +37,8 @@
    "DEC-02",
    "DEC-05",
    "ECO-01",
+   "ECO-02",
+   "INFO-02",
    "INFO-03",
    "MOV-02",
    "OBJ-02",
@@ -69,7 +73,9 @@
   "audio_cue": {
    "development": "none",
    "producer": "disabled for MVP",
-   "formal": "none"
+   "formal": "option",
+   "formal_producer": "facts/spike_plant_promotion.py",
+   "formal_option": "--spike-plant --spike-audio-cues"
   },
   "buy_phase": {
    "development": "development",
@@ -228,7 +234,9 @@
   "audio_cue_observed": {
    "development": "none",
    "producer": "audio disabled",
-   "formal": "none"
+   "formal": "option",
+   "formal_producer": "facts/builder.py (formal audio_cue from facts/spike_plant_promotion.py)",
+   "formal_option": "--spike-plant --spike-audio-cues"
   },
   "buy_phase_observed": {
    "development": "development",
@@ -350,7 +358,9 @@
   "save_context_observed": {
    "development": "contract",
    "producer": "derived",
-   "formal": "none"
+   "formal": "option",
+   "formal_producer": "facts/builder.py (formal buy_phase budget context from facts/save_context_promotion.py)",
+   "formal_option": "--save-economy-context"
   },
   "shot_while_moving": {
    "development": "contract",
