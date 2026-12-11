@@ -733,6 +733,7 @@ def evaluate_timeline(
     motion_frames: Sequence[Any] | None = None,
     spike_plants: tuple[Sequence[Any], str | None] | None = None,
     spike_plant_policy: Path | None = None,
+    spike_audio_cues: bool = False,
 ) -> TimelineEvaluation:
     _require_development_bundle(bundle)
     if not _SAFE_ID.match(match_id):
@@ -748,6 +749,8 @@ def evaluate_timeline(
         raise TimelineEvaluationError("特徴量の昇格には共通タイムラインの昇格が必要です")
     if spike_plants is not None and promoter is None:
         raise TimelineEvaluationError("設置の昇格には共通タイムラインの昇格が必要です")
+    if spike_audio_cues and spike_plants is None:
+        raise TimelineEvaluationError("電子音Eventには設置と音の入力が必要です")
     plant_report: dict[str, Any] | None = None
     if promoter is not None:
         view = TimelineView(bundle)
@@ -772,6 +775,7 @@ def evaluate_timeline(
                 promotion, plant_rows,
                 timeline_sha256=(bundle.get("source") or {}).get("source_sha256"),
                 rows_sha256=plant_sha256,
+                audio_view=view if spike_audio_cues else None,
             ).to_dict()
         rounds = formal_rounds(rounds, promotion, view)
     packages = tuple(
@@ -1373,6 +1377,7 @@ def run(
     development_map_facts_path: Path | None = None,
     spike_plant_path: Path | None = None,
     spike_plant_context_path: Path | None = None,
+    spike_audio_cues: bool = False,
 ) -> dict[str, Any]:
     bundle = load_bundle(timeline_path, replay_path, lean=True)
     _require_development_bundle(bundle)
@@ -1459,6 +1464,7 @@ def run(
         motion_frames=_motion_frames(engagement_motion_path, source),
         spike_plants=plants,
         spike_plant_policy=promotion_policy,
+        spike_audio_cues=spike_audio_cues,
     )
     stored_view = None
     if database is not None:
@@ -1575,6 +1581,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                           help="scripts/audio/spike_audio.py run の Round 表（設置の昇格、試験用）")
     evaluate.add_argument("--spike-plant-context", type=Path,
                           help="同じ録画の round_context_summary_PRIVATE.json（元動画の照合）")
+    evaluate.add_argument("--spike-audio-cues", action="store_true",
+                          help="本人の生存・本人視点で聞こえた設置電子音をaudio_cueに昇格")
     evaluate.add_argument("--coach", choices=("mock", "openai"), default="mock")
     evaluate.add_argument("--model", default="gpt-4o-mini", help="--coach openai のモデルID")
     sub.add_parser("admission-table", help="#25 境界非依存ルールの分類表を出力")
@@ -1603,6 +1611,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         development_map_facts_path=args.development_map_facts,
         spike_plant_path=args.spike_plant,
         spike_plant_context_path=args.spike_plant_context,
+        spike_audio_cues=args.spike_audio_cues,
     )
     print(
         json.dumps(

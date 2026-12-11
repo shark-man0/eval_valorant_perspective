@@ -50,6 +50,7 @@ from valorant_ai_coach.facts.timeline_promotion import (
     PromotionError,
     PromotionResult,
     RoundPromotion,
+    TimelineView,
     _sha256_of,
 )
 from valorant_ai_coach.resources import resource_path
@@ -263,7 +264,8 @@ class SpikePlantPromoter:
             resource_path("config/event_source_contract_v1.json"))
 
     def augment(self, result: PromotionResult, rows: Sequence[PlantRow], *,
-                timeline_sha256: str | None, rows_sha256: str | None) -> SpikePlantReport:
+                timeline_sha256: str | None, rows_sha256: str | None,
+                audio_view: TimelineView | None = None) -> SpikePlantReport:
         if not timeline_sha256 or rows_sha256 != timeline_sha256:
             raise PromotionError("設置の値と共通タイムラインの元動画（SHA-256）が一致しません")
         report = SpikePlantReport(
@@ -295,7 +297,10 @@ class SpikePlantPromoter:
                 self._abstain(item, report, "plant_row_reused")
                 continue
             used.add(row.round_index)
+            prior_plants = report.counts["spike_planted_events"]
             self._promote(item, row, report, timeline_sha256)
+            if audio_view is not None and report.counts["spike_planted_events"] > prior_plants:
+                self._audio_cue(item, row, report, audio_view, timeline_sha256)
         return report
 
     def _abstain(self, item: RoundPromotion, report: SpikePlantReport, reason: str) -> None:
@@ -407,3 +412,40 @@ class SpikePlantPromoter:
             "time_sec": second, "site": decision.site, "site_source": decision.source,
             "round_context_round_index": row.round_index,
         }
+
+
+    def _audio_cue(
+        self, item: RoundPromotion, row: PlantRow, report: SpikePlantReport,
+        view: TimelineView, source_sha256: str,
+    ) -> None:
+        second = row.audio_first_beep_sec
+        assert item.start is not None and item.end is not None
+        if (not row.audio_spike or second is None or not math.isfinite(second)
+                or not item.start.time_sec <= second < item.end.time_sec):
+            report.abstentions["audio_cue_outside_active_round"] += 1
+            return
+        state = view.row(math.floor(second))
+        if (state is None or state.camera_status != "OBSERVED" or state.camera_value != "SELF"
+                or state.life_status != "OBSERVED" or state.life_value != "ALIVE"):
+            report.abstentions["audio_cue_not_own_live"] += 1
+            return
+        event = {
+            "event_id": f"{EVENT_ID_PREFIX}audio_cue-R{item.round_no}-{second:.3f}",
+            "time_sec": second, "type": "audio_cue", "actor": "system",
+            "confidence": self.policy.plant_confidence,
+            "attributes": {
+                "qualification": FORMAL_QUALIFICATION, "producer": VERSION,
+                "cue_type": "spike_beep",
+                "evidence_provenance": {
+                    "source": "shared_timeline",
+                    "evidence_refs": [
+                        *state.evidence_refs,
+                        f"spike-audio:{source_sha256}:R{row.round_index}:{second}",
+                    ],
+                },
+            },
+        }
+        self.contract.validate_event(event, "audio_analyzer")
+        item.events.append(event)
+        item.events.sort(key=_event_order)
+        report.counts["audio_cue_events"] += 1
