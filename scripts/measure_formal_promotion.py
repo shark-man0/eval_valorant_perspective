@@ -71,6 +71,7 @@ def measure(
     map_facts: Mapping[str, Path] | None = None, feed: Sequence[Path] = (),
     spike_plants: Mapping[str, tuple[Path, Path]] | None = None,
     spike_audio_cues: bool = False,
+    save_economy_context: bool = False,
 ) -> dict[str, Any]:
     """``coach_model`` runs the OpenAI coach (API key required); otherwise the offline
     coach, whose GOOD/IMPROVE are never formal (only Rule Engine decisions are)."""
@@ -103,6 +104,7 @@ def measure(
             spike_plant_path=plant_path,
             spike_plant_context_path=context_path,
             spike_audio_cues=spike_audio_cues,
+            save_economy_context=save_economy_context,
         )
         feature = report.get("second_feature_promotion") or {}
         promotion = report["formal_promotion"] or {}
@@ -289,6 +291,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                         help="NAME=PATH：設置と電子音の表")
     parser.add_argument("--spike-plant-context", type=_pair, action="append", default=[],
                         help="NAME=PATH：同じ録画のround_context_summary_PRIVATE.json")
+    parser.add_argument("--save-economy-context", action="store_true",
+                        help="ピストル敗北後のチーム資金制約をFactへ接続")
     parser.add_argument("--spike-audio-cues", action="store_true",
                         help="設置電子音のaudio_cue昇格を明示的に有効化")
     args = parser.parse_args(argv)
@@ -303,7 +307,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     summary = measure(inputs, args.output, args.features, args.catalog, args.coach_model,
                       args.motion, args.ammo, dict(args.map_facts), args.feed,
                       {name: (path, contexts[name]) for name, path in plants.items()},
-                      spike_audio_cues=args.spike_audio_cues)
+                      spike_audio_cues=args.spike_audio_cues,
+                      save_economy_context=args.save_economy_context)
     print(json.dumps({k: summary[k] for k in ("coach", "inputs", "distinct_sources", "totals",
                                               "independent_signal_checks",
                                               "rules_ready_for_api")},

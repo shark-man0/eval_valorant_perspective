@@ -236,6 +236,7 @@ class TimelineEvaluation:
     promotion: PromotionResult | None = None
     second_features: dict[str, Any] | None = None
     spike_plant: dict[str, Any] | None = None
+    save_context: dict[str, Any] | None = None
 
 
 # ----------------------------------------------------------------- segmentation
@@ -734,6 +735,7 @@ def evaluate_timeline(
     spike_plants: tuple[Sequence[Any], str | None] | None = None,
     spike_plant_policy: Path | None = None,
     spike_audio_cues: bool = False,
+    save_economy_context: bool = False,
 ) -> TimelineEvaluation:
     _require_development_bundle(bundle)
     if not _SAFE_ID.match(match_id):
@@ -751,6 +753,9 @@ def evaluate_timeline(
         raise TimelineEvaluationError("設置の昇格には共通タイムラインの昇格が必要です")
     if spike_audio_cues and spike_plants is None:
         raise TimelineEvaluationError("電子音Eventには設置と音の入力が必要です")
+    if save_economy_context and promoter is None:
+        raise TimelineEvaluationError("経済状況の昇格には共通タイムラインの昇格が必要です")
+    save_report: dict[str, Any] | None = None
     plant_report: dict[str, Any] | None = None
     if promoter is not None:
         view = TimelineView(bundle)
@@ -763,6 +768,10 @@ def evaluate_timeline(
                 bundle, promotion, records, records_sha256=records_sha256,
                 frame_refs=frame_refs, motion_frames=motion_frames,
             ).to_dict()
+        if save_economy_context:
+            from valorant_ai_coach.facts.save_context_promotion import SaveContextPromoter
+
+            save_report = SaveContextPromoter().augment(promotion)
         if spike_plants is not None:
             # After the second features: the plant's actor uses the Round's side.
             from valorant_ai_coach.facts.spike_plant_promotion import (
@@ -817,6 +826,7 @@ def evaluate_timeline(
         promotion=promotion,
         second_features=feature_report,
         spike_plant=plant_report,
+        save_context=save_report,
     )
 
 
@@ -1079,6 +1089,7 @@ def build_report(
         ),
         "second_feature_promotion": evaluation.second_features,
         "spike_plant_promotion": evaluation.spike_plant,
+        "save_context_promotion": evaluation.save_context,
         "scorability": scorability(evaluation),
         "result_tiers": result_tiers,
         "formal_input_counts": {
@@ -1378,6 +1389,7 @@ def run(
     spike_plant_path: Path | None = None,
     spike_plant_context_path: Path | None = None,
     spike_audio_cues: bool = False,
+    save_economy_context: bool = False,
 ) -> dict[str, Any]:
     bundle = load_bundle(timeline_path, replay_path, lean=True)
     _require_development_bundle(bundle)
@@ -1465,6 +1477,7 @@ def run(
         spike_plants=plants,
         spike_plant_policy=promotion_policy,
         spike_audio_cues=spike_audio_cues,
+        save_economy_context=save_economy_context,
     )
     stored_view = None
     if database is not None:
@@ -1581,6 +1594,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                           help="scripts/audio/spike_audio.py run の Round 表（設置の昇格、試験用）")
     evaluate.add_argument("--spike-plant-context", type=Path,
                           help="同じ録画の round_context_summary_PRIVATE.json（元動画の照合）")
+    evaluate.add_argument("--save-economy-context", action="store_true",
+                          help="ピストル敗北後のチーム資金制約をセーブ状況のFactへ接続")
     evaluate.add_argument("--spike-audio-cues", action="store_true",
                           help="本人の生存・本人視点で聞こえた設置電子音をaudio_cueに昇格")
     evaluate.add_argument("--coach", choices=("mock", "openai"), default="mock")
@@ -1612,6 +1627,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         spike_plant_path=args.spike_plant,
         spike_plant_context_path=args.spike_plant_context,
         spike_audio_cues=args.spike_audio_cues,
+        save_economy_context=args.save_economy_context,
     )
     print(
         json.dumps(

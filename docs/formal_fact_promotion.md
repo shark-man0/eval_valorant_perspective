@@ -64,6 +64,22 @@ python scripts/measure_formal_promotion.py --timeline NAME=PATH --replay NAME=PA
 - 発火したルールは POS-05・INFO-03・UTL-01・ECO-01・ECO-02・ADV-01・ADV-06 の7件で、いずれも `llm_contextual`。決定論エンジンが扱う4ルール（AIM-02・AIM-03・MOV-02・PEEK-04）は映像系Factが必要で、まだ発火しない。GOOD/IMPROVE の判定にはAIコーチの実行が必要になる。
 - 境界の棄権は、購入フェーズが観測されない、粗いサンプリングで購入→戦闘の間が6秒を超える、共通タイムラインが遷移候補を出さない、のいずれかで起きる。条件は緩めず、共通タイムライン側の改善を待つ。
 
+## ピストル敗北後の経済状況（任意）
+
+`--save-economy-context` を明示すると、確定したピストルRoundと次Roundの購入フェーズから、`save_context_observed` の供給を試みる。前Roundの敗北と次Round開始時のスコアが一致し、通常の前半・後半の開始に対応する場合だけ使う。スコアが欠ける場合や、次Roundの購入フェーズが未確定の場合は供給しない。
+
+既存のゲーム知識を使い、初期資金・初敗北報酬・設置報酬・復活を含む撃破報酬を残したチーム平均資金の上限を計算する。その上限が最高額Rifleとヘビーシールドの参照費用を下回ることを、`buy_phase.attributes.team_budget_context` に証拠参照とともに保存する。個人の残高と意思決定は `UNKNOWN` のままにし、`save_decision` は作らない。通常の試合経済を前提とするため、別の経済規則を使うゲームモードには適用しない。
+
+ECO-02は既存の `buy_phase` トリガーから候補になる。ADV-07は実際の行動を示す別のトリガーが必要なため、この追加だけでは候補にならない。候補となることと、武器回収やセーブの判断を採点できることは別であり、映像で根拠を確認できない場合は従来の評価方針に従って `unscored` とする。
+
+2026-12-11時点のDEVELOPMENT録画のうち、共通タイムラインと必要な特徴量がそろう25試合・371確定Roundで比較した。設置と音のオプションを有効にした基準では25種類のルールがAPI評価の候補となり、このオプションを加えると26種類になった。追加されたECO-02は18 Roundで候補となった。他ルールの候補件数は変わらなかった。これは実データでの経路接続の検算であり、認識精度の独立評価やGOOD/IMPROVEの採点結果ではない。
+
+```sh
+python -m valorant_ai_coach.application.timeline_evaluation evaluate \
+  --timeline timeline_PRIVATE.json.gz --output out_dir --match-id DEV-xxx \
+  --save-economy-context
+```
+
 ## 読み取り器の値による拡張（#153・#155）
 
 `facts/second_feature_promotion.py` の `SecondFeaturePromoter` は、`TimelinePromoter` が確定したRoundに、#155 の `extract_second_features.py` が出す1秒ごとの読み取り値を載せる。読み取り値の中身は、上部バーの生存人数、アビリティHUDの残量、キルフィード、スパイク所持表示である。独自の認識処理や状態管理は持たない。条件は `config/timeline_promotion_v1.json` の `second_features` にまとめた。
@@ -382,3 +398,22 @@ Eventは `cue_type=spike_beep` と音の元録画・Round行・秒の参照、�
 本人視点の証拠参照を保持する。方向や敵位置の属性は付けない。
 FactBuilderの既存処理で `audio_cue_observed` を作り、INFO-02の候補選択に渡す。
 音の聞き取り、方向、行動の妥当性を採点した結果は、この接続の件数に含まれない。
+
+### ピストル敗北後のチーム資金制約
+
+--save-economy-context を指定したとき、前半・後半のピストルRoundと
+次Roundがともに確定し、前Roundの敗北と次Roundのスコアが一致する場合に、
+次の確定購入フェーズへ team_budget_context を付ける。
+FactBuilderはこの状況から save_context_observed を導く。
+
+初期資金、最初の敗北報酬、設置報酬、復活を含めてチームで最大10件とした
+撃破報酬をすべて残したチーム平均資金の上限を、既存の経済推定と同じ
+ゲーム知識から計算する。最高額Rifleとヘビーシールドの費用を比較基準とし、
+上限がその基準を下回るときに限る。集計単位はチーム平均であり、
+player_credits と実行した decision は UNKNOWN に保つ。
+
+このFactは資源配分の判断を必要とする状況を表す。ECO-02は既存の
+buy_phaseトリガーで候補になる。ADV-07には、別途、実際のsave_decision、
+weapon_pickupまたはposition_changeの観測が必要になる。
+元のスコアが不明・不一致、Round未確定、購入フェーズ欠落の場合は理由を
+記録して見送る。既定ではオプションを有効にしていない。
