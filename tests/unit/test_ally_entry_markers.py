@@ -10,6 +10,7 @@ from valorant_ai_coach.ally_entry.minimap_markers import (
     MarkerParameters,
     accepted_markers,
     read_markers,
+    static_teal_overlay,
 )
 from valorant_ai_coach.ally_entry.models import (
     ObservedTeam,
@@ -151,3 +152,29 @@ def test_teal_ring_around_grey_textured_icon_is_rejected() -> None:
     rejected = [c for c in candidates if abs(c.roi_center_px[0] - 50) <= 2]
     assert rejected and all(c.reject_reason is not None for c in rejected)
     assert "grey_icon_interior" in {c.reject_reason for c in rejected}
+
+
+def test_teal_ring_drawn_at_the_same_place_in_every_frame_is_rejected() -> None:
+    frames = []
+    for i in range(10):
+        image = _floor()
+        _ally(image, (50, 60), seed=7)  # map-drawn teal shape that never moves
+        _ally(image, (90 + 5 * i, 30 + 6 * i), seed=i)  # a moving ally
+        frames.append(image)
+    static = static_teal_overlay(frames)
+    assert static is not None
+    without = accepted_markers(read_markers(frames[4]))
+    assert len(without) == 2
+    candidates = read_markers(frames[4], static_teal=static)
+    found = accepted_markers(candidates)
+    assert len(found) == 1
+    assert abs(found[0].roi_center_px[0] - 110) <= 2
+    rejected = [c for c in candidates if abs(c.roi_center_px[0] - 50) <= 2]
+    assert "static_teal_overlay" in {c.reject_reason for c in rejected}
+
+
+def test_static_overlay_ignores_frames_of_another_size() -> None:
+    assert static_teal_overlay([]) is None
+    frames = [_floor(), np.zeros((10, 10, 3), dtype=np.uint8)]
+    static = static_teal_overlay(frames)
+    assert static is not None and static.shape == (120, 160)

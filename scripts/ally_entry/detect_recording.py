@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import sys
 import time
 from dataclasses import replace
@@ -26,7 +27,7 @@ import numpy as np
 
 from valorant_ai_coach.ally_entry.crossing import CrossingConfig, find_entries
 from valorant_ai_coach.ally_entry.detector import FrameInput
-from valorant_ai_coach.ally_entry.minimap_markers import MarkerParameters
+from valorant_ai_coach.ally_entry.minimap_markers import MarkerParameters, static_teal_overlay
 from valorant_ai_coach.ally_entry.models import (
     Abstention,
     MarkerObservation,
@@ -197,14 +198,13 @@ def main(argv: list[str] | None = None) -> int:
         return RecorderReference(ring["status"], tuple(centre) if centre else None,
                                  ring["parameters_sha256"])
 
-    detector = MinimapMarkerDetector(load_roi=load_roi, register=register,
-                                     read_recorder=read_recorder, zone=zone, parameters=p)
     observations: list[MarkerObservation] = []
     abstentions: list[Abstention] = []
     counts: dict[str, int] = {"own_live_samples": len(own), "read": 0, "no_round": 0,
                               "no_crop": 0, "pixel_mismatch": 0}
     log = args.candidates_out.open("w", encoding="utf-8") if args.candidates_out else None
     frames = index["native_frames"]
+    to_read: list[FrameInput] = []
     for key in sorted(own, key=lambda k: int(frames[k]["sample"]["native_pts_tick"])):
         sample = frames[key]["sample"]
         row = rows.get(key)
@@ -230,12 +230,25 @@ def main(argv: list[str] | None = None) -> int:
             roi_box_1080p=(ROI_1080P[0], ROI_1080P[1], ROI_1080P[2] - ROI_1080P[0],
                            ROI_1080P[3] - ROI_1080P[1]),
             camera_state="SELF", life_state="ALIVE", state_observed=True)
+        to_read.append(frame)
+
+    # Map-drawn teal (teleporter/path lines): pixels teal on most frames of this recording.
+    step = max(1, math.ceil(len(to_read) / p.overlay_sample_frames))
+    overlay_frames = to_read[::step]
+    static_teal = static_teal_overlay([load_roi(f) for f in overlay_frames], p)
+    overlay_sha256 = (hashlib.sha256(static_teal.tobytes()).hexdigest()
+                      if static_teal is not None else None)
+    detector = MinimapMarkerDetector(load_roi=load_roi, register=register,
+                                     read_recorder=read_recorder, zone=zone, parameters=p,
+                                     static_teal=static_teal)
+    for frame in to_read:
         found, skipped = detector.detect(frame)
         counts["read"] += 1
         observations.extend(found)
         abstentions.extend(a for a in skipped if a.reason_code != "no_marker_read")
         if log is not None:
-            log.write(json.dumps({"sample_sha256": key, "tick": tick,
+            log.write(json.dumps({"sample_sha256": frame.sample_sha256,
+                                  "tick": frame.native_pts_tick,
                                   "candidates": detector.last_candidates}) + "\n")
     if log is not None:
         log.close()
@@ -283,6 +296,8 @@ def main(argv: list[str] | None = None) -> int:
         "split": admission["split"],
         "detector": "minimap_markers " + p.sha256(),
         "fixture_parameters_sha256": fixture_parameters.sha256(),
+        "static_teal_overlay": {"frames_used": len(overlay_frames),
+                                "sha256": overlay_sha256},
         "fixtures_found": own_fixtures,
         "fixtures_used": fixtures_used,
         "counts": counts,
