@@ -75,3 +75,4 @@
 - `docs/ALLY_ENTRY_READER.md` — 開発用 ally_entry reader の範囲・使い方・品質計測・未実装の範囲
 - `scripts/ally_entry/detect_recording.py` — 開発用：DEVELOPMENT 録画1本のミニマップ切り出しから味方マーカーを読み、ally_entry バンドルを private 出力に書く（`--fixtures` で地図の固定物を除外）
 - `scripts/ally_entry/find_fixtures.py` — 開発用：detect_recording の1回目の結果から、map reference ごとの固定物（テレポーター端など）を private ファイルにまとめる
+- `scripts/rules/probe_native_rule_inputs.py` / `docs/remaining10_native_inputs.md` — 残り10ルールの開発用入力検証。元画素を照合し、赤いマーカー候補・地図に対する変位・ミニマップ遮蔽を記録する（正式供給0）
