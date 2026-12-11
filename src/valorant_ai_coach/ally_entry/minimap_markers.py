@@ -10,7 +10,9 @@ the player is, and it never turns colour alone into a team or recorder decision:
 * ``interior``: inside the ring (``interior_radius_px``) the pixels must not be teal
   (a filled teal shape is not a portrait) and must not be mostly dark (an ability or
   utility icon is a dark disc with a white glyph; an ally ability icon can also wear a
-  teal ring).
+  teal ring). A grey icon (white or grey glyph, no skin tone, little colour) is not a
+  portrait either: ``interior_warm`` is the share of skin- or red-toned pixels and
+  ``interior_mean_saturation`` the mean saturation inside the ring.
 * ``recorder reference``: the recorder's own marker is read separately by the existing
   self-ring reader (``map_self_ring``). A candidate is called "not the recorder" only
   when that reader found exactly one own marker and the candidate is clearly apart from
@@ -34,7 +36,7 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-VERSION = "development_ally_marker_reader_v1"
+VERSION = "development_ally_marker_reader_v2"
 
 ColorImage = NDArray[np.uint8]
 
@@ -57,6 +59,11 @@ class MarkerParameters:
     # A ring is thin: just outside it the pixels are mostly not teal (a pointer is short).
     outer_radius_px: tuple[float, float] = (13.0, 16.0)
     max_outer_teal: float = 0.4
+    # A grey ability or utility glyph: almost no warm pixels and little colour overall.
+    warm_hue: tuple[int, int] = (25, 160)  # warm means hue < first or > second
+    warm_min_saturation: int = 50
+    icon_max_warm: float = 0.05
+    icon_max_mean_saturation: float = 70.0
     peak_window_px: int = 9
     min_annulus_share: float = 0.18
     overlap_distance_px: float = 15.0
@@ -77,6 +84,8 @@ class MarkerCandidate:
     interior_value_std: float = 0.0
     interior_floor_grey: float = 0.0
     outer_teal: float = 0.0
+    interior_warm: float = 0.0
+    interior_mean_saturation: float = 0.0
     overlap_with: list[int] = field(default_factory=list)
     touches_recorder: bool = False
     accepted: bool = False
@@ -92,6 +101,8 @@ class MarkerCandidate:
             "interior_value_std": round(self.interior_value_std, 2),
             "interior_floor_grey": round(self.interior_floor_grey, 4),
             "outer_teal": round(self.outer_teal, 4),
+            "interior_warm": round(self.interior_warm, 4),
+            "interior_mean_saturation": round(self.interior_mean_saturation, 2),
             "overlap_with": list(self.overlap_with),
             "touches_recorder": self.touches_recorder,
             "accepted": self.accepted,
@@ -142,10 +153,11 @@ def _band(shape: tuple[int, ...], x: float, y: float, inner: float, outer: float
 
 
 def _interior(roi_hsv: NDArray[np.uint8], mask: NDArray[np.uint8], x: float, y: float,
-              p: MarkerParameters) -> tuple[float, float, float, float, float]:
+              p: MarkerParameters,
+              ) -> tuple[float, float, float, float, float, float, float]:
     yy, xx = _band(mask.shape, x, y, 0.0, p.interior_radius_px)
     if yy.size == 0:
-        return 1.0, 1.0, 0.0, 1.0, 1.0
+        return 1.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0
     pixels = roi_hsv[yy, xx]
     teal = float(mask[yy, xx].mean())
     dark = float((pixels[:, 2] < p.dark_value).mean())
@@ -153,7 +165,10 @@ def _interior(roi_hsv: NDArray[np.uint8], mask: NDArray[np.uint8], x: float, y: 
     grey = float(((pixels[:, 1] <= 40) & (pixels[:, 2] >= 110) & (pixels[:, 2] <= 215)).mean())
     oy, ox = _band(mask.shape, x, y, *p.outer_radius_px)
     outer = float(mask[oy, ox].mean()) if oy.size else 1.0
-    return teal, dark, std, grey, outer
+    hue, sat = pixels[:, 0], pixels[:, 1]
+    warm = float((((hue < p.warm_hue[0]) | (hue > p.warm_hue[1]))
+                  & (sat > p.warm_min_saturation)).mean())
+    return teal, dark, std, grey, outer, warm, float(sat.mean())
 
 
 def read_markers(
@@ -180,9 +195,9 @@ def read_markers(
             continue  # flat plateau of equal peaks: keep one
         taken.append((x, y))
         directions = _ring_directions(mask, x, y, p)
-        teal, dark, std, grey, outer = _interior(hsv, mask, x, y, p)
+        teal, dark, std, grey, outer, warm, saturation = _interior(hsv, mask, x, y, p)
         candidate = MarkerCandidate((float(x), float(y)), directions, float(share[y, x]),
-                                    teal, dark, std, grey, outer)
+                                    teal, dark, std, grey, outer, warm, saturation)
         if directions < p.min_ring_directions:
             candidate.reject_reason = "not_a_ring"
         elif outer > p.max_outer_teal:
@@ -193,6 +208,8 @@ def read_markers(
             candidate.reject_reason = "dark_icon_interior"
         elif std < p.min_interior_value_std or grey > p.max_interior_floor_grey:
             candidate.reject_reason = "flat_interior_not_a_portrait"
+        elif warm < p.icon_max_warm and saturation < p.icon_max_mean_saturation:
+            candidate.reject_reason = "grey_icon_interior"
         else:
             candidate.accepted = True
         candidates.append(candidate)

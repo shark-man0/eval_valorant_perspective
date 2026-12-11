@@ -124,3 +124,30 @@ def test_no_marker_means_an_abstention_not_an_observation() -> None:
                                  verified).detect(_frame())
     assert obs == []
     assert abstentions[0].reason_code == "no_marker_read"
+
+
+def _grey_icon(image: np.ndarray, centre: tuple[int, int], seed: int = 0) -> None:
+    """A textured but colourless centre, like a dark glyph with white strokes."""
+    rng = np.random.default_rng(seed)
+    x, y = centre
+    strokes = rng.random((13, 13)) < 0.5
+    grey = np.where(strokes, rng.integers(220, 250, size=(13, 13)),
+                    rng.integers(75, 105, size=(13, 13))).astype(np.uint8)
+    mask = np.zeros((13, 13), dtype=np.uint8)
+    cv2.circle(mask, (6, 6), 6, 255, -1)
+    region = image[y - 6:y + 7, x - 6:x + 7]
+    region[mask > 0] = np.repeat(grey[..., None], 3, axis=2)[mask > 0]
+    cv2.circle(image, centre, 9, TEAL_BGR, 2)
+
+
+def test_teal_ring_around_grey_textured_icon_is_rejected() -> None:
+    image = _floor()
+    _grey_icon(image, (50, 60))
+    _ally(image, (120, 60), seed=3)
+    candidates = read_markers(image)
+    found = accepted_markers(candidates)
+    assert len(found) == 1
+    assert abs(found[0].roi_center_px[0] - 120) <= 2
+    rejected = [c for c in candidates if abs(c.roi_center_px[0] - 50) <= 2]
+    assert rejected and all(c.reject_reason is not None for c in rejected)
+    assert "grey_icon_interior" in {c.reject_reason for c in rejected}

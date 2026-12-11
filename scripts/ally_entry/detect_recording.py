@@ -17,6 +17,7 @@ import hashlib
 import json
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +38,11 @@ from valorant_ai_coach.ally_entry.pixel_detector import (
     FrameRegistration,
     MinimapMarkerDetector,
     RecorderReference,
+)
+from valorant_ai_coach.ally_entry.static_fixtures import (
+    FixtureParameters,
+    find_fixtures,
+    near_fixture,
 )
 from valorant_ai_coach.ally_entry.tracking import associate
 from valorant_ai_coach.facts.map_position_promotion import (
@@ -128,6 +134,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--evaluation", type=Path, required=True)
     parser.add_argument("--px-per-m", type=float, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--fixtures", type=Path,
+                        help="static map fixtures from find_fixtures.py (second pass)")
     parser.add_argument("--candidates-out", type=Path,
                         help="optional JSON lines of every pixel candidate per sample")
     args = parser.parse_args(argv)
@@ -232,6 +240,33 @@ def main(argv: list[str] | None = None) -> int:
     if log is not None:
         log.close()
 
+    fixture_parameters = FixtureParameters()
+    own_fixtures = find_fixtures(observations, frames_read=counts["read"],
+                                 px_per_m=args.px_per_m, parameters=fixture_parameters)
+    model_sha256 = p.sha256()
+    fixtures_used: list[dict[str, Any]] = []
+    if args.fixtures is not None:
+        catalog = _load(args.fixtures)
+        if catalog["parameters_sha256"] != fixture_parameters.sha256():
+            raise SystemExit("fixtures were found with other parameters")
+        fixtures_used = catalog["maps"].get(reference_sha256, [])
+        model_sha256 = hashlib.sha256(
+            f"{p.sha256()}:{_sha(args.fixtures)}".encode("utf-8")).hexdigest()  # noqa: UP012
+        kept: list[MarkerObservation] = []
+        for obs in observations:
+            if near_fixture(obs.map_reference_px, fixtures_used, px_per_m=args.px_per_m,
+                            parameters=fixture_parameters):
+                counts["static_map_fixture"] = counts.get("static_map_fixture", 0) + 1
+                abstentions.append(Abstention(
+                    "static_map_fixture", "reading on a map fixture position",
+                    (obs.observation_id,)))
+            else:
+                kept.append(obs)
+        dropped = {o.observation_id for o in observations} - {o.observation_id for o in kept}
+        observations = [replace(o, overlap_with=tuple(i for i in o.overlap_with
+                                                      if i not in dropped))
+                        for o in kept]
+
     tracks, track_abstentions = associate(observations)
     entries, crossing_abstentions = find_entries(
         tracks, CrossingConfig(site_zone_ids=SITE_ZONE_IDS))
@@ -240,13 +275,16 @@ def main(argv: list[str] | None = None) -> int:
         map_id=map_id, reference_sha256=reference_sha256,
         decoder_fingerprint=canonical["decode_receipt_sha256"],
         zone_version="expanded_zones+callout_cells", zone_hash=_sha(args.zones),
-        model_sha256=p.sha256(), observations=observations, candidates=entries,
+        model_sha256=model_sha256, observations=observations, candidates=entries,
         abstentions=abstentions + track_abstentions + crossing_abstentions)
     result = bundle.to_dict()
     result["development_run"] = {
         "recording_id": args.recording,
         "split": admission["split"],
         "detector": "minimap_markers " + p.sha256(),
+        "fixture_parameters_sha256": fixture_parameters.sha256(),
+        "fixtures_found": own_fixtures,
+        "fixtures_used": fixtures_used,
         "counts": counts,
         "tracks": len(tracks),
         "registration": {m.value: sum(o.registration_method is m for o in observations)
