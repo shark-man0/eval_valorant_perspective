@@ -374,3 +374,22 @@ def test_cache_keeps_only_the_three_states(tmp_path: Path) -> None:
     write_slim(full, slim)
     assert read_states(slim) == read_states(full)
     assert slim.read_text(encoding="utf-8").splitlines()[0] == "round,life,camera"
+
+
+def test_a_rejection_against_a_retired_version_is_decided_again(tmp_path: Path) -> None:
+    good = [(float(x), x >= 5) for x in range(10)]
+    data = {"t1": [(1.0, True), (2.0, True)], "v1": good}
+    items = _items(("t1", "TRAIN"), ("v1", "VALIDATION"))
+    context = CycleContext(tmp_path)
+    models = context.models
+    old = models.register("toy", "cut", {}, {}, {"validation_accuracy": 1.0}, "old",
+                          document={"cut": 5.0})
+    models.decide(old.version_id, GatePolicy(guard_metrics=()))
+    first = run_cycle(context, [ThresholdTask(data)], items)["tasks"][0]
+    assert first["status"] == "rejected"
+    # The old version turns out to be fitted on held-out recordings and is retired.
+    ModelRegistry(tmp_path / "models").retire(old.version_id, "leaked")
+    second = run_cycle(context, [ThresholdTask(data)], items)["tasks"][0]
+    assert second["candidate"] == first["candidate"]
+    assert second["status"] == "adopted"
+    assert second["active_after"] == first["candidate"]
