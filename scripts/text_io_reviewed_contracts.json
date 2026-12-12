@@ -401,6 +401,20 @@
       "expression": "\"日本語\\r\\nsecond\\r\\n\".encode()",
       "category": "Python既定UTF-8",
       "reason": "Verified built-in str.encode() receiver; the default codec is UTF-8 regardless of Windows locale; Ruff UP012 discourages an explicit utf-8 argument."
+    },
+    {
+      "path": "src/valorant_ai_coach/hud/native_ammo.py",
+      "operation": "encode",
+      "expression": "json.dumps({ \"version\": VERSION, \"pins\": self.pins, \"language\": \"eng\", \"psm\": 7, \"scale\": 4, \"windows\": [[1265, 998, 1335, 1052], [1351, 1012, 1395, 1040]], \"views\": [\"inverted_gray\", \"inverted_bright_mask\"], }, sort_keys=True).encode()",
+      "category": "Python既定UTF-8",
+      "reason": "Verified built-in str.encode() receiver from json.dumps or str(i); its default is UTF-8 regardless of OS locale. Fingerprint bytes and synthetic model bytes are preserved."
+    },
+    {
+      "path": "tests/unit/test_status_badges.py",
+      "operation": "encode",
+      "expression": "str(i).encode()",
+      "category": "Python既定UTF-8",
+      "reason": "Verified built-in str.encode() receiver from json.dumps or str(i); its default is UTF-8 regardless of OS locale. Fingerprint bytes and synthetic model bytes are preserved."
     }
   ]
 }
