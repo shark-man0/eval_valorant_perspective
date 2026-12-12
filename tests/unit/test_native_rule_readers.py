@@ -40,7 +40,7 @@ def test_enemy_registration_must_belong_to_this_source_and_timeline(
     else:
         report["canonical_pass"][f"{mismatch}_sha256"] = "c"*64
     path = tmp_path / "report.json"
-    path.write_text(json.dumps(report))
+    path.write_text(json.dumps(report), encoding="utf-8")
     options = ReaderOptions(enemy_assets=tmp_path / "must-not-be-read", enemy_report=path,
                             enemy_atlas=atlas)
     with pytest.raises(ValueError, match="differs"):

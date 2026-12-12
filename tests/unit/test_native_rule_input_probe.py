@@ -89,7 +89,7 @@ def test_dense_review_keeps_extra_native_frames_and_the_same_map_intervals(
                 "native_pts_tick": tick, "native_pixel_sha256": pixel,
             }}
     index_path = tmp_path / "index.json"
-    index_path.write_text(json.dumps(data))
+    index_path.write_text(json.dumps(data), encoding="utf-8")
     executable = tmp_path / "binary"
     executable.write_bytes(b"fixed")
 
@@ -124,7 +124,7 @@ def test_dense_review_keeps_extra_native_frames_and_the_same_map_intervals(
     result = probe.probe(catalog_path=tmp_path, recording_id="test", index_path=index_path,
                          start=0, seconds=1, output=output, dense_native=dense)
     assert result["frames"] == expected
-    report = json.loads((output / "report_PRIVATE.json").read_text())
+    report = json.loads((output / "report_PRIVATE.json").read_text(encoding="utf-8"))
     assert len(report["relative_displacements"]) == 5
     assert report["formal_outputs"] == 0
     assert report["enemy_spotted_count"] is None
