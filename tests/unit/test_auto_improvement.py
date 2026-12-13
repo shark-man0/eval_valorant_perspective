@@ -393,3 +393,23 @@ def test_a_rejection_against_a_retired_version_is_decided_again(tmp_path: Path) 
     assert second["candidate"] == first["candidate"]
     assert second["status"] == "adopted"
     assert second["active_after"] == first["candidate"]
+
+
+def test_a_rejection_is_decided_again_when_validation_grows(tmp_path: Path) -> None:
+    data = {"t1": [(1.0, False), (2.0, False), (6.0, True), (7.0, True)],
+            "v1": [(7.0, True)], "v2": [(1.0, False), (2.0, False)]}
+    context = CycleContext(tmp_path)
+    models = context.models
+    old = models.register("toy", "cut", {}, {}, {"validation_accuracy": 0.0}, "old",
+                          document={"cut": 1.0})
+    models.decide(old.version_id, GatePolicy(guard_metrics=()))
+    task = ThresholdTask(data)
+    items = _items(("t1", "TRAIN"), ("v1", "VALIDATION"))
+    first = run_cycle(context, [task], items)["tasks"][0]
+    assert first["status"] == "rejected"  # cut 6 vs cut 1: both right on v1
+    items += _items(("v2", "VALIDATION"))
+    second = run_cycle(context, [task], items)["tasks"][0]
+    assert second["candidate"] == first["candidate"]
+    assert second["status"] == "adopted"
+    assert ModelRegistry(tmp_path / "models").versions[first["candidate"]].metrics[
+        "validation_accuracy"] == second["candidate_metrics"]["validation_accuracy"]
