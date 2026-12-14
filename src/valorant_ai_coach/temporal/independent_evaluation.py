@@ -214,16 +214,20 @@ def _reuse_acquisition(earlier: Path, rid: str, source_sha256: str,
     done = read_json(earlier / rid / "recording_done_PRIVATE.json")
     if done["recording_id"] != rid or done["source_sha256"] != source_sha256:
         raise ValueError("Earlier run holds another recording")
-    packed = {row["gzip"]: row for row in done.get("compacted", [])}
+    # The acquisition and the timeline folders compact files of the same name; a
+    # restored file must match one of the digests recorded under its name.
+    packed: dict[str, list[dict[str, Any]]] = {}
+    for row in done.get("compacted", []):
+        packed.setdefault(row["gzip"], []).append(row)
     source = earlier / rid / "acquisition"
     acquisition.mkdir()
     copied = {}
     for path in sorted(source.iterdir()):
         if path.name in packed:
-            target = acquisition / packed[path.name]["file"]
+            target = acquisition / packed[path.name][0]["file"]
             with gzip.open(path, "rb") as stream, target.open("xb") as out:
                 shutil.copyfileobj(stream, out, 1024 * 1024)
-            if file_sha(target) != packed[path.name]["sha256_uncompressed"]:
+            if file_sha(target) not in {r["sha256_uncompressed"] for r in packed[path.name]}:
                 raise ValueError(f"Earlier {path.name} does not restore to its digest")
         elif path.is_file():
             target = acquisition / path.name
