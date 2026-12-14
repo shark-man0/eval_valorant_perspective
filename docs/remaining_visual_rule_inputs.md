@@ -9,8 +9,8 @@ Ally reading and TEAM-02/ADV-05/ADV-04 are outside this change.
 | Rules | Input added or available | Evidence still needed before formal use |
 | --- | --- | --- |
 | DEC-04 | Registered minimap red proposals matched to pinned official portraits | Formal use is limited to individually reviewed original points admitted by the separate option; other points remain candidates |
-| DEC-03 | Literal negative HUD badges read by two fixed Japanese OCR models | Independent positive episodes, acceptable precision/abstention, native ownership and temporal support |
-| MOV-01 | Native magazine/reserve observations and conservative magazine-drop intervals | Native weapon identity, validated movement at the shot interval, native own-view admission |
+| DEC-03 | Literal negative HUD badges read by two fixed Japanese OCR models; optional external-font word shapes | Positive-episode quality, acceptable precision/abstention, native ownership and temporal support |
+| MOV-01 | Native magazine/reserve observations, optional current TRAIN templates, conservative magazine-drop intervals | Native weapon identity, validated movement at the shot interval, native own-view admission |
 | PEEK-01/02/05 | Every native frame can be retained for world-view review | A qualified cover-exit/reveal detector; movement followed by firing alone is insufficient |
 | PEEK-04 | Native world-view evidence can be retained | Observed firing-direction exposure; minimap branches or 2D floor rays are not three proven firing directions |
 
@@ -38,8 +38,26 @@ drop, every native frame present, the same source/timebase/Round/weapon/reserve,
 and observed own-live state throughout. The output bounds the HUD change between
 two PTS ticks; it does not assert the physical shot instant or movement at it.
 
-No recording-derived templates are fitted by these readers. Fixed official
-assets and external OCR models must be supplied explicitly. Tesseract is an
+`SyntheticStatusBadgeReader` uses an explicitly supplied, hash-bound external-font
+bank. Negative words compete against unrelated or beneficial HUD words. The
+negative family may be a candidate while the exact word remains unknown (for
+example, ambiguous `衰弱`/`脆弱`). A family candidate still has unknown affected
+side and duration. Thresholds and glyph scores are not calibrated probabilities.
+The optional Qt builder renders direct font glyphs without fallback; recording
+pixels are not accepted by that builder.
+
+`NativeTemplateAmmoReader` reads magazine and reserve independently with a private
+recording-derived model. Before decoding its arrays, it requires a registered model
+receipt, an exact manifest hash and ancestry, and current DEVELOPMENT/TRAIN sources.
+Legacy models containing sources that have since become protected are refused.
+`build_ammo_templates.py --reviewed-labels` can consume provisional, hash-bound TRAIN
+crop annotations; explicit UNKNOWN regions are excluded instead of becoming zero.
+All ten digits in each field still require at least five fitted glyphs. Repeated
+frames from an episode are training samples, not independent quality observations.
+
+Fixed assets, font banks, private TRAIN templates and external OCR models must be
+supplied explicitly. Each optional reader returns a separate output; simultaneous
+outputs are not automatically combined into agreement. Tesseract is an
 optional command-line development dependency, not a new application dependency.
 
 ## Bounded native probe
@@ -66,6 +84,12 @@ source SHA, timeline SHA and atlas SHA. Status models must differ. Executable
 and model contents are pinned and checked during reading. The report records
 implementation hashes and optional-reader input fingerprints. Partial optional
 arguments, changed inputs and pixel mismatches fail closed.
+
+To use the new readers, add `--status-shapes PRIVATE/font-bank` and/or
+`--ammo-templates PRIVATE/TRAIN-cache`. Both default to off and need no Tesseract
+at runtime. Building the font bank requires the existing optional GUI dependencies;
+building the TRAIN bank requires the development-time OCR tool. See
+[remaining six input checks](remaining6_input_checks.md) for current evidence.
 
 Protected catalog splits are refused before the index is opened. Native images,
 PTS, labels and reports must stay in a new private directory outside Git. All

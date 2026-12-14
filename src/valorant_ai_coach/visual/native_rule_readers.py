@@ -17,8 +17,11 @@ import numpy as np
 from numpy.typing import NDArray
 
 from valorant_ai_coach.hud.native_ammo import NativeAmmoReader
+from valorant_ai_coach.hud.native_template_ammo import NativeTemplateAmmoReader
 from valorant_ai_coach.hud.status_badges import LiteralStatusBadgeReader
+from valorant_ai_coach.hud.status_shapes import SyntheticStatusBadgeReader
 from valorant_ai_coach.knowledge.assets import ReferenceAssets
+from valorant_ai_coach.recordings.catalog import RecordingCatalog
 from valorant_ai_coach.temporal.map_canonical_pass import RegistrationModes
 from valorant_ai_coach.visual.enemy_portraits import EnemyPortraitReader
 
@@ -32,15 +35,19 @@ class ReaderOptions:
     status_fast: Path | None = None
     status_best: Path | None = None
     ammo_model: Path | None = None
+    status_shapes: Path | None = None
+    ammo_templates: Path | None = None
 
 
 class NativeRuleReaders:
     def __init__(self, options: ReaderOptions, *, source_sha256: str,
-                 timeline_sha256: str) -> None:
+                 timeline_sha256: str, catalog: RecordingCatalog | None = None) -> None:
         self.enemy: EnemyPortraitReader | None = None
         self.modes: RegistrationModes | None = None
         self.status: LiteralStatusBadgeReader | None = None
         self.ammo: NativeAmmoReader | None = None
+        self.template_ammo: NativeTemplateAmmoReader | None = None
+        self.status_shapes: SyntheticStatusBadgeReader | None = None
         self.input_pins: dict[str, str] = {}
         enemy_paths = (options.enemy_assets, options.enemy_report, options.enemy_atlas)
         if any(p is not None for p in enemy_paths):
@@ -82,6 +89,14 @@ class NativeRuleReaders:
                 model_directories=(options.status_fast, options.status_best),
             )
             self.input_pins["status_model"] = self.status.fingerprint
+        if options.status_shapes is not None:
+            self.status_shapes = SyntheticStatusBadgeReader(options.status_shapes)
+            self.input_pins["status_shapes"] = self.status_shapes.fingerprint
+        if options.ammo_templates is not None:
+            if catalog is None:
+                raise ValueError("A current recording catalog is required for TRAIN ammo templates")
+            self.template_ammo = NativeTemplateAmmoReader(options.ammo_templates, catalog)
+            self.input_pins["ammo_templates"] = self.template_ammo.fingerprint
         if options.ammo_model is not None:
             if options.tesseract is None:
                 raise ValueError("Ammo OCR requires a fixed executable")
@@ -97,6 +112,10 @@ class NativeRuleReaders:
                                                                       self.modes)
         if self.status is not None:
             result["literal_status_badges"] = self.status.inspect(image)
+        if self.status_shapes is not None:
+            result["synthetic_status_badges"] = self.status_shapes.inspect(image)
+        if self.template_ammo is not None:
+            result["native_template_ammo"] = self.template_ammo.inspect(image)
         if self.ammo is not None:
             result["native_ammo"] = self.ammo.inspect(image)
         return result

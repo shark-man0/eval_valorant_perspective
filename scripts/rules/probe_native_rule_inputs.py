@@ -45,7 +45,8 @@ def implementation_fingerprint() -> dict[str, str]:
                  "hud.minimap_obscuration", "temporal.map_self_ring", "video.native",
                  "visual.native_rule_readers", "visual.enemy_portraits", "hud.status_badges",
                  "hud.native_ammo", "temporal.map_canonical_pass", "temporal.map_direct_recorder",
-                 "knowledge.assets"):
+                 "knowledge.assets", "hud.status_shapes", "hud.native_template_ammo",
+                 "knowledge.ammo_reader"):
         path = import_module(f"valorant_ai_coach.{name}").__file__
         if path is None:
             raise ValueError("Reader implementation is unavailable")
@@ -89,7 +90,7 @@ def probe(*, catalog_path: Path, recording_id: str, index_path: Path, start: int
         raise ValueError("Native index and catalog source differ")
     readers = NativeRuleReaders(reader_options or ReaderOptions(),
                                 source_sha256=recording.source_sha256,
-                                timeline_sha256=index["input_sha256"])
+                                timeline_sha256=index["input_sha256"], catalog=catalog)
     canonical: dict[int, str] = {}
     for native_row in index["native_frames"].values():
         sample = native_row["sample"]
@@ -227,7 +228,7 @@ def main() -> int:
     parser.add_argument("--dense-native", action="store_true",
                         help="Retain every native frame for shot/peek review (still unqualified)")
     for name in ("enemy-assets", "enemy-report", "enemy-atlas", "tesseract", "status-fast",
-                 "status-best", "ammo-model"):
+                 "status-best", "ammo-model", "status-shapes", "ammo-templates"):
         parser.add_argument(f"--{name}", type=Path)
     args = parser.parse_args()
     print(json.dumps(probe(catalog_path=args.catalog, recording_id=args.recording,
@@ -239,7 +240,8 @@ def main() -> int:
                                enemy_assets=args.enemy_assets, enemy_report=args.enemy_report,
                                enemy_atlas=args.enemy_atlas, tesseract=args.tesseract,
                                status_fast=args.status_fast, status_best=args.status_best,
-                               ammo_model=args.ammo_model))))
+                               ammo_model=args.ammo_model, status_shapes=args.status_shapes,
+                               ammo_templates=args.ammo_templates))))
     return 0
 
 
