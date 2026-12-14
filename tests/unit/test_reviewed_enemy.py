@@ -200,7 +200,9 @@ def test_unknown_positive_is_kept_in_metrics_and_never_promoted(tmp_path, monkey
     assert result.enemy_observations["counts"].get("enemy_spotted", 0) == 0
 
 
-@pytest.mark.parametrize("change", ["inferred", "dead", "remote", "native", "sample", "boundary"])
+@pytest.mark.parametrize("change", [
+    "inferred", "dead", "remote", "native", "ambiguous_native", "sample", "boundary",
+])
 def test_reviewed_point_still_requires_observed_own_confirmed_round(tmp_path, monkeypatch, change):
     bundle, path, catalog, assets = fixture(tmp_path, monkeypatch)
     quality = review.ReviewedEnemyQuality.load(path, catalog, assets)
@@ -210,6 +212,11 @@ def test_reviewed_point_still_requires_observed_own_confirmed_round(tmp_path, mo
         bundle["seconds"][30]["life_state"]["value"] = "DEAD"
     elif change == "remote":
         bundle["seconds"][30]["camera_state"]["value"] = "REMOTE"
+    elif change == "ambiguous_native":
+        key = quality.points[0].sample["sample_sha256"]
+        bundle["native_frames"][key]["camera"]["hypotheses"] = ["REMOTE", "SELF", "UNKNOWN"]
+        claims = deepcopy(bundle["native_frames"][key])
+        quality = replace(quality, points=(replace(quality.points[0], native_claims=claims),))
     elif change == "sample":
         bundle["seconds"][30]["sample_refs"] = []
     elif change == "native":

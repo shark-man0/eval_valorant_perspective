@@ -13,16 +13,17 @@
   "default": "Promoted to a tl- Event/Fact by the formal path without extra options."
  },
  "formal_measurement": {
-  "source": "Private 25-DEVELOPMENT wrapper: evaluate_timeline + scorability, baseline and opt-in Map rerun on the same 371 confirmed Rounds; runtime fingerprints fixed before and checked after measurement. No API scoring or independent qualification. See docs/formal_map_positions.md.",
-  "commit": "94e8b6d50e4fd12bd19dd17638e225e4a9d583e6",
-  "date": "2026-12-11",
+  "source": "Private 25-DEVELOPMENT wrapper: evaluate_timeline + scorability; opt-in Map baseline and individually reviewed enemy presence, same 371 confirmed Rounds. Runtime byte fingerprints fixed before and verified after measurement and against the implementation commit. No API scoring or independent qualification. See docs/reviewed_enemy_presence.md.",
+  "commit": "379864d68adcd4af9f42960baadc13f6e72bb166",
+  "date": "2026-12-14",
   "inputs": 25,
   "rounds_confirmed": 371,
   "options": [
    "--spike-plant",
    "--spike-audio-cues",
    "--save-economy-context",
-   "--formal-map-positions"
+   "--formal-map-positions",
+   "--formal-enemy-presence"
   ],
   "rules_evaluable": [
    "ADV-01",
@@ -37,6 +38,7 @@
    "AIM-04",
    "DEC-01",
    "DEC-02",
+   "DEC-04",
    "DEC-05",
    "ECO-01",
    "ECO-02",
@@ -103,9 +105,12 @@
    "formal": "none"
   },
   "enemy_spotted": {
-   "development": "contract",
-   "producer": "visual_analyzer (implemented with synthetic contracts; no real-video qualification)",
-   "formal": "none"
+   "development": "development",
+   "producer": "Registered official portraits; individually reviewed original native points only",
+   "formal": "option",
+   "formal_producer": "facts/reviewed_enemy.py",
+   "formal_option": "--formal-enemy-presence",
+   "formal_scope": "Reviewed points only; provisional AI labels; independently qualified=0"
   },
   "engagement_end": {
    "development": "contract",
@@ -280,9 +285,12 @@
    "formal_producer": "facts/builder.py (enemy_economy on formal events, facts/second_feature_promotion.py)"
   },
   "enemy_spotted_count": {
-   "development": "contract",
-   "producer": "visual_analyzer",
-   "formal": "none"
+   "development": "development",
+   "producer": "Registered official portraits; individually reviewed original native points only",
+   "formal": "option",
+   "formal_producer": "facts/builder.py on facts/reviewed_enemy.py formal events",
+   "formal_option": "--formal-enemy-presence",
+   "formal_scope": "Reviewed points only; provisional AI labels; independently qualified=0"
   },
   "escape_route_available": {
    "development": "none",
