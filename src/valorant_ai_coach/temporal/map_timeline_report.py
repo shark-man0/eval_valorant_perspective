@@ -16,13 +16,19 @@ def load_map_timeline(
     report_path: Path, timeline_path: Path, timeline: dict[str, Any],
 ) -> dict[str, Any]:
     """Project the measured Map sidecar onto the exact unmodified timeline."""
-    report = read_json(report_path)
+    return bind_map_timeline(read_json(report_path), file_sha(timeline_path), timeline)
+
+
+def bind_map_timeline(
+    report: dict[str, Any], timeline_sha256: str, timeline: dict[str, Any],
+) -> dict[str, Any]:
+    """The same binding for a streamed timeline whose raw JSON digest is known."""
     if (
         report.get("schema") != VERSION
         or report.get("qualified") is not False
         or report.get("formal_outputs") != 0
         or report.get("interpolated_samples") != 0
-        or report.get("timeline_sha256") != file_sha(timeline_path)
+        or report.get("timeline_sha256") != timeline_sha256
         or timeline.get("qualification") != "development_only"
         or timeline.get("formal_outputs") != 0
     ):
