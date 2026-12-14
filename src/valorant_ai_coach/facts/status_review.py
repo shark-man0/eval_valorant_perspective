@@ -159,14 +159,15 @@ class ReviewedStatusQuality:
                 raise ValueError("Status native index belongs to another source")
             bindings[sha] = {"recording_id": rid, "timeline_sha256": index["input_sha256"],
                              "index_sha256": binding["index"]["sha256"]}
-            physical_groups[sha] = (catalog.state.recordings[rid].learning or {}).get(
-                "registry_physical_match_id") or sha
+            rec = catalog.state.recordings[rid]
+            physical_groups[sha] = ((rec.learning or {}).get("registry_physical_match_id")
+                                    or getattr(rec, "physical_match_id", None) or sha)
             inputs[sha] = (index, rounds)
         if set(bindings) != set(declared.values()):
             raise ValueError("Every status source needs an exact native index")
         batches = manifest["batches"]
-        if not batches or len(batches) > 2:
-            raise ValueError("A fixed status review or one explicit expansion is required")
+        if not isinstance(batches, list) or not batches:
+            raise ValueError("Explicit fixed status review batches required")
         metrics: Counter[str] = Counter(correct=0, incorrect=0, missed=0, unknown=0,
                                         frames=0, positive_frames=0,
                                         resolved_positive_frames=0, all_correct_frames=0,

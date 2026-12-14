@@ -346,3 +346,78 @@ def test_known_negative_family_can_keep_the_literal_subtype_unknown():
     label["visible_words_top_to_bottom"] = ["マークした"]
     with pytest.raises(ValueError, match="preserve literal uncertainty"):
         review.status_agreement(prediction(), label)
+
+
+def test_unassigned_recordings_of_the_same_catalog_match_cannot_double_count(
+    tmp_path, monkeypatch,
+):
+    _, path, catalog = fixture(tmp_path, monkeypatch)
+    catalog.state.recordings["synthetic"].physical_match_id = "same-match"
+    catalog.state.recordings["second"] = SimpleNamespace(
+        split="DEVELOPMENT", source_sha256="d" * 64, learning={},
+        physical_match_id="same-match")
+    manifest = json.loads(path.read_bytes())
+    cohort = json.loads((tmp_path / "cohort.json").read_bytes())
+    case = cohort[1]
+    original = freeze_native_sample({
+        **{k: v for k, v in case["canonical_sample"].items() if k != "sample_sha256"},
+        "source_id": "second", "source_sha256": "d" * 64})
+    native = json.loads((tmp_path / "index.json").read_bytes())["native_frames"][
+        case["canonical_sample"]["sample_sha256"]]
+    native["sample"] = original
+    index = write(tmp_path / "second-index.json", {
+        "source": {"source_sha256": "d" * 64}, "input_sha256": "b" * 64,
+        "native_frames": {original["sample_sha256"]: native}})
+    second_round = {"round_no": 1, "start": {"time_sec": 120}, "end": {"time_sec": 160}}
+    rounds = write(tmp_path / "second-rounds.json", {
+        "formal_promotion": {"rounds": [second_round]}})
+    case.update(recording_id="second", sample=original, canonical_sample=original,
+                round_no=1, index_sha256=index["sha256"])
+    write(tmp_path / "cohort.json", cohort)
+    manifest["development_recordings"]["second"] = "d" * 64
+    manifest["bindings"].append({"recording_id": "second", "source_sha256": "d" * 64,
+                                 "index": index, "rounds": rounds})
+    write(path, manifest)
+    repin(tmp_path, path)
+    with pytest.raises(ValueError, match="At most one status-positive frame"):
+        review.ReviewedStatusQuality.load(path, catalog, tmp_path)
+
+
+def test_further_fixed_batches_keep_all_previous_cases_and_quality_requirements(
+    tmp_path, monkeypatch,
+):
+    _, path, catalog = fixture(tmp_path, monkeypatch)
+    manifest = json.loads(path.read_bytes())
+    original = manifest["batches"][0]
+    cases = json.loads((tmp_path / "cohort.json").read_bytes())
+    old_labels = json.loads((tmp_path / "labels.json").read_bytes())
+    batches = []
+    for start, end in ((0, 14), (14, 27), (27, 41)):
+        subset = deepcopy(cases[start:end])
+        annotations = {str(i): old_labels["annotations"][str(c["index"])]
+                       for i, c in enumerate(subset)}
+        for i, case in enumerate(subset):
+            case["index"] = i
+        batch = {"frozen_protocol": original["frozen_protocol"]}
+        batch["cohort"] = write(tmp_path / f"cohort-{start}.json", subset)
+        batch["scoring_protocol"] = write(tmp_path / f"scoring-{start}.json", {
+            "fixed_all_cases": len(subset), "cohort_sha256": batch["cohort"]["sha256"],
+            "model_protocol_sha256": batch["frozen_protocol"]["sha256"],
+            "precision_wilson95_lower_target": .90,
+            "all_correct_positive_frame_wilson95_lower_target": .90})
+        batch["labels"] = write(tmp_path / f"labels-{start}.json", {
+            **old_labels, "annotations": annotations,
+            "cohort_sha256": batch["cohort"]["sha256"],
+            "scoring_protocol_sha256": batch["scoring_protocol"]["sha256"]})
+        batch["label_pin"] = write(tmp_path / f"pin-{start}.json", {
+            "labels_sha256": batch["labels"]["sha256"],
+            "cohort_sha256": batch["cohort"]["sha256"],
+            "scoring_protocol_sha256": batch["scoring_protocol"]["sha256"],
+            "model_protocol_sha256": batch["frozen_protocol"]["sha256"],
+            "model_outputs_inspected_before_pin": False})
+        batches.append(batch)
+    manifest["batches"] = batches
+    write(path, manifest)
+    q = review.ReviewedStatusQuality.load(path, catalog, tmp_path)
+    assert q.metrics["frames"] == 41 and q.metrics["correct"] == 40
+    assert q.metrics["missed"] == 1 and len(q.points) == 40 and q.lower > .90
