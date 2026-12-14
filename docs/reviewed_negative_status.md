@@ -1,0 +1,65 @@
+# 確認済みの負のHUD効果を正式経路へ渡すオプション
+
+`--formal-status-effects` は既定で無効。個別レビュー済みの元ネイティブ画像に限り、
+確定Roundへ `tl-` の `status_effect` を追加する。FactBuilderの既存処理が
+`disadvantageous_effect_active` を生成する。ルール定義、必須Fact、既存トリガーは
+変更しない。状態異常だけでDEC-03のトリガーを作ることはない。
+
+## 品質と適用範囲
+
+レビュー元は現在のRecordingCatalogでDEVELOPMENTでなければならない。
+外部フォントから作成した固定字形bankと既定の認識パラメーターを使い、全標本の
+フルHD画像、元索引、タイムライン、確定Round、モデル出力を再照合する。
+集計値だけを受け取る形式は使わない。
+
+固定cohortの全候補を、予測閲覧前に固定したAI暫定または人手ラベルと比較する。
+候補の正解は元の矩形ごとに判定し、別の場所の負の語で誤候補を救済しない。
+候補適合率と「全候補が正しく、可視の負の語を見逃していない正例フレーム」の
+Wilson 95%下限が、両方0.90以上でなければ全体を拒否する。
+誤りを先に除外して品質を計算しない。UNKNOWNは別に数え、正式昇格から除く。
+正例は物理試合群・Roundごとに最大1点とする。
+
+過去の固定バッチと明示した追加バッチを最大2つまで照合する。
+過去に予測を閲覧した標本の再利用は独立検証ではない。レビューはprovisional、
+独立認定0件を明記し、成功しても未確認のフレームや別録画へ一般化しない。
+
+品質を通過しても、各点には次の条件を要求する。
+
+- 整数秒の元native PTS、source、索引、タイムライン、全画素が一致すること。
+  再取得画像は新しい標本として保持し、画素が異なれば元標本の本人資格を使わない。
+- 確定Roundの半開戦闘区間にあり、当該秒と次秒のSELF・ALIVE・ACTIVEがOBSERVED。
+  当該秒が元native標本を参照していること。
+- 同じ元native標本のCamera/Lifeが、証拠IDを持つ現在観測のSELF/ALIVE。
+  複数仮説、持ち越し、推論、近傍秒の状態では置き換えない。
+
+1 Roundあたり最大1 Eventとする。`affected_side=player` は本人HUDと本人観測が
+揃った点だけに付ける。正確な効果名、継続時間、付与者、非検出時の不在は推測しない。
+Eventには標本、画素、モデル、レビュー、索引、タイムラインの照合情報を残す。
+
+## 実行
+
+画像、PTS、モデル、暫定ラベル、source識別子、マニフェストはGit外に置く。
+レビューschemaは `reviewed_negative_status_v1`。各ファイル参照は `{path, sha256}`。
+`development_recordings`、各sourceの `bindings`（`index` と `rounds`）、
+`batches`（`frozen_protocol`、`scoring_protocol`、`cohort`、`labels`、`label_pin`）を保持する。
+ラベル固定証跡はモデル・cohort・採点手順のhashを結ぶ。
+
+```sh
+PYTHONPATH=src python -m valorant_ai_coach.application.timeline_evaluation evaluate \
+  --timeline PRIVATE/timeline.json --output PRIVATE/status_evaluation --match-id DEV-STATUS \
+  --database PRIVATE/app.db \
+  --formal-status-effects --formal-status-review PRIVATE/status_review.json \
+  --formal-status-catalog PRIVATE/catalog --formal-status-bank PRIVATE/font-bank
+```
+
+必要入力の不足、フラグなしの専用入力、`--no-promotion`・`--replay`との併用は拒否する。
+既存Map・敵存在・設置などのオプションと併用できる。
+`status_effect_promotion` に品質と昇格・棄権件数を残す。
+正式候補の成立と有料APIによるGOOD/IMPROVE採点は別である。
+
+## 実測状況
+
+以前の固定45画像は正例24/24、Wilson下限0.8620で品質条件未達だった。
+この失敗結果は保持する。追加の開発用6試合では、モデルと閾値を変えず、
+新しいラベルを予測閲覧前に固定して確認する。実データの品質通過と既存トリガーへの
+接続を確認するまでは、DEC-03を正式追加済みに数えない。
