@@ -335,3 +335,14 @@ def test_a_case_cannot_be_dropped_without_updating_the_fixed_denominator(tmp_pat
     repin(tmp_path, path)
     with pytest.raises(ValueError, match="Every fixed status review case"):
         review.ReviewedStatusQuality.load(path, catalog, tmp_path)
+
+
+def test_known_negative_family_can_keep_the_literal_subtype_unknown():
+    label = annotation(True)
+    label["visible_words_top_to_bottom"] = [None]
+    label["visible_negative_family_top_to_bottom"] = [True]
+    assert asdict(review.status_agreement(prediction(), label)) == {
+        "correct": 1, "incorrect": 0, "missed": 0, "unknown": 0}
+    label["visible_words_top_to_bottom"] = ["マークした"]
+    with pytest.raises(ValueError, match="preserve literal uncertainty"):
+        review.status_agreement(prediction(), label)

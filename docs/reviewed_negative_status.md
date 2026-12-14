@@ -43,6 +43,9 @@ Eventには標本、画素、モデル、レビュー、索引、タイムライ
 `development_recordings`、各sourceの `bindings`（`index` と `rounds`）、
 `batches`（`frozen_protocol`、`scoring_protocol`、`cohort`、`labels`、`label_pin`）を保持する。
 ラベル固定証跡はモデル・cohort・採点手順のhashを結ぶ。
+語名が読めず負の語群だけ判別できる場合は、可視語をUNKNOWNに保ち、別の
+`visible_negative_family_top_to_bottom` に語群のラベルを記録する。
+正確な語名が既知の場合は、その語と矛盾する語群ラベルを拒否する。
 
 ```sh
 PYTHONPATH=src python -m valorant_ai_coach.application.timeline_evaluation evaluate \
@@ -60,6 +63,8 @@ PYTHONPATH=src python -m valorant_ai_coach.application.timeline_evaluation evalu
 ## 実測状況
 
 以前の固定45画像は正例24/24、Wilson下限0.8620で品質条件未達だった。
-この失敗結果は保持する。追加の開発用6試合では、モデルと閾値を変えず、
-新しいラベルを予測閲覧前に固定して確認する。実データの品質通過と既存トリガーへの
+この失敗結果は保持する。追加の開発用録画を確認する場合も、モデルと閾値を固定し、
+新しいラベルを予測閲覧前に固定する。後続の開発測定は
+[PR #236](https://github.com/shark-man0/eval_valorant_perspective/pull/236) に記録する。
+実データの品質通過と既存トリガーへの
 接続を確認するまでは、DEC-03を正式追加済みに数えない。

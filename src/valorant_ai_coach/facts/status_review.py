@@ -52,6 +52,14 @@ def status_agreement(result: dict[str, Any], label: dict[str, Any]) -> StatusAgr
     if not isinstance(visible, list) or any(w is not None and not isinstance(w, str)
                                             for w in visible):
         raise ValueError("Visible status words or explicit UNKNOWN required")
+    families = label.get("visible_negative_family_top_to_bottom")
+    if families is None:
+        families = [None if word is None else word in LABELS for word in visible]
+    if (not isinstance(families, list) or len(families) != len(visible)
+            or any(value is not None and type(value) is not bool for value in families)
+            or any(word is not None and family is not (word in LABELS)
+                   for word, family in zip(visible, families, strict=True))):
+        raise ValueError("Visible family labels must preserve literal uncertainty")
     proposals = label["proposals"]
     by_box = {}
     for row in proposals:
@@ -83,7 +91,7 @@ def status_agreement(result: dict[str, Any], label: dict[str, Any]) -> StatusAgr
             correct += 1
         else:
             incorrect += 1
-    missed = sum(w in LABELS for w in visible) - correct
+    missed = sum(family is True for family in families) - correct
     if missed < 0:
         raise ValueError("Status candidates exceed the visible negative-word annotations")
     return StatusAgreement(correct, incorrect, missed, unknown)
