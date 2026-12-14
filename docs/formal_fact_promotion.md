@@ -470,3 +470,10 @@ API評価の候補になった件数とGOOD/IMPROVEの採点、独立認定は�
 
 2026-12-11の採用範囲、25試合の比較、残りの入力課題は
 [正式Map位置のオプション](formal_map_positions.md) にまとめた。
+
+
+## 確認済みの敵存在（任意）
+
+`--formal-enemy-presence` の証拠条件、暫定ラベルの限界、入力形式は
+[確認済みの敵存在](reviewed_enemy_presence.md)を参照。
+未確認の時刻や別録画には一般化しない。

@@ -46,6 +46,7 @@ from typing import Any, Protocol
 
 from valorant_ai_coach.facts import FactBuilder
 from valorant_ai_coach.facts.formal_map_position import FormalMapPositionPromoter
+from valorant_ai_coach.facts.reviewed_enemy import ReviewedEnemyPromoter
 from valorant_ai_coach.facts.second_feature_promotion import (
     SecondFeaturePromoter,
     load_frame_refs,
@@ -256,6 +257,7 @@ class TimelineEvaluation:
     spike_plant: dict[str, Any] | None = None
     save_context: dict[str, Any] | None = None
     map_position: dict[str, Any] | None = None
+    enemy_observations: dict[str, Any] | None = None
 
 
 # ----------------------------------------------------------------- segmentation
@@ -756,6 +758,7 @@ def evaluate_timeline(
     spike_audio_cues: bool = False,
     save_economy_context: bool = False,
     map_position_promoter: FormalMapPositionPromoter | None = None,
+    enemy_observation_promoter: ReviewedEnemyPromoter | None = None,
 ) -> TimelineEvaluation:
     _require_development_bundle(bundle)
     if not _SAFE_ID.match(match_id):
@@ -777,6 +780,9 @@ def evaluate_timeline(
         raise TimelineEvaluationError("経済状況の昇格には共通タイムラインの昇格が必要です")
     if map_position_promoter is not None and promoter is None:
         raise TimelineEvaluationError("Mapの昇格には確定Roundの昇格が必要です")
+    if enemy_observation_promoter is not None and promoter is None:
+        raise TimelineEvaluationError("敵観測の昇格には確定Roundの昇格が必要です")
+    enemy_report: dict[str, Any] | None = None
     map_report: dict[str, Any] | None = None
     save_report: dict[str, Any] | None = None
     plant_report: dict[str, Any] | None = None
@@ -809,6 +815,8 @@ def evaluate_timeline(
                 rows_sha256=plant_sha256,
                 audio_view=view if spike_audio_cues else None,
             ).to_dict()
+        if enemy_observation_promoter is not None:
+            enemy_report = enemy_observation_promoter.augment(bundle, promotion)
         rounds = formal_rounds(rounds, promotion, view)
         if map_position_promoter is not None:
             map_items, map_report = map_position_promoter.promote(bundle, promotion)
@@ -854,6 +862,7 @@ def evaluate_timeline(
         spike_plant=plant_report,
         save_context=save_report,
         map_position=map_report,
+        enemy_observations=enemy_report,
     )
 
 
@@ -1118,6 +1127,7 @@ def build_report(
         "spike_plant_promotion": evaluation.spike_plant,
         "save_context_promotion": evaluation.save_context,
         "map_position_promotion": evaluation.map_position,
+        "enemy_observation_promotion": evaluation.enemy_observations,
         "scorability": scorability(evaluation),
         "result_tiers": result_tiers,
         "formal_input_counts": {
@@ -1424,33 +1434,60 @@ def run(
     formal_map_evidence_path: Path | None = None,
     formal_map_review_path: Path | None = None,
     formal_map_catalog_path: Path | None = None,
+    formal_enemy_presence: bool = False,
+    formal_enemy_review_path: Path | None = None,
+    formal_enemy_catalog_path: Path | None = None,
+    formal_enemy_assets_path: Path | None = None,
 ) -> dict[str, Any]:
     formal_paths = (formal_map_report_path, formal_map_candidates_path,
                     formal_map_evidence_path, formal_map_review_path, formal_map_catalog_path)
-    map_promoter = None
-    if formal_map_positions:
-        if (not all(formal_paths) or timeline_path is None or replay_path is not None
+    enemy_paths = (formal_enemy_review_path, formal_enemy_catalog_path, formal_enemy_assets_path)
+    if formal_enemy_presence:
+        if (not all(enemy_paths) or timeline_path is None or replay_path is not None
                 or not promote):
             raise TimelineEvaluationError(
-                "正式Mapにはtimeline、report、candidates、evidence、review、catalogと昇格が必要です")
+                "正式敵観測にはtimeline、review、catalog、assetsと昇格が必要です")
+    elif any(enemy_paths):
+        raise TimelineEvaluationError("正式敵観測の入力には --formal-enemy-presence が必要です")
+    if not formal_map_positions and any(formal_paths):
+        raise TimelineEvaluationError("正式Mapの入力には --formal-map-positions が必要です")
+    if formal_map_positions and (not all(formal_paths) or timeline_path is None
+                                 or replay_path is not None or not promote):
+        raise TimelineEvaluationError(
+            "正式Mapにはtimeline、report、candidates、evidence、review、catalogと昇格が必要です")
+    map_promoter = None
+    enemy_promoter = None
+    if formal_map_positions or formal_enemy_presence:
+        from valorant_ai_coach.temporal.lean_bundle import load_lean_bundle
+
+        assert timeline_path is not None
+        bundle, timeline_digest = load_lean_bundle(timeline_path)
+    else:
+        bundle = load_bundle(timeline_path, replay_path, lean=True)
+    if formal_map_positions:
         from valorant_ai_coach.facts.map_review import ReviewedMapQuality
         from valorant_ai_coach.recordings.catalog import RecordingCatalog
-        from valorant_ai_coach.temporal.lean_bundle import load_lean_bundle
 
         assert formal_map_report_path is not None and formal_map_candidates_path is not None
         assert formal_map_evidence_path is not None and formal_map_review_path is not None
         assert formal_map_catalog_path is not None
-        bundle, timeline_digest = load_lean_bundle(timeline_path)
         quality = ReviewedMapQuality.load(
             formal_map_review_path, RecordingCatalog(formal_map_catalog_path))
         map_promoter = FormalMapPositionPromoter.load(
             report_path=formal_map_report_path, candidates_path=formal_map_candidates_path,
             evidence_path=formal_map_evidence_path, quality=quality,
             timeline_sha256=timeline_digest, bundle=bundle)
-    else:
-        if any(formal_paths):
-            raise TimelineEvaluationError("正式Mapの入力には --formal-map-positions が必要です")
-        bundle = load_bundle(timeline_path, replay_path, lean=True)
+    if formal_enemy_presence:
+        from valorant_ai_coach.facts.enemy_review import ReviewedEnemyQuality
+        from valorant_ai_coach.knowledge.assets import ReferenceAssets
+        from valorant_ai_coach.recordings.catalog import RecordingCatalog
+
+        assert formal_enemy_review_path is not None and formal_enemy_catalog_path is not None
+        assert formal_enemy_assets_path is not None
+        enemy_quality = ReviewedEnemyQuality.load(
+            formal_enemy_review_path, RecordingCatalog(formal_enemy_catalog_path),
+            ReferenceAssets.load(formal_enemy_assets_path))
+        enemy_promoter = ReviewedEnemyPromoter(enemy_quality, timeline_digest)
     _require_development_bundle(bundle)
     if output.exists():
         raise TimelineEvaluationError("新しい出力ディレクトリを指定してください")
@@ -1538,6 +1575,7 @@ def run(
         spike_audio_cues=spike_audio_cues,
         save_economy_context=save_economy_context,
         map_position_promoter=map_promoter,
+        enemy_observation_promoter=enemy_promoter,
     )
     stored_view = None
     if database is not None:
@@ -1657,6 +1695,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     evaluate.add_argument("--formal-map-evidence", type=Path)
     evaluate.add_argument("--formal-map-review", type=Path)
     evaluate.add_argument("--formal-map-catalog", type=Path)
+    evaluate.add_argument("--formal-enemy-presence", action="store_true",
+                          help="画素・暫定ラベルを照合済みの敵存在だけ明示的に正式昇格する")
+    evaluate.add_argument("--formal-enemy-review", type=Path)
+    evaluate.add_argument("--formal-enemy-catalog", type=Path)
+    evaluate.add_argument("--formal-enemy-assets", type=Path)
     evaluate.add_argument("--spike-plant", type=Path,
                           help="scripts/audio/spike_audio.py run の Round 表（設置の昇格、試験用）")
     evaluate.add_argument("--spike-plant-context", type=Path,
@@ -1701,6 +1744,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         formal_map_evidence_path=args.formal_map_evidence,
         formal_map_review_path=args.formal_map_review,
         formal_map_catalog_path=args.formal_map_catalog,
+        formal_enemy_presence=args.formal_enemy_presence,
+        formal_enemy_review_path=args.formal_enemy_review,
+        formal_enemy_catalog_path=args.formal_enemy_catalog,
+        formal_enemy_assets_path=args.formal_enemy_assets,
     )
     print(
         json.dumps(

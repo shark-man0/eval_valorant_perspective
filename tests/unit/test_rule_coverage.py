@@ -60,6 +60,7 @@ def test_formal_count_is_the_official_number() -> None:
     assert options["INFO-02"] == ("--spike-plant --spike-audio-cues",)
     assert options["ECO-02"] == ("--save-economy-context",)
     assert options["POS-01"] == ("--formal-map-positions",)
+    assert options["DEC-04"] == ("--formal-enemy-presence",)
     assert options["ADV-07"] == ("--formal-map-positions", "--save-economy-context")
     assert summarize(rows, "formal")["none"] == 44 - info["formal_evaluable"]
 
