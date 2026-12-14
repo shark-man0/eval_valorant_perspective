@@ -1,18 +1,20 @@
 # Remaining visual rule inputs
 
 These optional development readers support investigation of MOV-01,
-PEEK-01/02/04/05 and DEC-03/04. They do **not** add formally supported rules.
+PEEK-01/02/04/05 and DEC-03/04. The probe itself adds no formally supported rules.
+A separate, default-off [reviewed enemy presence option](reviewed_enemy_presence.md)
+now connects individually reviewed original points for DEC-04.
 Ally reading and TEAM-02/ADV-05/ADV-04 are outside this change.
 
 | Rules | Input added or available | Evidence still needed before formal use |
 | --- | --- | --- |
-| DEC-04 | Registered minimap red proposals matched to pinned official portraits | Better semantic precision, temporal evidence, exact shared-state admission |
+| DEC-04 | Registered minimap red proposals matched to pinned official portraits | Formal use is limited to individually reviewed original points admitted by the separate option; other points remain candidates |
 | DEC-03 | Literal negative HUD badges read by two fixed Japanese OCR models | Independent positive episodes, acceptable precision/abstention, native ownership and temporal support |
 | MOV-01 | Native magazine/reserve observations and conservative magazine-drop intervals | Native weapon identity, validated movement at the shot interval, native own-view admission |
 | PEEK-01/02/05 | Every native frame can be retained for world-view review | A qualified cover-exit/reveal detector; movement followed by firing alone is insufficient |
 | PEEK-04 | Native world-view evidence can be retained | Observed firing-direction exposure; minimap branches or 2D floor rays are not three proven firing directions |
 
-No trigger, required predicate, scoring policy, or application promoter changes.
+The readers do not change triggers, required predicates or scoring policies.
 The existing unqualified movement/peek heuristic remains disabled.
 
 ## Readers
