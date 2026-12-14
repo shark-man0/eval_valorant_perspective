@@ -10,7 +10,12 @@ A sample counts as showing the icon when the centre box is filled with red
 (``spike_icon_shaped``); the same rule the per-round context uses. As there, a
 single frame is not enough: only runs of at least ``MIN_RUN`` measured samples,
 each at most ``RUN_GAP`` seconds from the last, give rows. Each such sample is
-an ``active`` claim (the spike is planted only in the combat phase).
+an ``active`` claim (the spike is planted only in the combat phase), supplied as
+an unqualified Round claim: the timeline projects it onto seconds it left
+unobserved, after its own inference. Used as a measured anchor instead, the claim
+let ACTIVE carry across the score update after the plant, and the short clock
+readings of the result and the next purchase phase then continued it (an overtime
+purchase phase of 28 s became ACTIVE on one DEVELOPMENT recording).
 
 DEVELOPMENT check (2026-12-14): on 13 DEVELOPMENT recordings with provisional frame
 labels, 45 labelled frames showed the icon and all 45 were labelled ACTIVE; no
@@ -111,7 +116,9 @@ def spike_rows(measured: list[tuple[dict[str, Any], dict[str, Any]]]) -> dict[st
             producer=producer,
             signals=["active"],
             raw={"spike_icon": m, "qualified": False, "formal_outputs": 0},
-            context={"stream_kind": "spike_icon"},
+            # A research Round claim: projected onto unobserved seconds only, after
+            # the lifecycle inference, so it cannot anchor or extend other phases.
+            context={"stream_kind": "spike_icon", "unqualified_round_model": True},
         ))
     return {"version": VERSION, "bindings": bindings, "counts": counts,
             "observations": rows, "qualified": False, "formal_outputs": 0}
