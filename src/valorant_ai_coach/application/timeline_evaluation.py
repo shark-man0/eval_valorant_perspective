@@ -45,6 +45,7 @@ from threading import Event
 from typing import Any, Protocol
 
 from valorant_ai_coach.facts import FactBuilder
+from valorant_ai_coach.facts.formal_map_position import FormalMapPositionPromoter
 from valorant_ai_coach.facts.second_feature_promotion import (
     SecondFeaturePromoter,
     load_frame_refs,
@@ -138,6 +139,23 @@ class NoFactProvider:
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         del bundle, round_
         return [], []
+
+
+class MapFactProvider:
+    """Add approved Map observations while preserving any existing provider."""
+
+    def __init__(self, base: FactProvider | None,
+                 items: dict[int, dict[str, list[dict[str, Any]]]]) -> None:
+        self.base = base or NoFactProvider()
+        self.items = items
+
+    def facts_for(self, bundle: Mapping[str, Any], round_: TimelineRound,
+                  ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        events, facts = self.base.facts_for(bundle, round_)
+        extra = self.items.get(round_.round_no) if round_.confirmed else None
+        if extra is None:
+            return events, facts
+        return [*events, *extra["events"]], [*facts, *extra["facts"]]
 
 
 _EVENT_TYPES: frozenset[str] = frozenset(
@@ -237,6 +255,7 @@ class TimelineEvaluation:
     second_features: dict[str, Any] | None = None
     spike_plant: dict[str, Any] | None = None
     save_context: dict[str, Any] | None = None
+    map_position: dict[str, Any] | None = None
 
 
 # ----------------------------------------------------------------- segmentation
@@ -736,6 +755,7 @@ def evaluate_timeline(
     spike_plant_policy: Path | None = None,
     spike_audio_cues: bool = False,
     save_economy_context: bool = False,
+    map_position_promoter: FormalMapPositionPromoter | None = None,
 ) -> TimelineEvaluation:
     _require_development_bundle(bundle)
     if not _SAFE_ID.match(match_id):
@@ -755,6 +775,9 @@ def evaluate_timeline(
         raise TimelineEvaluationError("電子音Eventには設置と音の入力が必要です")
     if save_economy_context and promoter is None:
         raise TimelineEvaluationError("経済状況の昇格には共通タイムラインの昇格が必要です")
+    if map_position_promoter is not None and promoter is None:
+        raise TimelineEvaluationError("Mapの昇格には確定Roundの昇格が必要です")
+    map_report: dict[str, Any] | None = None
     save_report: dict[str, Any] | None = None
     plant_report: dict[str, Any] | None = None
     if promoter is not None:
@@ -787,6 +810,9 @@ def evaluate_timeline(
                 audio_view=view if spike_audio_cues else None,
             ).to_dict()
         rounds = formal_rounds(rounds, promotion, view)
+        if map_position_promoter is not None:
+            map_items, map_report = map_position_promoter.promote(bundle, promotion)
+            fact_provider = MapFactProvider(fact_provider, map_items)
     packages = tuple(
         build_round_package(
             bundle, item, match_id=match_id, source_video=source_video,
@@ -827,6 +853,7 @@ def evaluate_timeline(
         second_features=feature_report,
         spike_plant=plant_report,
         save_context=save_report,
+        map_position=map_report,
     )
 
 
@@ -1090,6 +1117,7 @@ def build_report(
         "second_feature_promotion": evaluation.second_features,
         "spike_plant_promotion": evaluation.spike_plant,
         "save_context_promotion": evaluation.save_context,
+        "map_position_promotion": evaluation.map_position,
         "scorability": scorability(evaluation),
         "result_tiers": result_tiers,
         "formal_input_counts": {
@@ -1390,8 +1418,39 @@ def run(
     spike_plant_context_path: Path | None = None,
     spike_audio_cues: bool = False,
     save_economy_context: bool = False,
+    formal_map_positions: bool = False,
+    formal_map_report_path: Path | None = None,
+    formal_map_candidates_path: Path | None = None,
+    formal_map_evidence_path: Path | None = None,
+    formal_map_review_path: Path | None = None,
+    formal_map_catalog_path: Path | None = None,
 ) -> dict[str, Any]:
-    bundle = load_bundle(timeline_path, replay_path, lean=True)
+    formal_paths = (formal_map_report_path, formal_map_candidates_path,
+                    formal_map_evidence_path, formal_map_review_path, formal_map_catalog_path)
+    map_promoter = None
+    if formal_map_positions:
+        if (not all(formal_paths) or timeline_path is None or replay_path is not None
+                or not promote):
+            raise TimelineEvaluationError(
+                "正式Mapにはtimeline、report、candidates、evidence、review、catalogと昇格が必要です")
+        from valorant_ai_coach.facts.map_review import ReviewedMapQuality
+        from valorant_ai_coach.recordings.catalog import RecordingCatalog
+        from valorant_ai_coach.temporal.lean_bundle import load_lean_bundle
+
+        assert formal_map_report_path is not None and formal_map_candidates_path is not None
+        assert formal_map_evidence_path is not None and formal_map_review_path is not None
+        assert formal_map_catalog_path is not None
+        bundle, timeline_digest = load_lean_bundle(timeline_path)
+        quality = ReviewedMapQuality.load(
+            formal_map_review_path, RecordingCatalog(formal_map_catalog_path))
+        map_promoter = FormalMapPositionPromoter.load(
+            report_path=formal_map_report_path, candidates_path=formal_map_candidates_path,
+            evidence_path=formal_map_evidence_path, quality=quality,
+            timeline_sha256=timeline_digest, bundle=bundle)
+    else:
+        if any(formal_paths):
+            raise TimelineEvaluationError("正式Mapの入力には --formal-map-positions が必要です")
+        bundle = load_bundle(timeline_path, replay_path, lean=True)
     _require_development_bundle(bundle)
     if output.exists():
         raise TimelineEvaluationError("新しい出力ディレクトリを指定してください")
@@ -1478,6 +1537,7 @@ def run(
         spike_plant_policy=promotion_policy,
         spike_audio_cues=spike_audio_cues,
         save_economy_context=save_economy_context,
+        map_position_promoter=map_promoter,
     )
     stored_view = None
     if database is not None:
@@ -1590,6 +1650,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                           help="--development-map-report から作った開発用Map位置候補（v2）")
     evaluate.add_argument("--development-map-facts", type=Path,
                           help="開発用評価経路に渡すMap位置候補（正式経路には使わない）")
+    evaluate.add_argument("--formal-map-positions", action="store_true",
+                          help="品質確認済み・各位置の画素一致を満たすMapだけ正式昇格する")
+    evaluate.add_argument("--formal-map-report", type=Path)
+    evaluate.add_argument("--formal-map-candidates", type=Path)
+    evaluate.add_argument("--formal-map-evidence", type=Path)
+    evaluate.add_argument("--formal-map-review", type=Path)
+    evaluate.add_argument("--formal-map-catalog", type=Path)
     evaluate.add_argument("--spike-plant", type=Path,
                           help="scripts/audio/spike_audio.py run の Round 表（設置の昇格、試験用）")
     evaluate.add_argument("--spike-plant-context", type=Path,
@@ -1628,6 +1695,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         spike_plant_context_path=args.spike_plant_context,
         spike_audio_cues=args.spike_audio_cues,
         save_economy_context=args.save_economy_context,
+        formal_map_positions=args.formal_map_positions,
+        formal_map_report_path=args.formal_map_report,
+        formal_map_candidates_path=args.formal_map_candidates,
+        formal_map_evidence_path=args.formal_map_evidence,
+        formal_map_review_path=args.formal_map_review,
+        formal_map_catalog_path=args.formal_map_catalog,
     )
     print(
         json.dumps(

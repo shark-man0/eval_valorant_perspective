@@ -5,8 +5,8 @@
 「何ルール成立したか」は **正式経路で評価できるルール数** の1つだけで言う。
 
 - 正式経路で評価できる：トリガーの Event のうち1つ以上と、必須 Fact のすべてを、正式経路が `tl-` の Event・Fact として昇格させる。`config/rule_producer_status_v2.json` の `formal` 欄（`none` / `option` / `default`）から `rules/coverage.py` が数える。`option` は、計測や評価で明示的なオプション（例 `--spike-plant`）を渡したときだけ昇格する入力。
-- 現在の値：**26/44**（既定 21・オプションが要るもの 5）。main 93f4fcc（PR #225）時点。オプションが要るのは、POS-04・OBJ-03・DEC-05（`--spike-plant`）、INFO-02（`--spike-plant --spike-audio-cues`）、ECO-02（`--save-economy-context`）。
-- 実録画での確認：`formal_measurement` に最後の計測（`scripts/measure_formal_promotion.py`）を記録する。単体テストが「コードから数えた一覧＝記録した計測の一覧」を確かめるので、正式経路の数を動かす変更は、同じ差分で `formal` 欄と計測の記録を更新する。計測できない場合は `formal_measurement.unmeasured` にルールと理由を書く。
+- 現在の値：**34/44**（既定 21・オプションが要るもの 13）。2026-12-11 の開発用25試合・確定371Roundの比較で、既存26件にMap由来7件とADV-07が加わった。既存のオプション5件に加え、MOV-03/04・POS-01/03・INFO-04・ROLE-06/08には `--formal-map-positions`、ADV-07には同オプションと `--save-economy-context` が必要。証拠と適用範囲は [正式Map位置のオプション](formal_map_positions.md) を参照。
+- 実録画での確認：`formal_measurement` に最後の計測の実装コミット、入力、オプション、評価可能なルール一覧を記録する。今回のMap比較は、同じ `evaluate_timeline` と `scorability` を呼ぶ非公開ラッパーで再実行した。単体テストが「コードから数えた一覧＝記録した計測の一覧」を確かめるので、正式経路の数を動かす変更は、同じ差分で `formal` 欄と計測の記録を更新する。計測できない場合は `formal_measurement.unmeasured` にルールと理由を書く。
 - 以前の「開発観測22」は、開発用の経路で入力が観測できたかという別の物差しで、正式な数ではない。参考として `development` 欄に残す。v1 にあった `before` と `baseline_commit` はやめた。差分は git で比べる。
 
 ```sh
@@ -18,9 +18,9 @@ PYTHONPATH=src python3 scripts/rules/rule_coverage_report.py \
     --options spike-plant spike-audio-cues save-economy-context --record
 ```
 
-計測の結果は `measure_formal_promotion.py` の `scorability_per_rule` で、確定Roundに `ready_for_api` か `deterministic_decided` が1回以上あったルールを数える（Map 候補を渡したときの `rules_evaluable.formal` と同じ判定）。
+計測の結果は `scorability` を集計した `scorability_per_rule` で、確定Roundに `ready_for_api` か `deterministic_decided` が1回以上あったルールを数える（Map 候補を渡したときの `rules_evaluable.formal` と同じ判定）。
 
-以下の節は Issue #32 当時の記録で、「開発観測」の数は参考値。
+以下の節は Issue #32 当時の記録で、「開発観測」の数は参考値。生成器や正式昇格の説明も当時のもので、現行のMapオプションは上記の文書と `formal` 欄を正本とする。
 
 44ルールそれぞれについて、トリガーとなるイベントと必須の状態（Fact）が実動画で観測できるかを、コードから機械的に集計できるようにした。あわせて、外部知識（#96）を使う読み取り器で不足していた入力を増やし、実動画で評価候補が出るルールを増やした。
 
