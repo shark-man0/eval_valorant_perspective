@@ -28,6 +28,7 @@ from valorant_ai_coach.temporal.evidence import freeze_native_sample
 from valorant_ai_coach.temporal.relative_minimap_motion import relative_minimap_displacement
 from valorant_ai_coach.video.native import decode_native_window
 from valorant_ai_coach.visual.minimap_enemy_candidates import inspect_red_portraits
+from valorant_ai_coach.visual.native_rule_readers import NativeRuleReaders, ReaderOptions
 
 BASE = Fraction(1, 15360)
 STEP = 3072
@@ -41,7 +42,10 @@ def read_bgr_bytes(raw: bytes) -> NDArray[np.uint8] | None:
 def implementation_fingerprint() -> dict[str, str]:
     paths = {"probe": Path(__file__)}
     for name in ("visual.minimap_enemy_candidates", "temporal.relative_minimap_motion",
-                 "hud.minimap_obscuration", "temporal.map_self_ring", "video.native"):
+                 "hud.minimap_obscuration", "temporal.map_self_ring", "video.native",
+                 "visual.native_rule_readers", "visual.enemy_portraits", "hud.status_badges",
+                 "hud.native_ammo", "temporal.map_canonical_pass", "temporal.map_direct_recorder",
+                 "knowledge.assets"):
         path = import_module(f"valorant_ai_coach.{name}").__file__
         if path is None:
             raise ValueError("Reader implementation is unavailable")
@@ -70,7 +74,8 @@ def require_private_new_output(output: Path) -> None:
 
 def probe(*, catalog_path: Path, recording_id: str, index_path: Path, start: int,
           seconds: int, output: Path, normal_image: Path | None = None,
-          normal_sample: str | None = None) -> dict[str, Any]:
+          normal_sample: str | None = None, reader_options: ReaderOptions | None = None,
+          dense_native: bool = False) -> dict[str, Any]:
     if type(start) is not int or start < 0 or type(seconds) is not int or seconds not in (1, 2):
         raise ValueError("An integer start and a bounded 1/2-second window are required")
     catalog = RecordingCatalog(catalog_path)
@@ -82,6 +87,9 @@ def probe(*, catalog_path: Path, recording_id: str, index_path: Path, start: int
     index = json.loads(index_bytes)
     if index["source"]["source_sha256"] != recording.source_sha256:
         raise ValueError("Native index and catalog source differ")
+    readers = NativeRuleReaders(reader_options or ReaderOptions(),
+                                source_sha256=recording.source_sha256,
+                                timeline_sha256=index["input_sha256"])
     canonical: dict[int, str] = {}
     for native_row in index["native_frames"].values():
         sample = native_row["sample"]
@@ -141,7 +149,7 @@ def probe(*, catalog_path: Path, recording_id: str, index_path: Path, start: int
                    for tick in endpoints):
             raise ValueError("Original canonical endpoint pixels were not reproduced")
         for frame in frames:
-            if frame.time_base != BASE or frame.pts_ticks % STEP:
+            if frame.time_base != BASE or (not dense_native and frame.pts_ticks % STEP):
                 continue
             raw = frame.path.read_bytes()
             image = read_bgr_bytes(raw)
@@ -165,6 +173,7 @@ def probe(*, catalog_path: Path, recording_id: str, index_path: Path, start: int
                 "native_camera_state": "UNVERIFIED", "motion_state": "UNKNOWN",
             }
             if eligible:
+                row.update(readers.inspect(image))
                 if normal is None:
                     normal = image
                 roi = image[48:475, 20:475]
@@ -172,12 +181,13 @@ def probe(*, catalog_path: Path, recording_id: str, index_path: Path, start: int
                 row["map_obscuration"] = inspect_minimap_obscuration(normal, image)
                 counts["red_portrait_proposals"] += row["red_portraits"]["passing_pixel_checks"]
                 counts["obscuration_candidates"] += row["map_obscuration"]["status"] == "CANDIDATE"
-                if previous is not None and frame.pts_ticks - previous[0] == STEP:
-                    motion = relative_minimap_displacement(previous[1], roi)
-                    pairs.append({"before_tick": previous[0], "after_tick": frame.pts_ticks,
-                                  "measurement": motion})
-                    counts[f"motion_{motion['status'].lower()}"] += 1
-                previous = (frame.pts_ticks, roi)
+                if frame.pts_ticks % STEP == 0:
+                    if previous is not None and frame.pts_ticks - previous[0] == STEP:
+                        motion = relative_minimap_displacement(previous[1], roi)
+                        pairs.append({"before_tick": previous[0], "after_tick": frame.pts_ticks,
+                                      "measurement": motion})
+                        counts[f"motion_{motion['status'].lower()}"] += 1
+                    previous = (frame.pts_ticks, roi)
             else:
                 row["reason"] = "not_bracketing_own_live_active_observed"
                 counts["ineligible_frames"] += 1
@@ -192,6 +202,8 @@ def probe(*, catalog_path: Path, recording_id: str, index_path: Path, start: int
         "source_sha256": recording.source_sha256, "timeline_sha256": index["input_sha256"],
         "index_sha256": hashlib.sha256(index_bytes).hexdigest(),
         "decoder_sha256": decoder_sha, "implementation_sha256": pins,
+        "optional_reader_input_sha256": readers.input_pins,
+        "sampling": "all_native_frames" if dense_native else "native_0.2_second_points",
         "normal_reference": normal_reference,
         "qualification": "development_only", "formal_outputs": 0,
         "independently_qualified": 0, "native_camera_qualification": "UNVERIFIED",
@@ -212,11 +224,22 @@ def main() -> int:
     parser.add_argument("--seconds", type=int, choices=(1, 2), default=1)
     parser.add_argument("--normal-image", type=Path)
     parser.add_argument("--normal-sample")
+    parser.add_argument("--dense-native", action="store_true",
+                        help="Retain every native frame for shot/peek review (still unqualified)")
+    for name in ("enemy-assets", "enemy-report", "enemy-atlas", "tesseract", "status-fast",
+                 "status-best", "ammo-model"):
+        parser.add_argument(f"--{name}", type=Path)
     args = parser.parse_args()
     print(json.dumps(probe(catalog_path=args.catalog, recording_id=args.recording,
                            index_path=args.index, start=args.start,
                            seconds=args.seconds, output=args.output,
-                           normal_image=args.normal_image, normal_sample=args.normal_sample)))
+                           normal_image=args.normal_image, normal_sample=args.normal_sample,
+                           dense_native=args.dense_native,
+                           reader_options=ReaderOptions(
+                               enemy_assets=args.enemy_assets, enemy_report=args.enemy_report,
+                               enemy_atlas=args.enemy_atlas, tesseract=args.tesseract,
+                               status_fast=args.status_fast, status_best=args.status_best,
+                               ammo_model=args.ammo_model))))
     return 0
 
 
