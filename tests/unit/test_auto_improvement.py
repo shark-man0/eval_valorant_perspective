@@ -413,3 +413,42 @@ def test_a_rejection_is_decided_again_when_validation_grows(tmp_path: Path) -> N
     assert second["status"] == "adopted"
     assert ModelRegistry(tmp_path / "models").versions[first["candidate"]].metrics[
         "validation_accuracy"] == second["candidate_metrics"]["validation_accuracy"]
+
+
+def test_exports_run_side_by_side_and_digests_are_remembered(tmp_path: Path) -> None:
+    from valorant_ai_coach.learning import temporal_tuning as tt
+    from valorant_ai_coach.temporal import application
+
+    video = tmp_path / "video"
+    video.write_bytes(b"x" * 10)
+    calls = []
+    original = application.file_sha
+    try:
+        application.file_sha = lambda path: calls.append(path) or "d"
+        with tt._remembered_digests():
+            assert application.file_sha(video) == application.file_sha(video) == "d"
+        assert len(calls) == 1
+        video.write_bytes(b"y" * 11)
+        with tt._remembered_digests():
+            application.file_sha(video)
+        assert len(calls) == 2
+    finally:
+        application.file_sha = original
+
+    labels = tmp_path / "labels.csv"
+    labels.write_text("recording_id,second,round\na,0,ACTIVE\nb,0,ACTIVE\n", encoding="utf-8")
+    task = TemporalThresholdTask(labels=labels, runner=_ParallelRunner(), ready=lambda r: True,
+                                 cache=tmp_path / "cache", workers=2)
+    items = [Item("a", "m1", "TRAIN"), Item("b", "m2", "TRAIN")]
+    assert task.measure({}, items)["round_accuracy"] == 1.0
+    assert task._pool is not None
+    task._pool.shutdown()
+
+
+class _ParallelRunner:
+    """Picklable fake export for the process pool."""
+
+    def __call__(self, rid: str, output: Path) -> Path:
+        path = output / "timeline_1s_PRIVATE.csv"
+        _write_states(path, ["ACTIVE"])
+        return path

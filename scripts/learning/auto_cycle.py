@@ -14,7 +14,8 @@ where its inputs are. A task without a section is skipped::
      "tasks": {
       "spike_site_audio": {"tones": "...", "round_context": "...", "trajectories": "...",
                            "views": null, "spectate": null, "baseline_model": null},
-      "temporal_thresholds": {"runs": "...", "policy": "...", "labels": "..."},
+      "temporal_thresholds": {"runs": "...", "policy": "...", "labels": "...",
+                              "workers": 2},
       "portrait_identity": {"workspace": "...", "cache": null}
      }
     }
@@ -76,7 +77,8 @@ def build_tasks(config: dict[str, Any], workspace: Path, only: set[str] | None) 
             tasks.append(TemporalThresholdTask(
                 labels=_path(section["labels"]), runner=runner, ready=runner.ready,
                 cache=workspace / "cache" / "temporal_thresholds",
-                start=load_values(active) if active.exists() else None))
+                start=load_values(active) if active.exists() else None,
+                workers=int(section.get("workers", 1))))
         elif name == "portrait_identity":
             from valorant_ai_coach.learning.portrait_task import PortraitIdentityTask
 
