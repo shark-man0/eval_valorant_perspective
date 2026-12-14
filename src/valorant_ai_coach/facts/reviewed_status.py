@@ -71,6 +71,7 @@ class ReviewedStatusPromoter:
                     "native_pixel_sha256": point.sample["native_pixel_sha256"],
                     "native_index_sha256": point.index_sha256,
                     "reader_model_sha256": self.quality.model_sha256,
+                    "status_word_scope": self.quality.word_scope,
                     "quality_review_sha256": self.quality.receipt_sha256,
                     "quality_label_source": self.quality.label_source,
                     "independently_qualified": 0,
@@ -80,6 +81,7 @@ class ReviewedStatusPromoter:
             added.add(point.round_no)
             counts["status_effect"] += 1
         return {"version": VERSION, "qualification": FORMAL_QUALIFICATION,
+                "status_word_scope": self.quality.word_scope,
                 "quality_review_sha256": self.quality.receipt_sha256,
                 "quality_wilson95_lower": self.quality.lower,
                 "quality_metrics": self.quality.metrics,

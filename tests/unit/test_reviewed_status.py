@@ -421,3 +421,33 @@ def test_further_fixed_batches_keep_all_previous_cases_and_quality_requirements(
     q = review.ReviewedStatusQuality.load(path, catalog, tmp_path)
     assert q.metrics["frames"] == 41 and q.metrics["correct"] == 40
     assert q.metrics["missed"] == 1 and len(q.points) == 40 and q.lower > .90
+
+
+def test_marked_scope_needs_new_model_protocol_scoring_and_labels(tmp_path, monkeypatch):
+    from valorant_ai_coach.hud.marked_status_shapes import WORD_SCOPE
+
+    _, path, catalog = fixture(tmp_path, monkeypatch)
+    monkeypatch.setattr(review, "MarkedStatusBadgeReader", review.SyntheticStatusBadgeReader)
+    manifest = json.loads(path.read_bytes())
+    manifest["word_scope"] = WORD_SCOPE
+    write(path, manifest)
+    with pytest.raises(ValueError, match="Frozen status reader"):
+        review.ReviewedStatusQuality.load(path, catalog, tmp_path)
+    batch = manifest["batches"][0]
+    for key in ("frozen_protocol", "scoring_protocol", "labels"):
+        p = tmp_path / batch[key]["path"]
+        value = json.loads(p.read_bytes())
+        value["word_scope"] = WORD_SCOPE
+        if key == "labels":
+            value["annotations"]["0"]["visible_words_top_to_bottom"] = ["マークした"]
+        batch[key] = write(p, value)
+    # Frozen protocol is also bound into the scoring procedure and label pin.
+    scoring_path = tmp_path / batch["scoring_protocol"]["path"]
+    scoring = json.loads(scoring_path.read_bytes())
+    scoring["model_protocol_sha256"] = batch["frozen_protocol"]["sha256"]
+    batch["scoring_protocol"] = write(scoring_path, scoring)
+    write(path, manifest)
+    repin(tmp_path, path)
+    q = review.ReviewedStatusQuality.load(path, catalog, tmp_path)
+    assert q.word_scope == WORD_SCOPE and q.metrics["correct"] == 40
+    assert len(q.points) == 40 and q.lower > .90

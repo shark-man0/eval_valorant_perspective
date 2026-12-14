@@ -18,6 +18,11 @@ from typing import Any
 import cv2
 import numpy as np
 
+from valorant_ai_coach.hud.marked_status_shapes import (
+    NEGATIVE_WORDS,
+    WORD_SCOPE,
+    MarkedStatusBadgeReader,
+)
 from valorant_ai_coach.hud.status_badges import LABELS
 from valorant_ai_coach.hud.status_shapes import ShapeParameters, SyntheticStatusBadgeReader
 from valorant_ai_coach.recordings.catalog import RecordingCatalog
@@ -25,6 +30,7 @@ from valorant_ai_coach.temporal.evidence import freeze_native_sample, is_sha
 from valorant_ai_coach.temporal.map_coordinate_review import wilson_lower
 
 QUALITY_TARGET = .90
+SEVEN_WORD_SCOPE = "seven_literal_words_v1"
 
 
 def _json(base: Path, reference: dict[str, str]) -> Any:
@@ -44,7 +50,8 @@ class StatusAgreement:
     unknown: int
 
 
-def status_agreement(result: dict[str, Any], label: dict[str, Any]) -> StatusAgreement:
+def status_agreement(result: dict[str, Any], label: dict[str, Any], *,
+                     negative_words: frozenset[str] = LABELS) -> StatusAgreement:
     """A negative word elsewhere cannot rescue a false proposal in this box."""
     if type(label.get("frame_unknown")) is not bool:
         raise ValueError("Explicit status frame uncertainty required")
@@ -54,10 +61,10 @@ def status_agreement(result: dict[str, Any], label: dict[str, Any]) -> StatusAgr
         raise ValueError("Visible status words or explicit UNKNOWN required")
     families = label.get("visible_negative_family_top_to_bottom")
     if families is None:
-        families = [None if word is None else word in LABELS for word in visible]
+        families = [None if word is None else word in negative_words for word in visible]
     if (not isinstance(families, list) or len(families) != len(visible)
             or any(value is not None and type(value) is not bool for value in families)
-            or any(word is not None and family is not (word in LABELS)
+            or any(word is not None and family is not (word in negative_words)
                    for word, family in zip(visible, families, strict=True))):
         raise ValueError("Visible family labels must preserve literal uncertainty")
     proposals = label["proposals"]
@@ -117,6 +124,7 @@ class ReviewedStatusQuality:
     bindings: dict[str, dict[str, Any]]
     points: tuple[ReviewedStatusPoint, ...]
     metrics: dict[str, int]
+    word_scope: str = SEVEN_WORD_SCOPE
 
     @property
     def lower(self) -> float:
@@ -145,7 +153,13 @@ class ReviewedStatusQuality:
             if rec.split != "DEVELOPMENT" or rec.source_sha256 != sha:
                 raise ValueError("Status review sources must remain current DEVELOPMENT")
         base = path.parent
-        reader = SyntheticStatusBadgeReader(bank)
+        scope = manifest.get("word_scope", SEVEN_WORD_SCOPE)
+        if scope not in {SEVEN_WORD_SCOPE, WORD_SCOPE}:
+            raise ValueError("Unknown negative status word scope")
+        reader: SyntheticStatusBadgeReader | MarkedStatusBadgeReader
+        reader = (MarkedStatusBadgeReader(bank) if scope == WORD_SCOPE
+                  else SyntheticStatusBadgeReader(bank))
+        negative_words = NEGATIVE_WORDS if scope == WORD_SCOPE else LABELS
         bindings: dict[str, dict[str, Any]] = {}
         physical_groups = {}
         inputs = {}
@@ -183,6 +197,9 @@ class ReviewedStatusQuality:
             labels = _json(base, batch["labels"])
             pin = _json(base, batch["label_pin"])
             if (frozen["model_sha256"] != reader.fingerprint
+                    or frozen.get("word_scope", SEVEN_WORD_SCOPE) != scope
+                    or scoring.get("word_scope", SEVEN_WORD_SCOPE) != scope
+                    or labels.get("word_scope", SEVEN_WORD_SCOPE) != scope
                     or frozen["parameters"] != asdict(ShapeParameters())
                     or frozen["precision_wilson95_lower_target"] != QUALITY_TARGET
                     or frozen["all_correct_positive_frame_wilson95_lower_target"] != QUALITY_TARGET
@@ -241,7 +258,7 @@ class ReviewedStatusQuality:
                 if json.loads(json.dumps(result)) != case["selection_output_PRIVATE"]:
                     raise ValueError("Frozen status recognition was not reproduced")
                 label = labels["annotations"][str(case["index"])]
-                agreement = status_agreement(result, label)
+                agreement = status_agreement(result, label, negative_words=negative_words)
                 metrics.update(correct=agreement.correct, incorrect=agreement.incorrect,
                                missed=agreement.missed, unknown=agreement.unknown, frames=1)
                 if not result["candidates"]:
@@ -268,7 +285,7 @@ class ReviewedStatusQuality:
         if used_sources != set(bindings):
             raise ValueError("Unused sources cannot inherit status calibration")
         review = cls(hashlib.sha256(raw).hexdigest(), reader.fingerprint,
-                     manifest["label_source"], bindings, tuple(points), dict(metrics))
+                     manifest["label_source"], bindings, tuple(points), dict(metrics), scope)
         if review.lower < QUALITY_TARGET:
             raise ValueError("Raw status review fails the Wilson 95% lower target")
         return review
