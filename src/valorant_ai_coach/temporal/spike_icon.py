@@ -60,7 +60,8 @@ RUN_GAP = Fraction(8, 5)
 def measure_frame(image: NDArray[np.uint8]) -> dict[str, Any]:
     """Red fill and icon shape of the centre box of one full frame."""
     if (image.shape[1], image.shape[0]) != REFERENCE_SIZE:
-        image = cv2.resize(image, REFERENCE_SIZE, interpolation=cv2.INTER_AREA)
+        image = np.asarray(cv2.resize(image, REFERENCE_SIZE, interpolation=cv2.INTER_AREA),
+                           dtype=np.uint8)
     x0, y0, x1, y1 = CENTRE_BOX
     centre = image[y0:y1, x0:x1]
     fill = round(float(_centre_red(centre).mean()), 4)
