@@ -1,5 +1,8 @@
+import json
+
 import cv2
 import numpy as np
+import pytest
 
 from tests.unit.test_shared_game_timeline import obs
 from valorant_ai_coach.knowledge.top_bar import CENTRE_BOX, SPIKE_ICON_TRIANGLE
@@ -49,3 +52,14 @@ def test_a_gap_breaks_a_run():
     measured = [(first, si.measure_frame(frame("icon"))),
                 (later, si.measure_frame(frame("icon")))]
     assert si.spike_rows(measured)["observations"] == []
+
+
+def test_a_recording_without_any_measured_sample_is_refused(tmp_path, monkeypatch):
+    video, timeline = tmp_path / "v.mp4", tmp_path / "t.json"
+    video.write_bytes(b"video")
+    timeline.write_text(json.dumps({"observations": []}), encoding="utf-8")
+    monkeypatch.setattr(si, "decode_samples", lambda *args: iter(()))
+    output = tmp_path / "out.json"
+    with pytest.raises(SystemExit, match="No sample could be measured"):
+        si.main(["--video", str(video), "--timeline", str(timeline), "--output", str(output)])
+    assert not output.exists()

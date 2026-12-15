@@ -21,6 +21,12 @@ DEVELOPMENT check (2026-12-14): on 13 DEVELOPMENT recordings with provisional fr
 labels, 45 labelled frames showed the icon and all 45 were labelled ACTIVE; no
 BUY or ENDED frame showed it.
 
+The icon does not outlast the Round: at all 255 run ends of 14 DEVELOPMENT
+recordings (2026-12-16) it was gone one second later, and at none did the last
+frame show a result. Half a second later it was gone at 132. A row speaks for its
+sample's instant, so within the one-second bucket where a Round is decided a later
+frame can already be ENDED.
+
 Rows are development supplements (``export --supplement``). They are never
 qualified Facts/Events and carry their measurements in ``raw``.
 """
@@ -150,6 +156,10 @@ def main(argv: list[str] | None = None) -> int:
         (sample, measure_frame(image))
         for sample, image in decode_samples(args.video, list(samples.values()), missing)
     ]
+    if not measured:
+        # An empty supplement would read as "no plant in the whole match".
+        raise SystemExit(f"No sample could be measured: {len(missing)} of {len(samples)} "
+                         "differ in pixels from this machine's decode or were not found")
     result = spike_rows(measured)
     result["samples_requested"] = len(samples)
     result["samples_not_pixel_identical"] = len(missing)

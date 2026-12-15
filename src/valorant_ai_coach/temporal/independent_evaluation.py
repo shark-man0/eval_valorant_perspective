@@ -225,7 +225,7 @@ def _reuse_acquisition(earlier: Path, rid: str, source_sha256: str,
     for path in sorted(source.iterdir()):
         if path.name in packed:
             target = acquisition / packed[path.name][0]["file"]
-            with gzip.open(path, "rb") as stream, target.open("xb") as out:
+            with gzip.open(path, mode="rb") as stream, target.open("xb") as out:
                 shutil.copyfileobj(stream, out, 1024 * 1024)
             if file_sha(target) not in {r["sha256_uncompressed"] for r in packed[path.name]}:
                 raise ValueError(f"Earlier {path.name} does not restore to its digest")
