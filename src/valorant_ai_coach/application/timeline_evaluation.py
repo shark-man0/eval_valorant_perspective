@@ -835,7 +835,12 @@ def evaluate_timeline(
         if map_position_promoter is not None:
             map_items, map_report = map_position_promoter.promote(bundle, promotion)
             if lurk_context_promoter is not None:
-                lurk_report = lurk_context_promoter.augment(bundle, promotion, map_items)
+                map_binding = map_position_promoter.quality.bindings[
+                    map_position_promoter.source_sha256]
+                lurk_report = lurk_context_promoter.augment(
+                    bundle, promotion, map_items,
+                    reference_sha256=map_binding["reference_sha256"],
+                    reference_px_per_m=float(map_binding["reference_px_per_m"]))
             fact_provider = MapFactProvider(fact_provider, map_items)
     packages = tuple(
         build_round_package(
@@ -1766,7 +1771,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     evaluate.add_argument("--formal-ally-review", type=Path)
     evaluate.add_argument("--formal-ally-catalog", type=Path)
     evaluate.add_argument("--formal-lurk-context", action="store_true",
-                          help="確認済みの味方位置と正式Map位置から、本人だけ別の地域にいる状況を渡す")
+                          help="確認済みの味方位置と正式Map位置から、最も近い味方が遠い状況を渡す")
     evaluate.add_argument("--formal-lurk-review", type=Path)
     evaluate.add_argument("--formal-lurk-catalog", type=Path)
     evaluate.add_argument("--spike-plant", type=Path,

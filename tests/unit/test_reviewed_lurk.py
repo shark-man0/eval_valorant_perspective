@@ -1,4 +1,4 @@
-"""Lurk context needs a fully reviewed ally frame and the recorder's formal Map region."""
+"""Lurk context needs a fully reviewed ally frame and the recorder's formal Map position."""
 from __future__ import annotations
 
 import hashlib
@@ -37,8 +37,10 @@ def key_for(i):
     return hashlib.sha256(f"lurk-{i}".encode("utf-8")).hexdigest()  # noqa: UP012
 
 
-def fixture(tmp_path, monkeypatch, *, ally_zones=("site_B", "b_main"), miss=False,
-            box=False, wrong=0):
+FAR = ((600.0, 600.0), (700.0, 650.0))  # reference px; own position is (100, 100), 2 px/m
+
+
+def fixture(tmp_path, monkeypatch, *, ally_points=FAR, miss=False, box=False, wrong=0):
     """Frame 0 is at 30 s in confirmed Round 1; the others are in unconfirmed Rounds."""
     bundle = two_rounds()
     observations, cohort, annotations = [], [], {}
@@ -50,12 +52,14 @@ def fixture(tmp_path, monkeypatch, *, ally_zones=("site_B", "b_main"), miss=Fals
         (tmp_path / f"crop-{i:03d}.png").write_bytes(encoded.tobytes())
         roi_sha = hashlib.sha256(roi.tobytes()).hexdigest()
         key = key_for(i)
-        for n, (centre, zone) in enumerate(zip(ALLY_CENTRES, ally_zones, strict=True)):
+        for n, (centre, point) in enumerate(zip(ALLY_CENTRES, ally_points, strict=True)):
             observations.append({
                 "observation_id": f"obs-{i}-{n}", "sample_sha256": key, "time_sec": float(sec),
                 "round_no": round_no, "minimap_roi_pixel_sha256": roi_sha,
-                "roi_center_px": list(centre), "zone_id": zone,
-                "zone_status": "INSIDE_SITE" if zone.startswith("site_") else "OUTSIDE_SITE"})
+                "roi_center_px": list(centre),
+                "map_reference_px": None if point is None else list(point),
+                "registration_method": "UNKNOWN" if point is None else "per_frame_verified",
+                "zone_id": None, "zone_status": "UNKNOWN"})
         cohort.append({"index": i, "recording_id": "synthetic", "sample_sha256": key,
                        "roi_pixel_sha256": roi_sha})
         markers = [{"x": x, "y": y, "portrait": f"p{n}"}
@@ -112,14 +116,19 @@ def fixture(tmp_path, monkeypatch, *, ally_zones=("site_B", "b_main"), miss=Fals
 class MapStub:
     """Formal Map output for Round 1: one position_hold whose parent is the reviewed frame."""
 
-    def __init__(self, zone="a_main", sample=None):
+    source_sha256 = SHA
+
+    def __init__(self, zone="a_main", sample=None, reference="c" * 64):
         self.zone, self.sample = zone, sample or key_for(0)
+        self.quality = SimpleNamespace(bindings={SHA: {"reference_sha256": reference,
+                                                       "reference_px_per_m": 2.0}})
 
     def promote(self, bundle, promotion):
         event = {"event_id": "tl-map-position_hold-R1-30-32", "type": "position_hold",
                  "time_sec": 30.0, "actor": "player", "confidence": .95,
                  "attributes": {"qualification": "promoted_from_shared_timeline",
-                                "observations": [{"sec": 30, "sample_sha256": self.sample}]}}
+                                "observations": [{"sec": 30, "sample_sha256": self.sample,
+                                                  "map_reference_px": [100.0, 100.0]}]}}
         facts = [{"fact_id": "tl-map-F-R1-30-spatial_context_available",
                   "key": "spatial_context_available", "value": True, "confidence": .95,
                   "source": "visual", "time_sec": 30.0,
@@ -137,7 +146,7 @@ def evaluate(bundle, quality, map_stub=None, timeline=TIMELINE):
                              lurk_context_promoter=lurk.ReviewedLurkPromoter(quality, timeline))
 
 
-def test_region_split_reaches_fact_selector(tmp_path, monkeypatch):
+def test_far_allies_reach_fact_selector(tmp_path, monkeypatch):
     bundle, path, catalog = fixture(tmp_path, monkeypatch)
     quality = lurk.ReviewedLurkQuality.load(path, catalog)
     assert quality.metrics["correct"] == 40 and quality.metrics["fully_resolved_frames"] == 20
@@ -153,18 +162,30 @@ def test_region_split_reaches_fact_selector(tmp_path, monkeypatch):
     assert scorability(result)["per_rule"]["ADV-04"]["ready_for_api"] == 1
 
 
-@pytest.mark.parametrize("kwargs,map_zone,reason", [
-    ({"ally_zones": ("site_A", "b_main")}, "a_main", "with_an_ally_region"),
-    ({"ally_zones": ("mid_courtyard", "b_main")}, "a_main", "ally_region_unknown"),
-    ({}, "mid_courtyard", "own_region_unknown"),
+@pytest.mark.parametrize("points,reason", [
+    (((600.0, 600.0), (130.0, 100.0)), "ally_within_distance"),  # 15 m away
+    (((600.0, 600.0), None), "ally_position_unverified"),
 ])
-def test_region_must_be_known_and_apart_from_every_ally(tmp_path, monkeypatch, kwargs,
-                                                        map_zone, reason):
-    bundle, path, catalog = fixture(tmp_path, monkeypatch, **kwargs)
+def test_every_visible_ally_must_be_verified_and_far(tmp_path, monkeypatch, points, reason):
+    bundle, path, catalog = fixture(tmp_path, monkeypatch, ally_points=points)
     quality = lurk.ReviewedLurkQuality.load(path, catalog)
-    result = evaluate(bundle, quality, MapStub(zone=map_zone))
+    result = evaluate(bundle, quality)
     counts = result.lurk_context["counts"]
     assert counts[reason] == 1 and "lurk_context_observed" not in counts
+
+
+def test_exactly_the_fixed_distance_counts(tmp_path, monkeypatch):
+    points = ((600.0, 600.0), (100.0 + 2 * lurk.MIN_NEAREST_ALLY_M, 100.0))
+    bundle, path, catalog = fixture(tmp_path, monkeypatch, ally_points=points)
+    result = evaluate(bundle, lurk.ReviewedLurkQuality.load(path, catalog))
+    assert result.lurk_context["counts"]["lurk_context_observed"] == 1
+
+
+def test_another_reference_map_is_refused(tmp_path, monkeypatch):
+    bundle, path, catalog = fixture(tmp_path, monkeypatch)
+    quality = lurk.ReviewedLurkQuality.load(path, catalog)
+    with pytest.raises(ValueError, match="reference map"):
+        evaluate(bundle, quality, MapStub(reference="9" * 64))
 
 
 @pytest.mark.parametrize("kind", ["miss", "box"])
@@ -219,10 +240,11 @@ def test_lurk_needs_the_formal_map_option(tmp_path, monkeypatch):
             formal_lurk_catalog_path=tmp_path)
 
 
-def test_own_region_samples_lists_formal_positions():
+def test_own_positions_lists_formal_positions():
     items, _ = MapStub().promote({}, None)
-    assert lurk.own_region_samples(items) == {
-        key_for(0): {"round_no": 1, "sec": 30, "zone_id": "a_main", "region": "A"}}
+    assert lurk.own_positions(items) == {key_for(0): {
+        "round_no": 1, "sec": 30, "map_reference_px": [100.0, 100.0], "confidence": .95,
+        "event_ids": ["tl-map-position_hold-R1-30-32"]}}
 
 
 def test_one_fact_per_round(tmp_path, monkeypatch):
@@ -236,11 +258,12 @@ def test_one_fact_per_round(tmp_path, monkeypatch):
     assert counts["round_already_has_lurk_context"] == 1
 
 
-def test_own_regions_from_evaluated_packages(tmp_path, monkeypatch):
+def test_own_positions_from_evaluated_packages(tmp_path, monkeypatch):
     bundle, _, _ = fixture(tmp_path, monkeypatch)
     result = evaluate_timeline(bundle, match_id="DEV-regions", source_video=SOURCE_VIDEO,
                                promoter=TimelinePromoter(), map_position_promoter=MapStub())
-    assert lurk.own_regions_from_packages(result.packages)[key_for(0)]["region"] == "A"
+    own = lurk.own_positions_from_packages(result.packages)[key_for(0)]
+    assert own["map_reference_px"] == [100.0, 100.0]
 
 
 def test_prepare_lurk_and_pin_feed_the_real_reader_review(tmp_path):
@@ -265,7 +288,7 @@ def test_prepare_lurk_and_pin_feed_the_real_reader_review(tmp_path):
         found = accepted_markers(read_markers(roi, parameters=params, static_teal=None))
         assert len(found) == 2
         truth[key] = [c.roi_center_px for c in found]
-        together = i == FRAMES  # the last frame shares the recorder's region
+        together = i == FRAMES  # the last frame has an ally next to the recorder
         for n, c in enumerate(found):
             observations.append({
                 "observation_id": f"o-{i}-{n}", "sample_sha256": key,
@@ -273,10 +296,11 @@ def test_prepare_lurk_and_pin_feed_the_real_reader_review(tmp_path):
                 "round_no": 100 + i,
                 "minimap_roi_pixel_sha256": hashlib.sha256(roi.tobytes()).hexdigest(),
                 "roi_center_px": list(c.roi_center_px),
-                "zone_id": "a_main" if together else "site_B",
-                "zone_status": "OUTSIDE_SITE" if together else "INSIDE_SITE"})
-        regions[key] = {"round_no": 100 + i, "sec": 500 + i, "zone_id": "a_main",
-                        "region": "A"}
+                "map_reference_px": [110.0, 100.0] if together else [600.0 + n, 600.0],
+                "registration_method": "per_frame_verified",
+                "zone_id": None, "zone_status": "UNKNOWN"})
+        regions[key] = {"round_no": 100 + i, "sec": 500 + i,
+                        "map_reference_px": [100.0, 100.0]}
     bundle_path = tmp_path / "bundle.json"
     write(bundle_path, {
         "schema": "ally_entry_observation_v1", "qualified": False, "formal_outputs": 0,
@@ -290,7 +314,7 @@ def test_prepare_lurk_and_pin_feed_the_real_reader_review(tmp_path):
     write(regions_path, regions)
     out = tmp_path / "review"
     assert prep.main(["prepare-lurk", "--source",
-                      f"synthetic={bundle_path},{decode},{tmp_path / 'none.npy'},{regions_path}",
+                      f"synthetic={bundle_path},{decode},{tmp_path / 'none.npy'},{regions_path},2",
                       "--output", str(out)]) == 0
     cohort = json.loads((out / "cohort.json").read_bytes())
     assert len(cohort) == FRAMES + 1  # one apart frame per Round plus one together frame

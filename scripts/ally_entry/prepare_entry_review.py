@@ -1,12 +1,13 @@
 """Prepare and pin a blind review of ally entry candidates (development only).
 
 ``prepare-lurk`` builds the same kind of directory for the lurk context review
-(``reviewed_lurk_context_v1``): per confirmed Round at most one frame where the
-recorder has a formal Map region and every ally the reader saw (at least two) is
-in another region, plus one frame per recording where an ally shares the region,
-so the review is not made only of the cases the reader calls apart. Each source
-needs the listing of ``reviewed_lurk.own_regions_from_packages`` for the same
-timeline, written as JSON.
+(``reviewed_lurk_context_v1``): per Round at most one frame where the recorder
+has a formal Map position and the nearest of the allies the reader saw (at least
+two, all with a verified map position) is at least ``MIN_NEAREST_ALLY_M`` away,
+plus one frame per recording where an ally is nearer, so the review is not made
+only of the cases the reader calls far. Each source needs the listing of
+``reviewed_lurk.own_positions_from_packages`` for the same timeline, written as
+JSON, and the reference map's pixels per metre.
 
 ``prepare`` reads finished ally bundles (``detect_recording.py`` with
 ``--overlay-out``) and their canonical crop folders, and writes a NEW private
@@ -30,6 +31,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import shutil
 from pathlib import Path
 from typing import Any
@@ -135,33 +137,35 @@ def prepare_lurk(args: argparse.Namespace) -> int:
     bindings = []
     for spec in args.source:
         rid = spec.split("=", 1)[0]
-        bundle_path, decode, overlay, regions_path = (
-            Path(p) for p in spec.split("=", 1)[1].split(","))
+        parts = spec.split("=", 1)[1].split(",")
+        bundle_path, decode, overlay, positions_path = (Path(p) for p in parts[:4])
+        px_per_m = float(parts[4])
         bundle, binding = _bind(out, rid, bundle_path, overlay)
         bindings.append(binding)
-        regions = json.loads(regions_path.read_bytes())
+        own = json.loads(positions_path.read_bytes())
         by_sample: dict[str, list[dict[str, Any]]] = {}
         for o in bundle["observations"]:
             by_sample.setdefault(o["sample_sha256"], []).append(o)
-        apart: dict[int, list[str]] = {}
-        together: list[str] = []
+        far: dict[int, list[str]] = {}
+        near: list[str] = []
         for key, allies in by_sample.items():
-            own = regions.get(key)
-            if own is None or own["region"] is None or len(allies) < 2:
+            mine = own.get(key)
+            if (mine is None or len(allies) < reviewed_lurk.MIN_VISIBLE_ALLIES
+                    or any(not o.get("map_reference_px")
+                           or o.get("registration_method") != "per_frame_verified"
+                           for o in allies)):
                 continue
-            ally_regions = [reviewed_lurk.region(o["zone_id"])
-                            if o["zone_status"] != "UNKNOWN" else None for o in allies]
-            if any(r is None for r in ally_regions):
-                continue
-            if own["region"] in ally_regions:
-                together.append(key)
+            nearest = min(math.dist(mine["map_reference_px"], o["map_reference_px"])
+                          for o in allies) / px_per_m
+            if nearest >= reviewed_lurk.MIN_NEAREST_ALLY_M:
+                far.setdefault(int(mine["round_no"]), []).append(key)
             else:
-                apart.setdefault(int(own["round_no"]), []).append(key)
-        for number in sorted(apart):
-            key = min(apart[number], key=lambda k: _order(rid, k))
-            _add_frame(out, cohort, rid, key, decode, {})
-        if together:
-            _add_frame(out, cohort, rid, min(together, key=lambda k: _order(rid, k)), decode, {})
+                near.append(key)
+        for number in sorted(far):
+            _add_frame(out, cohort, rid, min(far[number], key=lambda k: _order(rid, k)),
+                       decode, {})
+        if near:
+            _add_frame(out, cohort, rid, min(near, key=lambda k: _order(rid, k)), decode, {})
     _finish(out, cohort, bindings, reviewed_lurk.SCHEMA)
     print(json.dumps({"frames": len(cohort), "sources": len(bindings)}))
     return 0
@@ -234,7 +238,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--output", type=Path, required=True, help="new private directory")
     lurk = sub.add_parser("prepare-lurk")
     lurk.add_argument("--source", action="append", required=True,
-                      help="RECORDING_ID=BUNDLE.json,DECODE_DIR,OVERLAY.npy,OWN_REGIONS.json")
+                      help="RECORDING_ID=BUNDLE.json,DECODE_DIR,OVERLAY.npy,OWN_POSITIONS.json,PX_PER_M")
     lurk.add_argument("--output", type=Path, required=True, help="new private directory")
     q = sub.add_parser("pin")
     q.add_argument("--output", type=Path, required=True, help="the prepared directory")
