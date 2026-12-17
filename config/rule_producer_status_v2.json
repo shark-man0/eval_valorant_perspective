@@ -13,8 +13,8 @@
   "default": "Promoted to a tl- Event/Fact by the formal path without extra options."
  },
  "formal_measurement": {
-  "source": "Private 25-DEVELOPMENT wrapper: evaluate_timeline + scorability; opt-in Map baseline, individually reviewed enemy presence and individually reviewed ally entries (9 reviewed sources, 48 crossing frames), same 371 confirmed Rounds. Without --formal-ally-entry every per-rule count equals the 2026-12-14 measurement. No API scoring or independent qualification. See docs/reviewed_ally_entry.md.",
-  "commit": "005b2093d3c8d877b741e940812bcf4d80e151b2",
+  "source": "Private 25-DEVELOPMENT wrapper: evaluate_timeline + scorability; opt-in Map baseline, individually reviewed enemy presence, individually reviewed ally entries and fully reviewed lurk-context frames (12 sources, 44 frames), same 371 confirmed Rounds. Without --formal-lurk-context every per-rule count equals the previous measurement. No API scoring or independent qualification. See docs/reviewed_lurk_context.md.",
+  "commit": "67fbf977a2a1f9d0279e4dcf3b69902a2e111659",
   "date": "2026-12-17",
   "inputs": 25,
   "rounds_confirmed": 371,
@@ -24,12 +24,14 @@
    "--save-economy-context",
    "--formal-map-positions",
    "--formal-enemy-presence",
-   "--formal-ally-entry"
+   "--formal-ally-entry",
+   "--formal-lurk-context"
   ],
   "rules_evaluable": [
    "ADV-01",
    "ADV-02",
    "ADV-03",
+   "ADV-04",
    "ADV-05",
    "ADV-06",
    "ADV-07",
@@ -342,7 +344,10 @@
   "lurk_context_observed": {
    "development": "none",
    "producer": "no producer",
-   "formal": "none"
+   "formal": "option",
+   "formal_producer": "facts/reviewed_lurk.py",
+   "formal_option": "--formal-map-positions --formal-lurk-context",
+   "formal_scope": "Fully reviewed ally frames only; nearest of >=2 visible allies >= 20 m from the formal own Map position; provisional AI labels; independently qualified=0"
   },
   "numbers_state": {
    "development": "development",
