@@ -46,6 +46,7 @@ from typing import Any, Protocol
 
 from valorant_ai_coach.facts import FactBuilder
 from valorant_ai_coach.facts.formal_map_position import FormalMapPositionPromoter
+from valorant_ai_coach.facts.reviewed_ally_entry import ReviewedAllyEntryPromoter
 from valorant_ai_coach.facts.reviewed_enemy import ReviewedEnemyPromoter
 from valorant_ai_coach.facts.second_feature_promotion import (
     SecondFeaturePromoter,
@@ -258,6 +259,7 @@ class TimelineEvaluation:
     save_context: dict[str, Any] | None = None
     map_position: dict[str, Any] | None = None
     enemy_observations: dict[str, Any] | None = None
+    ally_entries: dict[str, Any] | None = None
 
 
 # ----------------------------------------------------------------- segmentation
@@ -759,6 +761,7 @@ def evaluate_timeline(
     save_economy_context: bool = False,
     map_position_promoter: FormalMapPositionPromoter | None = None,
     enemy_observation_promoter: ReviewedEnemyPromoter | None = None,
+    ally_entry_promoter: ReviewedAllyEntryPromoter | None = None,
 ) -> TimelineEvaluation:
     _require_development_bundle(bundle)
     if not _SAFE_ID.match(match_id):
@@ -782,7 +785,10 @@ def evaluate_timeline(
         raise TimelineEvaluationError("Mapの昇格には確定Roundの昇格が必要です")
     if enemy_observation_promoter is not None and promoter is None:
         raise TimelineEvaluationError("敵観測の昇格には確定Roundの昇格が必要です")
+    if ally_entry_promoter is not None and promoter is None:
+        raise TimelineEvaluationError("味方進入の昇格には確定Roundの昇格が必要です")
     enemy_report: dict[str, Any] | None = None
+    ally_report: dict[str, Any] | None = None
     map_report: dict[str, Any] | None = None
     save_report: dict[str, Any] | None = None
     plant_report: dict[str, Any] | None = None
@@ -817,6 +823,8 @@ def evaluate_timeline(
             ).to_dict()
         if enemy_observation_promoter is not None:
             enemy_report = enemy_observation_promoter.augment(bundle, promotion)
+        if ally_entry_promoter is not None:
+            ally_report = ally_entry_promoter.augment(bundle, promotion)
         rounds = formal_rounds(rounds, promotion, view)
         if map_position_promoter is not None:
             map_items, map_report = map_position_promoter.promote(bundle, promotion)
@@ -863,6 +871,7 @@ def evaluate_timeline(
         save_context=save_report,
         map_position=map_report,
         enemy_observations=enemy_report,
+        ally_entries=ally_report,
     )
 
 
@@ -1128,6 +1137,7 @@ def build_report(
         "save_context_promotion": evaluation.save_context,
         "map_position_promotion": evaluation.map_position,
         "enemy_observation_promotion": evaluation.enemy_observations,
+        "ally_entry_promotion": evaluation.ally_entries,
         "scorability": scorability(evaluation),
         "result_tiers": result_tiers,
         "formal_input_counts": {
@@ -1438,6 +1448,9 @@ def run(
     formal_enemy_review_path: Path | None = None,
     formal_enemy_catalog_path: Path | None = None,
     formal_enemy_assets_path: Path | None = None,
+    formal_ally_entry: bool = False,
+    formal_ally_review_path: Path | None = None,
+    formal_ally_catalog_path: Path | None = None,
 ) -> dict[str, Any]:
     formal_paths = (formal_map_report_path, formal_map_candidates_path,
                     formal_map_evidence_path, formal_map_review_path, formal_map_catalog_path)
@@ -1449,6 +1462,14 @@ def run(
                 "正式敵観測にはtimeline、review、catalog、assetsと昇格が必要です")
     elif any(enemy_paths):
         raise TimelineEvaluationError("正式敵観測の入力には --formal-enemy-presence が必要です")
+    ally_paths = (formal_ally_review_path, formal_ally_catalog_path)
+    if formal_ally_entry:
+        if (not all(ally_paths) or timeline_path is None or replay_path is not None
+                or not promote):
+            raise TimelineEvaluationError(
+                "正式味方進入にはtimeline、review、catalogと昇格が必要です")
+    elif any(ally_paths):
+        raise TimelineEvaluationError("正式味方進入の入力には --formal-ally-entry が必要です")
     if not formal_map_positions and any(formal_paths):
         raise TimelineEvaluationError("正式Mapの入力には --formal-map-positions が必要です")
     if formal_map_positions and (not all(formal_paths) or timeline_path is None
@@ -1457,7 +1478,8 @@ def run(
             "正式Mapにはtimeline、report、candidates、evidence、review、catalogと昇格が必要です")
     map_promoter = None
     enemy_promoter = None
-    if formal_map_positions or formal_enemy_presence:
+    ally_promoter = None
+    if formal_map_positions or formal_enemy_presence or formal_ally_entry:
         from valorant_ai_coach.temporal.lean_bundle import load_lean_bundle
 
         assert timeline_path is not None
@@ -1488,6 +1510,14 @@ def run(
             formal_enemy_review_path, RecordingCatalog(formal_enemy_catalog_path),
             ReferenceAssets.load(formal_enemy_assets_path))
         enemy_promoter = ReviewedEnemyPromoter(enemy_quality, timeline_digest)
+    if formal_ally_entry:
+        from valorant_ai_coach.facts.ally_entry_review import ReviewedAllyEntryQuality
+        from valorant_ai_coach.recordings.catalog import RecordingCatalog
+
+        assert formal_ally_review_path is not None and formal_ally_catalog_path is not None
+        ally_quality = ReviewedAllyEntryQuality.load(
+            formal_ally_review_path, RecordingCatalog(formal_ally_catalog_path))
+        ally_promoter = ReviewedAllyEntryPromoter(ally_quality, timeline_digest)
     _require_development_bundle(bundle)
     if output.exists():
         raise TimelineEvaluationError("新しい出力ディレクトリを指定してください")
@@ -1576,6 +1606,7 @@ def run(
         save_economy_context=save_economy_context,
         map_position_promoter=map_promoter,
         enemy_observation_promoter=enemy_promoter,
+        ally_entry_promoter=ally_promoter,
     )
     stored_view = None
     if database is not None:
@@ -1700,6 +1731,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     evaluate.add_argument("--formal-enemy-review", type=Path)
     evaluate.add_argument("--formal-enemy-catalog", type=Path)
     evaluate.add_argument("--formal-enemy-assets", type=Path)
+    evaluate.add_argument("--formal-ally-entry", action="store_true",
+                          help="個別に目視確認した味方のサイト進入だけ明示的に正式昇格する")
+    evaluate.add_argument("--formal-ally-review", type=Path)
+    evaluate.add_argument("--formal-ally-catalog", type=Path)
     evaluate.add_argument("--spike-plant", type=Path,
                           help="scripts/audio/spike_audio.py run の Round 表（設置の昇格、試験用）")
     evaluate.add_argument("--spike-plant-context", type=Path,
@@ -1748,6 +1783,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         formal_enemy_review_path=args.formal_enemy_review,
         formal_enemy_catalog_path=args.formal_enemy_catalog,
         formal_enemy_assets_path=args.formal_enemy_assets,
+        formal_ally_entry=args.formal_ally_entry,
+        formal_ally_review_path=args.formal_ally_review,
+        formal_ally_catalog_path=args.formal_ally_catalog,
     )
     print(
         json.dumps(

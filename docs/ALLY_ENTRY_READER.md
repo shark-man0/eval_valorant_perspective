@@ -113,7 +113,7 @@ v3 の進入候補は 24 件で、v2 と同じだった。12録画の実行：�
 - 録画単位の取り置きでの確認（未使用の DEVELOPMENT 録画に画素検証済みの切り出しがない）。
 - 重なった味方どうしの対応付けの入れ替わりの抑制。
 - identity 交換率のラベルによる計測。
-- 正式採用の判断。出力は常に qualified=false / formal_outputs=0。
+- 正式採用の判断。このパッケージの出力は常に qualified=false / formal_outputs=0。個別に確認した進入だけを正式に渡す既定オフのオプションは [reviewed_ally_entry.md](reviewed_ally_entry.md)。
 
 ## 使い方
 
