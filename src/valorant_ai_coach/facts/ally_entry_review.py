@@ -147,6 +147,162 @@ class ReviewedAllyEntry:
 
 
 @dataclass(frozen=True)
+class ScoredFrame:
+    case: dict[str, Any]
+    source_sha256: str
+    scored: list[dict[str, Any]]  # every bundle observation on this frame, in bundle order
+    agreement: MarkerAgreement
+    label: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class MarkerReview:
+    """A recomputed blind review of reader markers on pinned canonical crops."""
+
+    receipt_sha256: str
+    label_source: str
+    parameters_sha256: str
+    bindings: dict[str, dict[str, Any]]
+    bundles: dict[str, dict[str, Any]]
+    frames: tuple[ScoredFrame, ...]
+    metrics: dict[str, int]
+
+    @property
+    def lower(self) -> float:
+        return wilson_lower(self.metrics["correct"],
+                            self.metrics["correct"] + self.metrics["incorrect"]) or 0.
+
+
+def load_marker_review(path: Path, catalog: RecordingCatalog, schema: str) -> MarkerReview:
+    """Check the pins, re-run the frozen reader on every cohort crop and score the labels."""
+    raw = path.read_bytes()
+    manifest = json.loads(raw)
+    if (manifest.get("schema") != schema
+            or manifest.get("label_source") not in {"ai_visual", "human"}
+            or manifest.get("status") != "provisional"
+            or manifest.get("independently_qualified") != 0):
+        raise ValueError("Explicit provisional ally marker development review required")
+    declared = manifest["development_recordings"]
+    catalog.guard(list(declared), "development_analysis")
+    for rid, sha in declared.items():
+        rec = catalog.state.recordings[rid]
+        if rec.split != "DEVELOPMENT" or rec.source_sha256 != sha:
+            raise ValueError("Ally review source must remain current DEVELOPMENT")
+    base = path.parent
+    frozen = _json(base, manifest["frozen_protocol"])
+    scoring = _json(base, manifest["scoring_protocol"])
+    cohort = _json(base, manifest["cohort"])
+    labels = _json(base, manifest["labels"])
+    pin = _json(base, manifest["label_pin"])
+    parameters = MarkerParameters()
+    if (frozen.get("marker_parameters_sha256") != parameters.sha256()
+            or frozen.get("reader_pins") != reader_fingerprints()):
+        raise ValueError("Ally reader or its parameters changed after the review")
+    if (scoring.get("distance_px") != MATCH_DISTANCE_PX
+            or scoring.get("precision_target_wilson95_lower") != QUALITY_TARGET
+            or scoring.get("frozen_model_protocol_sha256")
+            != manifest["frozen_protocol"]["sha256"]
+            or pin.get("model_protocol_sha256") != manifest["frozen_protocol"]["sha256"]
+            or pin.get("labels_sha256") != manifest["labels"]["sha256"]
+            or pin.get("cohort_sha256") != manifest["cohort"]["sha256"]
+            or pin.get("scoring_protocol_sha256") != manifest["scoring_protocol"]["sha256"]
+            or pin.get("model_outputs_inspected_before_pin") is not False
+            or labels.get("cohort_sha256") != manifest["cohort"]["sha256"]
+            or labels.get("scoring_protocol_sha256")
+            != manifest["scoring_protocol"]["sha256"]
+            or labels.get("model_outputs_inspected") is not False
+            or labels.get("label_source") != manifest["label_source"]
+            or labels.get("status") != "provisional"):
+        raise ValueError("Frozen ally review protocol or blind label pin differs")
+    if (not cohort or set(labels["annotations"]) != set(map(str, range(len(cohort))))
+            or [row["index"] for row in cohort] != list(range(len(cohort)))):
+        raise ValueError("Every fixed ally review case must remain in the denominator")
+
+    bindings: dict[str, dict[str, Any]] = {}
+    bundles: dict[str, dict[str, Any]] = {}
+    overlays: dict[str, np.ndarray | None] = {}
+    for binding in manifest["bindings"]:
+        rid, sha = binding["recording_id"], binding["source_sha256"]
+        if declared.get(rid) != sha or sha in bindings:
+            raise ValueError("Unique reviewed ally source bindings required")
+        bundle = _json(base, binding["bundle"])
+        run = bundle.get("development_run") or {}
+        if (bundle.get("schema") != SCHEMA_NAME or bundle.get("qualified") is not False
+                or bundle.get("formal_outputs") != 0
+                or bundle.get("source_sha256") != sha
+                or run.get("recording_id") != rid
+                or run.get("detector") != f"minimap_markers {parameters.sha256()}"):
+            raise ValueError("Ally bundle belongs to another source or reader")
+        declared_overlay = (run.get("static_teal_overlay") or {}).get("sha256")
+        overlay = None
+        if declared_overlay is not None:
+            data = _bytes(base, binding["overlay"])
+            overlay = np.load(io.BytesIO(data), allow_pickle=False)
+            if (overlay.dtype != np.float32 or overlay.shape != ROI_SHAPE[:2]
+                    or hashlib.sha256(overlay.tobytes()).hexdigest() != declared_overlay):
+                raise ValueError("Static teal overlay differs from the bundle's")
+        elif binding.get("overlay") is not None:
+            raise ValueError("Unexpected static teal overlay for this bundle")
+        bindings[sha] = {"recording_id": rid, "timeline_sha256": bundle["timeline_sha256"],
+                         "bundle_sha256": binding["bundle"]["sha256"],
+                         "reference_sha256": bundle["reference_sha256"],
+                         "zone_hash": bundle["zone_hash"],
+                         "model_sha256": bundle.get("model_sha256")}
+        bundles[sha] = bundle
+        overlays[sha] = overlay
+    if set(declared.values()) != set(bindings):
+        raise ValueError("Unreviewed ally sources cannot inherit a review")
+
+    by_sample: dict[str, dict[str, list[dict[str, Any]]]] = {}
+    for sha, bundle in bundles.items():
+        grouped: dict[str, list[dict[str, Any]]] = {}
+        for o in bundle["observations"]:
+            grouped.setdefault(o["sample_sha256"], []).append(o)
+        by_sample[sha] = grouped
+    frames_root = (base / manifest["crops_directory"]).resolve()
+    metrics: Counter[str] = Counter(correct=0, incorrect=0, missed=0, unknown=0, frames=0)
+    seen_samples: set[tuple[str, str]] = set()
+    reviewed_sources: set[str] = set()
+    frames: list[ScoredFrame] = []
+    for case in cohort:
+        i, rid = case["index"], case["recording_id"]
+        sha = declared.get(rid)
+        key = case["sample_sha256"]
+        if sha is None or sha not in bundles or (sha, key) in seen_samples:
+            raise ValueError("Unique reviewed ally samples from bound sources required")
+        seen_samples.add((sha, key))
+        reviewed_sources.add(sha)
+        scored = by_sample[sha].get(key, [])
+        if not scored or any(o["minimap_roi_pixel_sha256"] != case["roi_pixel_sha256"]
+                             for o in scored):
+            raise ValueError("Ally review sample is not a scored bundle frame")
+        image_path = (frames_root / f"crop-{i:03d}.png").resolve()
+        if not image_path.is_relative_to(frames_root):
+            raise ValueError("Ally review image escaped its evidence directory")
+        roi = read_pixels(image_path)
+        if (roi is None or roi.shape != ROI_SHAPE
+                or hashlib.sha256(roi.tobytes()).hexdigest() != case["roi_pixel_sha256"]):
+            raise ValueError("Original canonical minimap pixels required")
+        reproduced = [c.roi_center_px for c in accepted_markers(read_markers(
+            roi, parameters=parameters, static_teal=overlays[sha]))]
+        predictions = [(float(o["roi_center_px"][0]), float(o["roi_center_px"][1]))
+                       for o in scored]
+        if any(not any(math.dist(p, r) < 1e-6 for r in reproduced) for p in predictions):
+            raise ValueError("Frozen ally marker reading was not reproduced")
+        label = labels["annotations"][str(i)]
+        if label.get("label_source") != manifest["label_source"]:
+            raise ValueError("Ally annotation origin changed")
+        agreement = marker_agreement(predictions, label)
+        metrics.update(correct=agreement.correct, incorrect=agreement.incorrect,
+                       missed=agreement.missed, unknown=agreement.unknown, frames=1)
+        frames.append(ScoredFrame(case, sha, scored, agreement, label))
+    if reviewed_sources != set(bindings):
+        raise ValueError("Unused ally sources cannot inherit calibration")
+    return MarkerReview(hashlib.sha256(raw).hexdigest(), manifest["label_source"],
+                        parameters.sha256(), bindings, bundles, tuple(frames), dict(metrics))
+
+
+@dataclass(frozen=True)
 class ReviewedAllyEntryQuality:
     receipt_sha256: str
     parameters_sha256: str
@@ -162,157 +318,39 @@ class ReviewedAllyEntryQuality:
 
     @classmethod
     def load(cls, path: Path, catalog: RecordingCatalog) -> ReviewedAllyEntryQuality:
-        raw = path.read_bytes()
-        manifest = json.loads(raw)
-        if (manifest.get("schema") != SCHEMA
-                or manifest.get("label_source") not in {"ai_visual", "human"}
-                or manifest.get("status") != "provisional"
-                or manifest.get("independently_qualified") != 0):
-            raise ValueError("Explicit provisional ally entry development review required")
-        declared = manifest["development_recordings"]
-        catalog.guard(list(declared), "development_analysis")
-        for rid, sha in declared.items():
-            rec = catalog.state.recordings[rid]
-            if rec.split != "DEVELOPMENT" or rec.source_sha256 != sha:
-                raise ValueError("Ally review source must remain current DEVELOPMENT")
-        base = path.parent
-        frozen = _json(base, manifest["frozen_protocol"])
-        scoring = _json(base, manifest["scoring_protocol"])
-        cohort = _json(base, manifest["cohort"])
-        labels = _json(base, manifest["labels"])
-        pin = _json(base, manifest["label_pin"])
-        parameters = MarkerParameters()
-        if (frozen.get("marker_parameters_sha256") != parameters.sha256()
-                or frozen.get("reader_pins") != reader_fingerprints()):
-            raise ValueError("Ally reader or its parameters changed after the review")
-        if (scoring.get("distance_px") != MATCH_DISTANCE_PX
-                or scoring.get("precision_target_wilson95_lower") != QUALITY_TARGET
-                or scoring.get("frozen_model_protocol_sha256")
-                != manifest["frozen_protocol"]["sha256"]
-                or pin.get("model_protocol_sha256") != manifest["frozen_protocol"]["sha256"]
-                or pin.get("labels_sha256") != manifest["labels"]["sha256"]
-                or pin.get("cohort_sha256") != manifest["cohort"]["sha256"]
-                or pin.get("scoring_protocol_sha256") != manifest["scoring_protocol"]["sha256"]
-                or pin.get("model_outputs_inspected_before_pin") is not False
-                or labels.get("cohort_sha256") != manifest["cohort"]["sha256"]
-                or labels.get("scoring_protocol_sha256")
-                != manifest["scoring_protocol"]["sha256"]
-                or labels.get("model_outputs_inspected") is not False
-                or labels.get("label_source") != manifest["label_source"]
-                or labels.get("status") != "provisional"):
-            raise ValueError("Frozen ally review protocol or blind label pin differs")
-        if (not cohort or set(labels["annotations"]) != set(map(str, range(len(cohort))))
-                or [row["index"] for row in cohort] != list(range(len(cohort)))):
-            raise ValueError("Every fixed ally review case must remain in the denominator")
-
-        bindings: dict[str, dict[str, Any]] = {}
-        bundles: dict[str, dict[str, Any]] = {}
-        overlays: dict[str, np.ndarray | None] = {}
-        for binding in manifest["bindings"]:
-            rid, sha = binding["recording_id"], binding["source_sha256"]
-            if declared.get(rid) != sha or sha in bindings:
-                raise ValueError("Unique reviewed ally source bindings required")
-            bundle = _json(base, binding["bundle"])
-            run = bundle.get("development_run") or {}
-            if (bundle.get("schema") != SCHEMA_NAME or bundle.get("qualified") is not False
-                    or bundle.get("formal_outputs") != 0
-                    or bundle.get("source_sha256") != sha
-                    or run.get("recording_id") != rid
-                    or run.get("detector") != f"minimap_markers {parameters.sha256()}"):
-                raise ValueError("Ally bundle belongs to another source or reader")
-            declared_overlay = (run.get("static_teal_overlay") or {}).get("sha256")
-            overlay = None
-            if declared_overlay is not None:
-                data = _bytes(base, binding["overlay"])
-                overlay = np.load(io.BytesIO(data), allow_pickle=False)
-                if (overlay.dtype != np.float32 or overlay.shape != ROI_SHAPE[:2]
-                        or hashlib.sha256(overlay.tobytes()).hexdigest() != declared_overlay):
-                    raise ValueError("Static teal overlay differs from the bundle's")
-            elif binding.get("overlay") is not None:
-                raise ValueError("Unexpected static teal overlay for this bundle")
-            bindings[sha] = {"recording_id": rid, "timeline_sha256": bundle["timeline_sha256"],
-                             "bundle_sha256": binding["bundle"]["sha256"],
-                             "reference_sha256": bundle["reference_sha256"],
-                             "zone_hash": bundle["zone_hash"],
-                             "model_sha256": bundle.get("model_sha256")}
-            bundles[sha] = bundle
-            overlays[sha] = overlay
-        if set(declared.values()) != set(bindings):
-            raise ValueError("Unreviewed ally sources cannot inherit a review")
-
+        review = load_marker_review(path, catalog, SCHEMA)
         # Every candidate's two crossing ends must be in the cohort, exactly once.
         observations: dict[str, dict[str, dict[str, Any]]] = {}
-        by_sample: dict[str, dict[str, list[dict[str, Any]]]] = {}
         required: set[tuple[str, str, str]] = set()
         candidates: dict[tuple[str, str], dict[str, Any]] = {}
-        for sha, bundle in bundles.items():
+        for sha, bundle in review.bundles.items():
             observations[sha] = {o["observation_id"]: o for o in bundle["observations"]}
-            grouped: dict[str, list[dict[str, Any]]] = {}
-            for o in bundle["observations"]:
-                grouped.setdefault(o["sample_sha256"], []).append(o)
-            by_sample[sha] = grouped
             for c in bundle["entry_candidates"]:
                 if c.get("proposed_type") != "ally_entry_start":
                     raise ValueError("Only ally_entry_start candidates can be reviewed")
                 candidates[(sha, c["candidate_id"])] = c
                 required |= {(sha, c["candidate_id"], role) for role in _ROLES}
-
-        frames_root = (base / manifest["crops_directory"]).resolve()
-        metrics: Counter[str] = Counter(correct=0, incorrect=0, missed=0, unknown=0, frames=0,
-                                        candidates=len(candidates), confirmed_entries=0)
+        metrics = Counter(review.metrics)
+        metrics.update(candidates=len(candidates), confirmed_entries=0)
         seen: set[tuple[str, str, str]] = set()
-        seen_samples: set[tuple[str, str]] = set()
-        reviewed_sources: set[str] = set()
         portrait: dict[tuple[str, str, str], str | None] = {}
-        for case in cohort:
-            i, rid = case["index"], case["recording_id"]
-            sha = declared.get(rid)
-            key = case["sample_sha256"]
-            if sha is None or sha not in bundles or (sha, key) in seen_samples:
-                raise ValueError("Unique reviewed ally samples from bound sources required")
-            seen_samples.add((sha, key))
-            reviewed_sources.add(sha)
-            scored = by_sample[sha].get(key, [])
-            if not scored or any(o["minimap_roi_pixel_sha256"] != case["roi_pixel_sha256"]
-                                 for o in scored):
-                raise ValueError("Ally review sample is not a scored bundle frame")
-            image_path = (frames_root / f"crop-{i:03d}.png").resolve()
-            if not image_path.is_relative_to(frames_root):
-                raise ValueError("Ally review image escaped its evidence directory")
-            roi = read_pixels(image_path)
-            if (roi is None or roi.shape != ROI_SHAPE
-                    or hashlib.sha256(roi.tobytes()).hexdigest() != case["roi_pixel_sha256"]):
-                raise ValueError("Original canonical minimap pixels required")
-            reproduced = [c.roi_center_px for c in accepted_markers(read_markers(
-                roi, parameters=parameters, static_teal=overlays[sha]))]
-            predictions = [(float(o["roi_center_px"][0]), float(o["roi_center_px"][1]))
-                           for o in scored]
-            if any(not any(math.dist(p, r) < 1e-6 for r in reproduced) for p in predictions):
-                raise ValueError("Frozen ally marker reading was not reproduced")
-            label = labels["annotations"][str(i)]
-            if label.get("label_source") != manifest["label_source"]:
-                raise ValueError("Ally annotation origin changed")
-            agreement = marker_agreement(predictions, label)
-            metrics.update(correct=agreement.correct, incorrect=agreement.incorrect,
-                           missed=agreement.missed, unknown=agreement.unknown, frames=1)
-            for role_ref in case.get("entry_roles", []):
-                token = (sha, role_ref["candidate_id"], role_ref["role"])
+        for frame in review.frames:
+            for role_ref in frame.case.get("entry_roles", []):
+                token = (frame.source_sha256, role_ref["candidate_id"], role_ref["role"])
                 candidate = candidates.get(token[:2])
                 if candidate is None or token[2] not in _ROLES or token in seen:
                     raise ValueError("Ally review role does not name a bundle candidate")
                 seen.add(token)
                 wanted = candidate["before_observation_id" if token[2] == "entry_before"
                                    else "after_observation_id"]
-                position = next((n for n, o in enumerate(scored)
+                position = next((n for n, o in enumerate(frame.scored)
                                  if o["observation_id"] == wanted), None)
                 if position is None:
                     raise ValueError("Ally review role points at another frame")
-                key_ = agreement.matched.get(position)
+                key_ = frame.agreement.matched.get(position)
                 portrait[token] = None if key_ in (None, "UNKNOWN") else key_
         if seen != required:
             raise ValueError("Every ally entry candidate must stay in the review cohort")
-        if reviewed_sources != set(bindings):
-            raise ValueError("Unused ally sources cannot inherit calibration")
 
         entries: list[ReviewedAllyEntry] = []
         for (sha, cid), candidate in sorted(candidates.items()):
@@ -338,9 +376,9 @@ class ReviewedAllyEntryQuality:
                                              candidate["site"], candidate.get("from_zone_id"),
                                              ends[0], ends[1]))
         metrics["confirmed_entries"] = len(entries)
-        review = cls(hashlib.sha256(raw).hexdigest(), parameters.sha256(),
-                     manifest["label_source"], bindings, tuple(entries), dict(metrics))
-        if review.lower < QUALITY_TARGET:
+        quality = cls(review.receipt_sha256, review.parameters_sha256, review.label_source,
+                      review.bindings, tuple(entries), dict(metrics))
+        if quality.lower < QUALITY_TARGET:
             raise ValueError("Raw ally review fails the Wilson 95% lower target")
-        return review
+        return quality
 
