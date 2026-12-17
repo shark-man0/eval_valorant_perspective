@@ -137,6 +137,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--fixtures", type=Path,
                         help="static map fixtures from find_fixtures.py (second pass)")
+    parser.add_argument("--overlay-out", type=Path,
+                        help="optional .npy of the static teal overlay (for a later review)")
     parser.add_argument("--candidates-out", type=Path,
                         help="optional JSON lines of every pixel candidate per sample")
     args = parser.parse_args(argv)
@@ -238,6 +240,8 @@ def main(argv: list[str] | None = None) -> int:
     static_teal = static_teal_overlay([load_roi(f) for f in overlay_frames], p)
     overlay_sha256 = (hashlib.sha256(static_teal.tobytes()).hexdigest()
                       if static_teal is not None else None)
+    if args.overlay_out is not None and static_teal is not None:
+        np.save(args.overlay_out, static_teal, allow_pickle=False)
     detector = MinimapMarkerDetector(load_roi=load_roi, register=register,
                                      read_recorder=read_recorder, zone=zone, parameters=p,
                                      static_teal=static_teal)
