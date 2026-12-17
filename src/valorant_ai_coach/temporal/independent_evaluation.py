@@ -69,6 +69,8 @@ FROZEN_OPTIONS: dict[str, Any] = {
     # The planted spike icon in place of the Round clock (``spike_icon``), added
     # 2026-12-14; plans frozen before carry no such option and are refused.
     "spike_icon": True,
+    # The decimal clock, running or stopped (``decimal_timer``), added 2026-12-16.
+    "decimal_timer": True,
 }
 REFERENCE_NAMES: tuple[str, ...] = (
     "label_reference", "remote_hint", "remote_duration", "camera_hint",
@@ -273,7 +275,7 @@ def execute(
             "version": VERSION, "plan_sha256": plan_sha, "approval_note": approval_note,
             "started_at": datetime.now(UTC).isoformat(),
         })
-    from . import camera_panel, spike_icon
+    from . import camera_panel, decimal_timer, spike_icon
     from .application import export_application
     from .match import run_match
     from .screen_cues import ScreenCueObserver
@@ -338,9 +340,11 @@ def execute(
         video = catalog.local_path(location["path"])
         camera = work / "camera_panel_PRIVATE.json"
         spike = work / "spike_icon_PRIVATE.json"
+        decimal = work / "decimal_timer_PRIVATE.json"
         timeline = work / "timeline"
         _set_aside(camera)
         _set_aside(spike)
+        _set_aside(decimal)
         _set_aside(timeline)
         status = camera_panel.main([
             "--video", str(video),
@@ -362,6 +366,14 @@ def execute(
             ]) != 0:
                 raise ValueError("Spike icon measurement failed")
             supplements.append(spike)
+        if options["decimal_timer"]:
+            if decimal_timer.main([
+                "--video", str(video),
+                "--timeline", str(acquisition / "timeline_PRIVATE.json"),
+                "--output", str(decimal),
+            ]) != 0:
+                raise ValueError("Decimal clock measurement failed")
+            supplements.append(decimal)
         manifest = export_application(
             timeline_path=acquisition / "timeline_PRIVATE.json",
             receipt_path=acquisition / "completion_PRIVATE.json",

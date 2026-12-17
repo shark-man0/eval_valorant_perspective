@@ -149,7 +149,8 @@ def summarise(tallies: Iterable[Mapping[str, Mapping[str, int]]]) -> dict[str, f
     return out
 
 
-SUPPLEMENTS = ("camera_panel_PRIVATE.json", "spike_icon_PRIVATE.json")
+SUPPLEMENTS = ("camera_panel_PRIVATE.json", "spike_icon_PRIVATE.json",
+               "decimal_timer_PRIVATE.json")
 
 
 class ExportRunner:
@@ -157,8 +158,7 @@ class ExportRunner:
 
     Layout per recording: ``<runs>/<id>/acquisition/timeline_PRIVATE.json[.gz]``,
     ``<runs>/<id>/acquisition/completion_PRIVATE.json`` and optionally the
-    supplements ``<runs>/<id>/camera_panel_PRIVATE.json`` and
-    ``<runs>/<id>/spike_icon_PRIVATE.json``.
+    supplements ``<runs>/<id>/<name>`` named in ``SUPPLEMENTS``.
     """
 
     def __init__(self, runs: Path, policy: Path) -> None:
@@ -176,7 +176,7 @@ class ExportRunner:
         """Digest of the supplements that change the states beyond the camera panel.
 
         Empty when only the camera panel is present, so states cached before the
-        spike icon supplement existed stay valid.
+        other supplements existed stay valid.
         """
         extra = [path for name in SUPPLEMENTS[1:]
                  if (path := self.runs / rid / name).exists()]

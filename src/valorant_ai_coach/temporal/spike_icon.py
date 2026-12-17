@@ -36,6 +36,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+from collections.abc import Callable
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -131,8 +132,14 @@ def spike_rows(measured: list[tuple[dict[str, Any], dict[str, Any]]]) -> dict[st
             "observations": rows, "qualified": False, "formal_outputs": 0}
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+def supplement_main(
+    argv: list[str] | None,
+    description: str,
+    measure: Callable[[NDArray[np.uint8]], dict[str, Any]],
+    rows: Callable[[list[tuple[dict[str, Any], dict[str, Any]]]], dict[str, Any]],
+) -> int:
+    """Measure every native sample of a timeline and write the supplement."""
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--video", type=Path, required=True)
     parser.add_argument("--timeline", type=Path, required=True,
                         help="Timeline or observation JSON whose samples are measured")
@@ -153,20 +160,24 @@ def main(argv: list[str] | None = None) -> int:
     }
     missing: list[dict[str, Any]] = []
     measured = [
-        (sample, measure_frame(image))
+        (sample, measure(image))
         for sample, image in decode_samples(args.video, list(samples.values()), missing)
     ]
     if not measured:
-        # An empty supplement would read as "no plant in the whole match".
+        # An empty supplement would read as "never shown in the whole match".
         raise SystemExit(f"No sample could be measured: {len(missing)} of {len(samples)} "
                          "differ in pixels from this machine's decode or were not found")
-    result = spike_rows(measured)
+    result = rows(measured)
     result["samples_requested"] = len(samples)
     result["samples_not_pixel_identical"] = len(missing)
     args.output.write_text(json.dumps(result), encoding="utf-8")
     print(json.dumps({"rows": len(result["observations"]), "counts": result["counts"],
                       "samples_not_pixel_identical": len(missing)}))
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    return supplement_main(argv, __doc__.splitlines()[0], measure_frame, spike_rows)
 
 
 if __name__ == "__main__":

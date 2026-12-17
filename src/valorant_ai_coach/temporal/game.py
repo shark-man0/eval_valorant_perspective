@@ -125,11 +125,11 @@ def observation(
         if type(context["unqualified_round_model"]) is not bool:
             raise ValueError("unqualified_round_model must be a boolean")
         if context["unqualified_round_model"] and (
-            not set(signals) <= {"active"}
+            (set(signals) != {"result"} and not set(signals) <= {"active"})
             or {"score", "timer_seconds"} & set(context)
             or map_candidates
         ):
-            raise ValueError("Round model supplies only an unqualified active display claim")
+            raise ValueError("Round model supplies only an unqualified active or result claim")
     row = {
         "sample": frozen,
         "producer_fingerprint": producer,
@@ -1207,20 +1207,23 @@ class DevelopmentGameTimeline:
             weak = [
                 r for r in rows
                 if r["context"].get("unqualified_round_model") is True
-                and "active" in r["signals"]
+                and {"active", "result"} & set(r["signals"])
             ]
-            if weak:
+            claimed = {"ACTIVE" if "active" in r["signals"] else "ENDED" for r in weak}
+            # Displays that contradict each other on one sample claim nothing.
+            if len(claimed) == 1:
+                claim = claimed.pop()
                 before = deepcopy(state["round"])
                 evidence = sorted({r["observation_id"] for r in weak})
                 state["round_model_hypotheses"] = {
-                    "value": "ACTIVE", "hypotheses": ["ACTIVE", "UNKNOWN"],
+                    "value": claim, "hypotheses": [claim, "UNKNOWN"],
                     "evidence_ids": evidence, "qualified": False,
                     "input_samples": [r["sample"] for r in weak],
                     "scope": "current_pixels_only_no_lifecycle_authority",
                 }
                 if before["value"] == "UNKNOWN" and before["reason"] == "unobserved":
                     state["round"] = _estimate(
-                        "ACTIVE", alternatives=["ACTIVE", "UNKNOWN"],
+                        claim, alternatives=[claim, "UNKNOWN"],
                         reason="unqualified_round_shape_candidate", evidence=evidence,
                         origin="observation_projection",
                     )
