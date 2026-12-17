@@ -13,9 +13,9 @@
   "default": "Promoted to a tl- Event/Fact by the formal path without extra options."
  },
  "formal_measurement": {
-  "source": "Private 25-DEVELOPMENT wrapper: evaluate_timeline + scorability; opt-in Map baseline and individually reviewed enemy presence, same 371 confirmed Rounds. Runtime byte fingerprints fixed before and verified after measurement and against the implementation commit. No API scoring or independent qualification. See docs/reviewed_enemy_presence.md.",
-  "commit": "379864d68adcd4af9f42960baadc13f6e72bb166",
-  "date": "2026-12-14",
+  "source": "Private 25-DEVELOPMENT wrapper: evaluate_timeline + scorability; opt-in Map baseline, individually reviewed enemy presence and individually reviewed ally entries (9 reviewed sources, 48 crossing frames), same 371 confirmed Rounds. Without --formal-ally-entry every per-rule count equals the 2026-12-14 measurement. No API scoring or independent qualification. See docs/reviewed_ally_entry.md.",
+  "commit": "005b2093d3c8d877b741e940812bcf4d80e151b2",
+  "date": "2026-12-17",
   "inputs": 25,
   "rounds_confirmed": 371,
   "options": [
@@ -23,12 +23,14 @@
    "--spike-audio-cues",
    "--save-economy-context",
    "--formal-map-positions",
-   "--formal-enemy-presence"
+   "--formal-enemy-presence",
+   "--formal-ally-entry"
   ],
   "rules_evaluable": [
    "ADV-01",
    "ADV-02",
    "ADV-03",
+   "ADV-05",
    "ADV-06",
    "ADV-07",
    "ADV-08",
@@ -59,6 +61,7 @@
    "ROLE-06",
    "ROLE-07",
    "ROLE-08",
+   "TEAM-02",
    "UTL-01",
    "WPN-01"
   ],
@@ -79,7 +82,10 @@
   "ally_entry_start": {
    "development": "contract",
    "producer": "visual_analyzer (implemented with synthetic contracts; no real-video qualification)",
-   "formal": "none"
+   "formal": "option",
+   "formal_producer": "facts/reviewed_ally_entry.py",
+   "formal_option": "--formal-ally-entry",
+   "formal_scope": "Individually reviewed entries only (both crossing ends match the same blind-labelled ally); provisional AI labels; independently qualified=0"
   },
   "audio_cue": {
    "development": "none",
@@ -247,7 +253,10 @@
   "ally_entry_active": {
    "development": "contract",
    "producer": "visual_analyzer",
-   "formal": "none"
+   "formal": "option",
+   "formal_producer": "facts/builder.py on facts/reviewed_ally_entry.py formal events",
+   "formal_option": "--formal-ally-entry",
+   "formal_scope": "Individually reviewed entries only (both crossing ends match the same blind-labelled ally); provisional AI labels; independently qualified=0"
   },
   "audio_cue_observed": {
    "development": "none",
