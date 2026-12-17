@@ -81,6 +81,7 @@ _OWN_REASONS = {
     "purchase_countdown_before_combat_countdown",
     "short_same_phase_bracket",
     "carry_into_purchase_countdown",
+    "countdown_run_phase",
 }
 # A Round change between two frames of one phase needs at least a result phase and a
 # 30 s purchase phase (or, between purchase phases, a combat phase as well), so a
@@ -90,6 +91,13 @@ SHORT_BRACKET = {"ACTIVE": Fraction(30), "BUY": Fraction(20), "ENDED": Fraction(
 CHAIN_MISS = 3
 # A phase's own reading is looked up this far into its run.
 CHAIN_ANCHOR_SEARCH = Fraction(8)
+# The displays of the one Round clock as ``m:ss``, in seconds: the purchase phase
+# counts from at most 45, the combat phase from 100 to 15 (below that as ``ss.cc``)
+# and the time after a decided Round from at most 7.
+PURCHASE_CLOCK_MAX, COMBAT_CLOCK_MIN, POST_ROUND_CLOCK_MAX = 45, 14, 7
+COUNTDOWN_MIN_READINGS = 3
+# The next countdown is first read this soon after the previous one expired.
+NEXT_COUNTDOWN = Fraction(4)
 
 
 def _rows(frame: dict[str, Any], observations: dict[str, Any]) -> list[dict[str, Any]]:
@@ -874,6 +882,7 @@ def apply_evidence_continuity(
     _post_round_countdown(states, observations, transitions or [], revise)
     for segment in _segments(states):
         _clock_chain_pass(states, observations, segment, revise)
+        _countdown_run_pass(states, observations, segment, revise)
     _widen_score_display_ends(states, observations, transitions or [])
     _open_zero_width_ends(states, observations, transitions or [])
     _relocate_revised_edges(states, transitions or [])
@@ -1012,35 +1021,152 @@ def _clock_chain_pass(
                 for p in gap:
                     if p not in proposed:
                         proposed[p] = (left, ids, "short_same_phase_bracket")
-        for p, (phase, ids, reason) in sorted(proposed.items()):
-            frame = states[segment[p]]
-            if p in conflicts:
-                continue
-            if phase == "BUY":
-                carried_dead = (frame["life"]["value"] == "DEAD"
-                                and frame["life"]["reason"] == _CARRY)
-                if (
-                    frame["life"]["value"] == "DEAD" and not carried_dead
-                    or _signals(_rows(frame, observations), strong_only=False) & _NOT_ALIVE_CUES
-                ):
-                    continue  # A measured non-living value contradicts the purchase phase.
-                # Every player is alive in the purchase phase, so a carried death
-                # (and the spectator view carried with it) did not reach this frame.
-                if carried_dead:
-                    revise(frame, "life", "UNKNOWN", ["UNKNOWN", "ALIVE", "DEAD"], ids,
-                           "carry_into_purchase_countdown")
-                if frame["camera"]["value"] == "SPECTATOR" and frame["camera"]["reason"] == _CARRY:
-                    revise(frame, "camera", "UNKNOWN", ["UNKNOWN", "SELF", "SPECTATOR"], ids,
-                           "carry_into_purchase_countdown")
-            revise(frame, "round", phase, [phase], ids, reason)
-            if (
-                phase == "BUY" and frame["life"]["value"] == "UNKNOWN"
-                and frame["camera"]["value"] != "SPECTATOR"
-                and not _signals(_rows(frame, observations), strong_only=False)
-                & {"spectator", "remote", "death", "downed"}
-            ):
-                revise(frame, "life", "ALIVE", ["ALIVE"], ids, "purchase_phase_all_players_alive")
+        _assign(states, observations, segment, proposed, conflicts, revise)
         k = j
+
+
+def _assign(
+    states: list[dict[str, Any]], observations: dict[str, Any], segment: list[int],
+    proposed: dict[int, tuple[str, list[str], str]], conflicts: set[int], revise: _Reviser,
+) -> None:
+    """Apply proposed Round phases, with the purchase phase's effect on life and view."""
+    for p, (phase, ids, reason) in sorted(proposed.items()):
+        frame = states[segment[p]]
+        if p in conflicts:
+            continue
+        if phase == "BUY":
+            carried_dead = (frame["life"]["value"] == "DEAD"
+                            and frame["life"]["reason"] == _CARRY)
+            if (
+                frame["life"]["value"] == "DEAD" and not carried_dead
+                or _signals(_rows(frame, observations), strong_only=False) & _NOT_ALIVE_CUES
+            ):
+                continue  # A measured non-living value contradicts the purchase phase.
+            # Every player is alive in the purchase phase, so a carried death
+            # (and the spectator view carried with it) did not reach this frame.
+            if carried_dead:
+                revise(frame, "life", "UNKNOWN", ["UNKNOWN", "ALIVE", "DEAD"], ids,
+                       "carry_into_purchase_countdown")
+            if frame["camera"]["value"] == "SPECTATOR" and frame["camera"]["reason"] == _CARRY:
+                revise(frame, "camera", "UNKNOWN", ["UNKNOWN", "SELF", "SPECTATOR"], ids,
+                       "carry_into_purchase_countdown")
+        revise(frame, "round", phase, [phase], ids, reason)
+        if (
+            phase == "BUY" and frame["life"]["value"] == "UNKNOWN"
+            and frame["camera"]["value"] != "SPECTATOR"
+            and not _signals(_rows(frame, observations), strong_only=False)
+            & {"spectator", "remote", "death", "downed"}
+        ):
+            revise(frame, "life", "ALIVE", ["ALIVE"], ids, "purchase_phase_all_players_alive")
+
+
+def _run_clock(
+    frame: dict[str, Any], observations: dict[str, Any]
+) -> tuple[int, list[str]] | None:
+    """The one accepted clock reading, also where the top bar was not calibrated.
+
+    An uncalibrated reading is only used inside a countdown that further readings
+    confirm (``_countdown_run_pass``).
+    """
+    from .adapters import _accepted
+    from .adapters import _clock as _clock_value
+
+    values: set[int] = set()
+    ids: list[str] = []
+    for row in _rows(frame, observations):
+        value = row["context"].get("timer_seconds")
+        if type(value) is not int:
+            timer = ((row.get("raw") or {}).get("values") or {}).get("round_timer")
+            value = _clock_value(_accepted(timer)) if isinstance(timer, dict) else None
+        if value is not None:
+            values.add(value)
+            ids.append(row["observation_id"])
+    return (next(iter(values)), ids) if len(values) == 1 else None
+
+
+def _countdown_runs(
+    states: list[dict[str, Any]], observations: dict[str, Any], segment: list[int],
+) -> list[list[tuple[int, Fraction, int, list[str]]]]:
+    """Consecutive readings (position, time, value, ids) that expire at one time."""
+    runs: list[list[tuple[int, Fraction, int, list[str]]]] = []
+    for k, i in enumerate(segment):
+        reading = _run_clock(states[i], observations)
+        if reading is None:
+            continue
+        t = native_time(states[i]["sample"])
+        if runs:
+            _, t0, v0, _ = runs[-1][0]
+            _, _, last, _ = runs[-1][-1]
+            if reading[0] <= last and abs((t + reading[0]) - (t0 + v0)) <= 1:
+                runs[-1].append((k, t, *reading))
+                continue
+        runs.append([(k, t, *reading)])
+    return runs
+
+
+def _countdown_phase(
+    run: list[tuple[int, Fraction, int, list[str]]],
+    following: list[tuple[int, Fraction, int, list[str]]] | None,
+) -> str | None:
+    """The phase whose clock a whole countdown shows, or None where two could."""
+    if len(run) < COUNTDOWN_MIN_READINGS:
+        return None
+    high, low = run[0][2], run[-1][2]
+    if high > PURCHASE_CLOCK_MAX:
+        return "ACTIVE" if low >= COMBAT_CLOCK_MIN else None
+    if low >= COMBAT_CLOCK_MIN:
+        return None
+    if high > POST_ROUND_CLOCK_MAX:
+        return "BUY"
+    if following is None or len(following) < COUNTDOWN_MIN_READINGS:
+        return None
+    _, t, value, _ = following[0]
+    if t - (run[0][1] + high) > NEXT_COUNTDOWN:
+        return None
+    if value >= ROUND_SECONDS - 10:
+        return "BUY"
+    return "ENDED" if 20 <= value <= PURCHASE_CLOCK_MAX else None
+
+
+def _countdown_run_pass(
+    states: list[dict[str, Any]], observations: dict[str, Any], segment: list[int],
+    revise: _Reviser,
+) -> None:
+    """Give every frame of one countdown the phase that countdown belongs to.
+
+    Readings that expire at one time are one countdown and so one phase. Which one
+    follows from the values it shows and, for the last seconds alone, from the
+    countdown that comes next: the combat clock follows the purchase phase, a
+    purchase clock follows a decided Round. No neighbouring phase is needed.
+
+    Frames between two readings of the countdown count as well. UNKNOWN frames and
+    inferred values that differ are revised (``countdown_run_phase``); a value
+    observed on the frame itself and conflicting observations are kept. A countdown
+    during which two frames cue another phase is left alone. A frame reading
+    ``0:00`` is left alone too: the phase changes within that second.
+    """
+    runs = _countdown_runs(states, observations, segment)
+    for n, run in enumerate(runs):
+        phase = _countdown_phase(run, runs[n + 1] if n + 1 < len(runs) else None)
+        if phase is None:
+            continue
+        expiry = run[0][1] + run[0][2]
+        zero = {k for k, _, value, _ in run if value == 0}
+        inner = [k for k in range(run[0][0], run[-1][0] + 1)
+                 if k not in zero and native_time(states[segment[k]]["sample"]) < expiry]
+        against = {k for k in inner if _signals(_rows(states[segment[k]], observations))
+                   & _OTHER_PHASE_CUES[phase]}
+        if len(against) > 1:
+            continue
+        ids = sorted({i for reading in run for i in reading[3]})
+        proposed = {
+            k: (phase, ids, "countdown_run_phase") for k in inner
+            if k not in against
+            and (current := states[segment[k]]["round"])["value"] != phase
+            and current["origin"] != "observation_projection"
+            and current["reason"] != "conflicting_observations"
+        }
+        _assign(states, observations, segment, proposed, set(), revise)
 
 
 def _propose(

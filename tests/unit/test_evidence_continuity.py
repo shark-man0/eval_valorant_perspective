@@ -556,3 +556,40 @@ def test_end_edge_moves_to_the_first_frame_of_an_ended_run():
             "upper_sample": states[2]["sample"], "evidence_ids": []}
     ec._relocate_end_edges_into_ended_runs(states, [kept])
     assert "edge_basis" not in kept
+
+
+def _countdown(start, first, last, score=None, **signals):
+    return [at(start + i, signals.get(f"s{v}", ()), score, v)
+            for i, v in enumerate(range(first, last - 1, -1))]
+
+
+def test_the_countdown_after_a_round_is_told_by_the_purchase_clock_after_it():
+    rows = _countdown(0, 6, 0) + _countdown(8, 28, 0)
+    result = run(rows)
+    got = dict(zip([int(f["sample"]["native_pts_tick"]) // 10 for f in result["frames"]],
+                   values(result, "round"), strict=True))
+    assert [got[s] for s in range(6)] == ["ENDED"] * 6
+    assert [got[s] for s in range(8, 36)] == ["BUY"] * 28
+    assert got[6] == got[36] == "UNKNOWN"  # 0:00: the phase changes within the second
+    assert result["frames"][0]["round"]["reason"] == "countdown_run_phase"
+
+
+def test_the_last_seconds_before_the_combat_clock_are_the_purchase_phase():
+    result = run(_countdown(0, 5, 0) + _countdown(6, 99, 90))
+    assert values(result, "round")[:5] == ["BUY"] * 5
+
+
+def test_a_countdown_that_could_be_two_phases_stays_unknown():
+    assert set(values(run(_countdown(0, 40, 20)), "round")) == {"UNKNOWN"}
+    assert set(values(run(_countdown(0, 6, 0)), "round")) == {"UNKNOWN"}
+    assert set(values(run(_countdown(0, 10, 9)), "round")) == {"UNKNOWN"}  # two readings
+
+
+def test_a_countdown_corrects_an_inferred_phase_but_not_an_observed_one():
+    rows = [at(0, ["result"], (3, 4), 1)] + _countdown(2, 28, 8, (3, 4))
+    result = run(rows)
+    assert values(result, "round")[1:] == ["BUY"] * 21
+    cued = run(_countdown(0, 28, 8, s20=["result"]))
+    assert cued["frames"][8]["round"]["value"] == "ENDED"
+    twice = run(_countdown(0, 28, 8, s20=["result"], s19=["result"]))
+    assert "countdown_run_phase" not in {f["round"]["reason"] for f in twice["frames"]}
