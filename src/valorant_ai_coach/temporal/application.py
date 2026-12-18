@@ -567,6 +567,7 @@ def export_application(
                 Path(__file__).with_name("zone_projection.py"),
                 Path(__file__).with_name("zone_contract.py"),
                 Path(__file__).with_name("evidence_continuity.py"),
+                Path(__file__).with_name("scene_cues.py"),
                 Path(__file__).parent.parent / "rules" / "development_timeline.py",
             )
         },
