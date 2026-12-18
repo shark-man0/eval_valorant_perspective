@@ -1262,6 +1262,7 @@ class DevelopmentGameTimeline:
             merge_visual_events(transitions, visual_events)
         continuity_history: list[dict[str, Any]] = []
         continuity_events: list[dict[str, Any]] = []
+        scene_history: list[dict[str, Any]] = []
         if self.evidence_continuity:
             from .evidence_continuity import apply_evidence_continuity, merge_continuity_events
             from .visual_state import reconcile_visual_transitions as reconcile_edges
@@ -1271,6 +1272,9 @@ class DevelopmentGameTimeline:
             )
             superseded_transitions.extend(reconcile_edges(transitions, states))
             continuity_events = merge_continuity_events(transitions, added_events)
+            from .scene_cues import apply_scene_cues
+
+            scene_history = apply_scene_cues(states, self._observations, _estimate)
         if self.practical_visual_state or self.evidence_continuity:
             # Round numbers and provisional Map roles follow the revised states.
             for state in states:
@@ -1346,6 +1350,10 @@ class DevelopmentGameTimeline:
             result["evidence_continuity_projection_history"] = continuity_history
             result["evidence_continuity_summary"] = summarize(continuity_history)
             result["evidence_continuity_events"] = [e["candidate_id"] for e in continuity_events]
+            result["configuration"]["scene_cues_rule_sha256"] = file_sha(
+                Path(__file__).with_name("scene_cues.py")
+            )
+            result["scene_cue_projection_history"] = scene_history
             result["superseded_transition_candidates"] = superseded_transitions
         if round_projections:
             result["round_model_projection_history"] = round_projections

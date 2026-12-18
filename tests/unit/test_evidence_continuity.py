@@ -506,16 +506,21 @@ def test_purchase_menu_clock_continues_the_purchase_countdown():
     assert values(before, "round")[6:9] == ["UNKNOWN"] * 3
     result = run(rows)
     rounds = values(result, "round")
-    # Seconds 4-5 are the engine's existing two-second carry of the result phase.
-    assert rounds[:6] == ["ENDED"] * 6
-    assert rounds[6:] == ["BUY"] * 5
+    # Seconds 4-5 would be the engine's two-second carry of the result phase; the
+    # open purchase menu itself (scene cues) moves them into the purchase phase.
+    assert rounds[:4] == ["ENDED"] * 4
+    assert rounds[4:] == ["BUY"] * 7
+    assert result["frames"][4]["round"]["reason"] == "current_buy_menu"
     assert result["frames"][6]["round"]["reason"] == "countdown_leads_into_later_phase"
     # Every player is alive in the purchase phase.
     assert values(result, "life")[6:9] == ["ALIVE"] * 3
-    # Without the menu, or below the acceptance floor, the glyphs are not read.
-    for options in ({"present": False}, {"confidence": 0.8}):
-        rows[4:9] = [menu(s, f"0:{32 - s:02d}", **options) for s in range(4, 9)]
-        assert values(run(rows), "round")[6:9] == ["UNKNOWN"] * 3
+    # Without the menu the glyphs are not read.
+    rows[4:9] = [menu(s, f"0:{32 - s:02d}", present=False) for s in range(4, 9)]
+    assert values(run(rows), "round")[6:9] == ["UNKNOWN"] * 3
+    # Below the acceptance floor only the menu itself speaks for the purchase phase.
+    rows[4:9] = [menu(s, f"0:{32 - s:02d}", confidence=0.8) for s in range(4, 9)]
+    low = run(rows)["frames"]
+    assert [f["round"]["reason"] for f in low[6:9]] == ["current_buy_menu"] * 3
 
 
 def test_purchase_countdown_before_combat_countdown_is_purchase():
