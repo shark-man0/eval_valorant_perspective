@@ -374,3 +374,81 @@ def test_cache_keeps_only_the_three_states(tmp_path: Path) -> None:
     write_slim(full, slim)
     assert read_states(slim) == read_states(full)
     assert slim.read_text(encoding="utf-8").splitlines()[0] == "round,life,camera"
+
+
+def test_a_rejection_against_a_retired_version_is_decided_again(tmp_path: Path) -> None:
+    good = [(float(x), x >= 5) for x in range(10)]
+    data = {"t1": [(1.0, True), (2.0, True)], "v1": good}
+    items = _items(("t1", "TRAIN"), ("v1", "VALIDATION"))
+    context = CycleContext(tmp_path)
+    models = context.models
+    old = models.register("toy", "cut", {}, {}, {"validation_accuracy": 1.0}, "old",
+                          document={"cut": 5.0})
+    models.decide(old.version_id, GatePolicy(guard_metrics=()))
+    first = run_cycle(context, [ThresholdTask(data)], items)["tasks"][0]
+    assert first["status"] == "rejected"
+    # The old version turns out to be fitted on held-out recordings and is retired.
+    ModelRegistry(tmp_path / "models").retire(old.version_id, "leaked")
+    second = run_cycle(context, [ThresholdTask(data)], items)["tasks"][0]
+    assert second["candidate"] == first["candidate"]
+    assert second["status"] == "adopted"
+    assert second["active_after"] == first["candidate"]
+
+
+def test_a_rejection_is_decided_again_when_validation_grows(tmp_path: Path) -> None:
+    data = {"t1": [(1.0, False), (2.0, False), (6.0, True), (7.0, True)],
+            "v1": [(7.0, True)], "v2": [(1.0, False), (2.0, False)]}
+    context = CycleContext(tmp_path)
+    models = context.models
+    old = models.register("toy", "cut", {}, {}, {"validation_accuracy": 0.0}, "old",
+                          document={"cut": 1.0})
+    models.decide(old.version_id, GatePolicy(guard_metrics=()))
+    task = ThresholdTask(data)
+    items = _items(("t1", "TRAIN"), ("v1", "VALIDATION"))
+    first = run_cycle(context, [task], items)["tasks"][0]
+    assert first["status"] == "rejected"  # cut 6 vs cut 1: both right on v1
+    items += _items(("v2", "VALIDATION"))
+    second = run_cycle(context, [task], items)["tasks"][0]
+    assert second["candidate"] == first["candidate"]
+    assert second["status"] == "adopted"
+    assert ModelRegistry(tmp_path / "models").versions[first["candidate"]].metrics[
+        "validation_accuracy"] == second["candidate_metrics"]["validation_accuracy"]
+
+
+def test_exports_run_side_by_side_and_digests_are_remembered(tmp_path: Path) -> None:
+    from valorant_ai_coach.learning import temporal_tuning as tt
+    from valorant_ai_coach.temporal import application
+
+    video = tmp_path / "video"
+    video.write_bytes(b"x" * 10)
+    calls = []
+    original = application.file_sha
+    try:
+        application.file_sha = lambda path: calls.append(path) or "d"
+        with tt._remembered_digests():
+            assert application.file_sha(video) == application.file_sha(video) == "d"
+        assert len(calls) == 1
+        video.write_bytes(b"y" * 11)
+        with tt._remembered_digests():
+            application.file_sha(video)
+        assert len(calls) == 2
+    finally:
+        application.file_sha = original
+
+    labels = tmp_path / "labels.csv"
+    labels.write_text("recording_id,second,round\na,0,ACTIVE\nb,0,ACTIVE\n", encoding="utf-8")
+    task = TemporalThresholdTask(labels=labels, runner=_ParallelRunner(), ready=lambda r: True,
+                                 cache=tmp_path / "cache", workers=2)
+    items = [Item("a", "m1", "TRAIN"), Item("b", "m2", "TRAIN")]
+    assert task.measure({}, items)["round_accuracy"] == 1.0
+    assert task._pool is not None
+    task._pool.shutdown()
+
+
+class _ParallelRunner:
+    """Picklable fake export for the process pool."""
+
+    def __call__(self, rid: str, output: Path) -> Path:
+        path = output / "timeline_1s_PRIVATE.csv"
+        _write_states(path, ["ACTIVE"])
+        return path

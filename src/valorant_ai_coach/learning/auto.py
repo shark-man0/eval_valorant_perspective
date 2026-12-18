@@ -223,7 +223,13 @@ def run_standard(task: Task, context: CycleContext, items: Sequence[Item]) -> di
         baseline_metrics = _prefixed("validation", task.evaluate(current, validation))
         report["active_metrics_now"] = baseline_metrics
     version = models.versions[version_id]
-    if version.status == "CANDIDATE":
+    # A rejection is only as current as what it was measured on. The same candidate
+    # (same TRAIN, same fit) is decided again every cycle with this cycle's numbers:
+    # VALIDATION may have grown, and the version it was compared with may be gone.
+    stale = version.status == "REJECTED"
+    if stale:
+        models.remeasure(version_id, metrics)
+    if version.status == "CANDIDATE" or stale:
         decision = models.decide(version_id, task.policy, baseline_metrics=baseline_metrics)
         report["status"] = "adopted" if decision["adopt"] else "rejected"
     else:

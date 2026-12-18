@@ -185,6 +185,13 @@ class ModelRegistry:
         self._log("decide", version_id=candidate_id, **decision)
         return decision
 
+    def remeasure(self, version_id: str, metrics: dict[str, float]) -> None:
+        """Replace a version's metrics with ones measured on the current recordings."""
+        version = self.versions[version_id]
+        version.metrics = {k: float(v) for k, v in metrics.items()}
+        self._save()
+        self._log("remeasure", version_id=version_id, metrics=version.metrics)
+
     def retire(self, version_id: str, reason: str) -> None:
         """Take a version out of service without a replacement (recorded in the history)."""
         version = self.versions[version_id]

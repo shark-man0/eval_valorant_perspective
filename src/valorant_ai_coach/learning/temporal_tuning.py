@@ -22,13 +22,16 @@ three state values per second; the full export is deleted.
 
 from __future__ import annotations
 
+import atexit
 import csv
 import gzip
 import hashlib
 import json
 import shutil
 import tempfile
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -198,7 +201,7 @@ class ExportRunner:
         source = self.timeline(rid)
         if source is None:
             raise FileNotFoundError(f"{rid}: no saved acquisition")
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, _remembered_digests():
             timeline = source
             if source.suffix == ".gz":
                 timeline = Path(tmp) / "timeline_PRIVATE.json"
@@ -223,6 +226,50 @@ class ExportRunner:
         return output / "timeline_1s_PRIVATE.csv"
 
 
+def _export_one(runner: Runner, space: ParameterSpace, values: dict[str, Any], rid: str,
+                folder: Path) -> None:
+    """Export ``rid`` with ``values`` and keep the slim states in ``folder``."""
+    work = folder.with_name(folder.name + ".work")
+    shutil.rmtree(work, ignore_errors=True)
+    work.parent.mkdir(parents=True, exist_ok=True)
+    with overlay(space, values):
+        produced = runner(rid, work)
+    folder.mkdir(parents=True, exist_ok=True)
+    write_slim(produced, folder / "states_1s_PRIVATE.csv")
+    (folder / "parameters.json").write_text(
+        json.dumps(space.to_json(values), indent=1), encoding="utf-8")
+    shutil.rmtree(work, ignore_errors=True)
+
+
+_DIGESTS: dict[tuple[str, int, int], str] = {}
+
+
+@contextmanager
+def _remembered_digests() -> Iterator[None]:
+    """Hash each unchanged file once per process during a tuning run.
+
+    The export re-hashes the original recording (several GB) and the acquisition on
+    every call. A file whose path, size and modification time are unchanged keeps its
+    digest; any change to the file changes the key, so the check still holds.
+    """
+    from valorant_ai_coach.temporal import application
+
+    original = application.file_sha  # type: ignore[attr-defined]
+
+    def remembered(path: Path) -> str:
+        stat = Path(path).stat()
+        key = (str(Path(path).resolve()), stat.st_size, stat.st_mtime_ns)
+        if key not in _DIGESTS:
+            _DIGESTS[key] = original(path)
+        return _DIGESTS[key]
+
+    application.file_sha = remembered  # type: ignore[attr-defined]
+    try:
+        yield
+    finally:
+        application.file_sha = original  # type: ignore[attr-defined]
+
+
 class TemporalThresholdTask(Task):
     name = "temporal_thresholds"
     title = "Round・Life・Camera の閾値"
@@ -232,7 +279,7 @@ class TemporalThresholdTask(Task):
 
     def __init__(self, *, labels: Path, runner: Runner, ready: Callable[[str], bool],
                  cache: Path, space: ParameterSpace | None = None, passes: int = 2,
-                 start: Mapping[str, Any] | None = None) -> None:
+                 start: Mapping[str, Any] | None = None, workers: int = 1) -> None:
         self.labels = read_labels(labels)
         self.runner = runner
         self.ready = ready
@@ -240,6 +287,8 @@ class TemporalThresholdTask(Task):
         self.space = space or ParameterSpace.load()
         self.passes = passes
         self.start = dict(start or {})
+        self.workers = workers
+        self._pool: ProcessPoolExecutor | None = None
 
     def missing(self, item: Item) -> str | None:
         if not self.ready(item.source_id):
@@ -249,28 +298,39 @@ class TemporalThresholdTask(Task):
         return None
 
     # Evaluation ---------------------------------------------------------------
-    def states(self, rid: str, values: Mapping[str, Any]) -> States:
-        full = self.space.normalise(values)
-        key = fingerprint(full)
+    def _folder(self, rid: str, values: Mapping[str, Any]) -> Path:
+        key = fingerprint(self.space.normalise(values))
         extra = getattr(self.runner, "cache_key", None)
         if extra is not None and (suffix := extra(rid)):
             key = f"{key}_{suffix}"
-        folder = self.cache / rid / key
+        return self.cache / rid / key
+
+    def states(self, rid: str, values: Mapping[str, Any]) -> States:
+        folder = self._folder(rid, values)
         result = folder / "states_1s_PRIVATE.csv"
         if not result.exists():
-            work = folder.with_name(folder.name + ".work")
-            shutil.rmtree(work, ignore_errors=True)
-            work.parent.mkdir(parents=True, exist_ok=True)
-            with overlay(self.space, full):
-                produced = self.runner(rid, work)
-            folder.mkdir(parents=True, exist_ok=True)
-            write_slim(produced, result)
-            (folder / "parameters.json").write_text(
-                json.dumps(self.space.to_json(full), indent=1), encoding="utf-8")
-            shutil.rmtree(work, ignore_errors=True)
+            _export_one(self.runner, self.space, dict(self.space.normalise(values)), rid,
+                        folder)
         return read_states(result)
 
+    def prefetch(self, values: Mapping[str, Any], items: Sequence[Item]) -> None:
+        """Run the missing exports of ``values`` side by side (``workers`` processes)."""
+        missing = [i.source_id for i in items
+                   if not (self._folder(i.source_id, values) / "states_1s_PRIVATE.csv").exists()]
+        if self.workers < 2 or len(missing) < 2:
+            return
+        full = dict(self.space.normalise(values))
+        if self._pool is None:
+            # Kept for the whole run so each worker hashes a recording only once.
+            self._pool = ProcessPoolExecutor(max_workers=self.workers)
+            atexit.register(self._pool.shutdown)
+        jobs = [self._pool.submit(_export_one, self.runner, self.space, full, rid,
+                                  self._folder(rid, values)) for rid in missing]
+        for job in jobs:
+            job.result()
+
     def measure(self, values: Mapping[str, Any], items: Sequence[Item]) -> dict[str, float]:
+        self.prefetch(values, items)
         return summarise(tally(self.states(i.source_id, values), self.labels[i.source_id])
                          for i in items)
 
