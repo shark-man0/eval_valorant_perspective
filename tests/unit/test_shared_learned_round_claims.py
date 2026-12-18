@@ -55,7 +55,10 @@ def test_weak_claim_does_not_advance_round_token_or_life_context():
     assert [f["life"] for f in before["frames"]] == [f["life"] for f in after["frames"]]
 
 
-@pytest.mark.parametrize("signals", [["owner_hud"], ["death"], ["result"], ["active", "spectator"]])
+@pytest.mark.parametrize("signals", [
+    ["owner_hud"], ["death"], ["buy"], ["active", "spectator"], ["active", "result"],
+    ["result", "death"],
+])
 def test_round_model_cannot_supply_other_domain_claims(signals):
     with pytest.raises(ValueError, match="only an unqualified"):
         weak(0, signals)
@@ -100,3 +103,21 @@ def test_exact_pixel_projection_retains_original_model_epoch_without_carry():
         assert frame["round_model_hypotheses"]["input_samples"] == [measured["sample"]]
         assert frame["continuity"]["semantic"] == "UNKNOWN"
     assert result["transitions"] == []
+
+
+def test_weak_result_is_projected_like_active_and_opens_no_boundary():
+    result = replay([weak(0, ["result"]), obs(1)])
+    frame = result["frames"][0]
+    assert frame["round"]["value"] == "ENDED"
+    assert frame["round"]["hypotheses"] == ["ENDED", "UNKNOWN"]
+    assert [f["round"]["value"] for f in result["frames"]] == ["ENDED", "UNKNOWN"]
+    assert result["transitions"] == [] and result["boundary_candidates"] == []
+    strong = obs(0, ["active"])
+    kept = replay([strong, weak(0, ["result"])])["frames"][0]["round"]
+    assert kept == replay([strong])["frames"][0]["round"]
+
+
+def test_contradicting_weak_claims_on_one_sample_claim_nothing():
+    frame = replay([weak(0), weak(0, ["result"])])["frames"][0]
+    assert frame["round"]["value"] == "UNKNOWN"
+    assert "round_model_hypotheses" not in frame

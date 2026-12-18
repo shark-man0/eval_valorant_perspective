@@ -2,8 +2,8 @@
 
 Development commands admit recordings for ``development_analysis`` only. This module
 is the separate path for ``qualification`` and ``final_evaluation``. It runs the
-same common timeline (acquisition, camera panel, export) with options frozen in
-advance, and nothing else:
+same common timeline (acquisition, camera panel, spike icon, export) with options
+frozen in advance, and nothing else:
 
 1. ``prepare`` freezes a plan before anything is analysed: the catalog recordings,
    the evaluation purpose, the analysis options, the references, the reader
@@ -66,6 +66,11 @@ FROZEN_OPTIONS: dict[str, Any] = {
     "practical_visual_state": True,
     "evidence_continuity": True,
     "measured_view_precedence": True,
+    # The planted spike icon in place of the Round clock (``spike_icon``), added
+    # 2026-12-14; plans frozen before carry no such option and are refused.
+    "spike_icon": True,
+    # The decimal clock, running or stopped (``decimal_timer``), added 2026-12-16.
+    "decimal_timer": True,
 }
 REFERENCE_NAMES: tuple[str, ...] = (
     "label_reference", "remote_hint", "remote_duration", "camera_hint",
@@ -198,14 +203,60 @@ def _compact(path: Path) -> dict[str, Any]:
 COMPACT_MIN_BYTES = 64 * 1024 * 1024
 
 
+def _reuse_acquisition(earlier: Path, rid: str, source_sha256: str,
+                       acquisition: Path) -> dict[str, Any]:
+    """Copy a finished acquisition of the same recording from an earlier run.
+
+    The acquisition (decode and screen readers) is what takes hours; the later
+    steps are what changed. The copy is accepted only from a finished recording
+    of the same source whose compacted files restore to the digests recorded at
+    the time, and the export checks the timeline against the acquisition's own
+    completion receipt. The reuse is recorded in the result.
+    """
+    done = read_json(earlier / rid / "recording_done_PRIVATE.json")
+    if done["recording_id"] != rid or done["source_sha256"] != source_sha256:
+        raise ValueError("Earlier run holds another recording")
+    # The acquisition and the timeline folders compact files of the same name; a
+    # restored file must match one of the digests recorded under its name.
+    packed: dict[str, list[dict[str, Any]]] = {}
+    for row in done.get("compacted", []):
+        packed.setdefault(row["gzip"], []).append(row)
+    source = earlier / rid / "acquisition"
+    acquisition.mkdir()
+    copied = {}
+    for path in sorted(source.iterdir()):
+        if path.name in packed:
+            target = acquisition / packed[path.name][0]["file"]
+            with gzip.open(path, mode="rb") as stream, target.open("xb") as out:
+                shutil.copyfileobj(stream, out, 1024 * 1024)
+            if file_sha(target) not in {r["sha256_uncompressed"] for r in packed[path.name]}:
+                raise ValueError(f"Earlier {path.name} does not restore to its digest")
+        elif path.is_file():
+            target = acquisition / path.name
+            shutil.copyfile(path, target)
+        else:
+            continue
+        copied[target.name] = file_sha(target)
+    if "completion_PRIVATE.json" not in copied or "timeline_PRIVATE.json" not in copied:
+        raise ValueError("Earlier acquisition is not complete")
+    earlier_execution = read_json(earlier / "execution_PRIVATE.json")
+    return {"from_run": str(earlier.resolve()),
+            "from_plan_sha256": earlier_execution["plan_sha256"],
+            "files_sha256": copied}
+
+
 def execute(
-    *, plan_path: Path, approval_note: str, output: Path, resume: bool = False
+    *, plan_path: Path, approval_note: str, output: Path, resume: bool = False,
+    reuse_acquisitions: list[Path] | None = None,
 ) -> dict[str, Any]:
     """Run a frozen plan; the approval of this run is recorded, not granted here.
 
     ``resume`` continues an interrupted run of the same plan and approval in the same
     output directory. Finished recordings are kept as they are; an unfinished one is
     set aside (renamed, never reused) and analysed again from its own checkpoint.
+
+    ``reuse_acquisitions`` names earlier runs whose finished acquisitions of the same
+    recordings are copied instead of decoding again (``_reuse_acquisition``).
     """
     if not approval_note.strip():
         raise ValueError("Recorded approval of the evaluation run required")
@@ -224,7 +275,7 @@ def execute(
             "version": VERSION, "plan_sha256": plan_sha, "approval_note": approval_note,
             "started_at": datetime.now(UTC).isoformat(),
         })
-    from . import camera_panel
+    from . import camera_panel, decimal_timer, spike_icon
     from .application import export_application
     from .match import run_match
     from .screen_cues import ScreenCueObserver
@@ -252,6 +303,12 @@ def execute(
             write_private(policy_path, policy)
         started_at = datetime.now(UTC).isoformat()
         acquisition = work / "acquisition"
+        reused = None
+        earlier = next((run for run in reuse_acquisitions or []
+                        if (run / rid / "recording_done_PRIVATE.json").exists()), None)
+        if not (acquisition / "completion_PRIVATE.json").exists() and earlier is not None:
+            _set_aside(acquisition)
+            reused = _reuse_acquisition(earlier, rid, row["source_sha256"], acquisition)
         if not (acquisition / "completion_PRIVATE.json").exists():
             _set_aside(acquisition)
             run_match(
@@ -282,8 +339,12 @@ def execute(
         location = record.locations.get("managed") or record.locations.get("original")
         video = catalog.local_path(location["path"])
         camera = work / "camera_panel_PRIVATE.json"
+        spike = work / "spike_icon_PRIVATE.json"
+        decimal = work / "decimal_timer_PRIVATE.json"
         timeline = work / "timeline"
         _set_aside(camera)
+        _set_aside(spike)
+        _set_aside(decimal)
         _set_aside(timeline)
         status = camera_panel.main([
             "--video", str(video),
@@ -296,12 +357,29 @@ def execute(
         ])
         if status != 0:
             raise ValueError("Camera panel measurement failed")
+        supplements = [camera]
+        if options["spike_icon"]:
+            if spike_icon.main([
+                "--video", str(video),
+                "--timeline", str(acquisition / "timeline_PRIVATE.json"),
+                "--output", str(spike),
+            ]) != 0:
+                raise ValueError("Spike icon measurement failed")
+            supplements.append(spike)
+        if options["decimal_timer"]:
+            if decimal_timer.main([
+                "--video", str(video),
+                "--timeline", str(acquisition / "timeline_PRIVATE.json"),
+                "--output", str(decimal),
+            ]) != 0:
+                raise ValueError("Decimal clock measurement failed")
+            supplements.append(decimal)
         manifest = export_application(
             timeline_path=acquisition / "timeline_PRIVATE.json",
             receipt_path=acquisition / "completion_PRIVATE.json",
             policy_path=policy_path,
             output=timeline,
-            supplements=[camera],
+            supplements=supplements,
             provisional_map_roles=options["provisional_map_roles"],
             active_clock_bridge=options["active_clock_bridge"],
             return_display_tail=options["return_display_tail"],
@@ -327,6 +405,8 @@ def execute(
             "output_sha256s": manifest["output_sha256s"],
             "compacted": compacted,
         }
+        if reused is not None:
+            result["acquisition_reused"] = reused
         write_private(done, result)
         results.append(result)
         shutil.rmtree(work / "checkpoint", ignore_errors=True)
@@ -367,6 +447,8 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--output", type=Path, required=True)
     run.add_argument("--resume", action="store_true",
                      help="continue an interrupted run of the same plan in OUTPUT")
+    run.add_argument("--reuse-acquisition", type=Path, action="append", default=[],
+                     help="earlier run whose finished acquisitions are copied, not decoded")
     args = parser.parse_args(argv)
     if args.command == "prepare":
         result = prepare(
@@ -383,7 +465,8 @@ def main(argv: list[str] | None = None) -> int:
                           "code_digest": result["code_digest"]}))
     else:
         receipt = execute(plan_path=args.plan, approval_note=args.approval_note,
-                          output=args.output, resume=args.resume)
+                          output=args.output, resume=args.resume,
+                          reuse_acquisitions=args.reuse_acquisition)
         print(json.dumps({"recordings": len(receipt["results"]),
                           "formal_qualification": receipt["formal_qualification"]}))
     return 0

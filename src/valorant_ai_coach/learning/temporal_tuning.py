@@ -25,6 +25,7 @@ from __future__ import annotations
 import atexit
 import csv
 import gzip
+import hashlib
 import json
 import shutil
 import tempfile
@@ -151,12 +152,16 @@ def summarise(tallies: Iterable[Mapping[str, Mapping[str, int]]]) -> dict[str, f
     return out
 
 
+SUPPLEMENTS = ("camera_panel_PRIVATE.json", "spike_icon_PRIVATE.json",
+               "decimal_timer_PRIVATE.json")
+
+
 class ExportRunner:
     """Re-run the timeline export from a saved acquisition (no video decoding).
 
     Layout per recording: ``<runs>/<id>/acquisition/timeline_PRIVATE.json[.gz]``,
-    ``<runs>/<id>/acquisition/completion_PRIVATE.json`` and optionally
-    ``<runs>/<id>/camera_panel_PRIVATE.json``.
+    ``<runs>/<id>/acquisition/completion_PRIVATE.json`` and optionally the
+    supplements ``<runs>/<id>/<name>`` named in ``SUPPLEMENTS``.
     """
 
     def __init__(self, runs: Path, policy: Path) -> None:
@@ -169,6 +174,22 @@ class ExportRunner:
             if (folder / name).exists():
                 return folder / name
         return None
+
+    def cache_key(self, rid: str) -> str:
+        """Digest of the supplements that change the states beyond the camera panel.
+
+        Empty when only the camera panel is present, so states cached before the
+        other supplements existed stay valid.
+        """
+        extra = [path for name in SUPPLEMENTS[1:]
+                 if (path := self.runs / rid / name).exists()]
+        if not extra:
+            return ""
+        digest = hashlib.sha256()
+        for path in extra:
+            digest.update(path.name.encode("utf-8"))
+            digest.update(path.read_bytes())
+        return digest.hexdigest()[:12]
 
     def ready(self, rid: str) -> bool:
         return (self.timeline(rid) is not None
@@ -186,12 +207,13 @@ class ExportRunner:
                 timeline = Path(tmp) / "timeline_PRIVATE.json"
                 with gzip.open(source, mode="rb") as src, timeline.open("wb") as dst:
                     shutil.copyfileobj(src, dst)
-            camera = self.runs / rid / "camera_panel_PRIVATE.json"
+            supplements = [path for name in SUPPLEMENTS
+                           if (path := self.runs / rid / name).exists()]
             export_application(
                 timeline_path=timeline,
                 receipt_path=self.runs / rid / "acquisition" / "completion_PRIVATE.json",
                 policy_path=self.policy, output=output,
-                supplements=[camera] if camera.exists() else None,
+                supplements=supplements or None,
                 provisional_map_roles=EXPORT_OPTIONS["provisional_map_roles"],
                 active_clock_bridge=EXPORT_OPTIONS["active_clock_bridge"],
                 return_display_tail=EXPORT_OPTIONS["return_display_tail"],
@@ -277,7 +299,11 @@ class TemporalThresholdTask(Task):
 
     # Evaluation ---------------------------------------------------------------
     def _folder(self, rid: str, values: Mapping[str, Any]) -> Path:
-        return self.cache / rid / fingerprint(self.space.normalise(values))
+        key = fingerprint(self.space.normalise(values))
+        extra = getattr(self.runner, "cache_key", None)
+        if extra is not None and (suffix := extra(rid)):
+            key = f"{key}_{suffix}"
+        return self.cache / rid / key
 
     def states(self, rid: str, values: Mapping[str, Any]) -> States:
         folder = self._folder(rid, values)
