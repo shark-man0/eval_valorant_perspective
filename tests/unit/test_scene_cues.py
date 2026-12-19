@@ -3,7 +3,7 @@ from valorant_ai_coach.temporal.game import DevelopmentGameTimeline, _estimate, 
 from valorant_ai_coach.temporal.scene_cues import apply_scene_cues
 
 
-def row(tick, signals=(), **ui):
+def row(tick, signals=(), raw=None, **ui):
     sample = freeze_native_sample({
         "source_id": "a", "source_sha256": "a" * 64, "acquisition_id": "e",
         "native_epoch": "e", "native_pts_tick": tick, "native_time_base": "1/10",
@@ -11,7 +11,7 @@ def row(tick, signals=(), **ui):
         "native_pixel_sha256": digest(["a", tick]), "frame_size_px": [1920, 1080],
     })
     return observation(sample=sample, producer="b" * 64, signals=list(signals),
-                       raw={"ui": ui} if ui else {})
+                       raw=raw if raw is not None else ({"ui": ui} if ui else {}))
 
 
 def frame(observation_row, round_="UNKNOWN", life="UNKNOWN", camera="UNKNOWN"):
@@ -90,3 +90,26 @@ def test_the_timeline_applies_scene_cues_only_with_evidence_continuity():
     assert on["scene_cue_projection_history"]
     assert on["configuration"]["scene_cues_rule_sha256"]
     assert "scene_cue_projection_history" not in rebuild(False)
+
+
+def words(*texts):
+    return {"hud_visibility": {"accepted_words": [{"text": t} for t in texts]}}
+
+
+def test_other_purchase_banners_set_the_purchase_phase():
+    for raw in (words("MATCH", "POINT"), words("OVERTIME"), words("交代", "前", "最終"),
+                {"round_component_measurement": {"result": {"raw_text": "MATCH POl"}}},
+                {"screen_cues": {"accepted_words": [{"text": "OVERTI"}]}}):
+        banner = row(0, raw=raw)
+        states, history = apply((banner, frame(banner, "ENDED", "DEAD", "SPECTATOR")))
+        assert values(states[0]) == ("BUY", "ALIVE", "SELF")
+        assert history[0]["reason"] == "current_other_purchase_banner"
+
+
+def test_other_banner_words_need_the_banner_and_no_spectator_view():
+    for raw in (words("POINT"), words("WON"), words("Live", "Match"),
+                {"round_component_measurement": {"result": {"raw_text": "CLUTCH"}}}):
+        plain = row(0, raw=raw)
+        assert apply((plain, frame(plain, "ENDED")))[1] == []
+    watched = row(1, ["spectator"], raw=words("MATCH", "POINT"))
+    assert apply((watched, frame(watched, "ACTIVE", "DEAD", "SPECTATOR")))[1] == []

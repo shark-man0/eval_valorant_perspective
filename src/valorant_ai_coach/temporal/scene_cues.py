@@ -8,6 +8,11 @@ state engine. Original estimates stay attached as ``rule_estimate``.
   sets Round BUY, Life ALIVE and Camera SELF (Round only from the menu: the banner
   is already read as BUY by the timeline, and it is the one cue that outranks the
   previous Round's report). No sample also claiming a spectator view is revised.
+* Other purchase-phase banners. "MATCH POINT", "OVERTIME" and the last Round before
+  the side switch ("交代前最終ラウンド") take the purchase banner's place above the
+  "[B] 購入" line, and the purchase template does not match them. Their words, as
+  the HUD text reader or the round banner reader saw them, set Round BUY, Life
+  ALIVE and Camera SELF.
 * Death report during combat. The combat report ("battle report") is shown in the
   combat phase only after the recorder has been eliminated. A sample whose Round is
   ACTIVE, that shows it, and that has neither the recorder's own HUD signal nor a
@@ -17,16 +22,22 @@ state engine. Original estimates stay attached as ``rule_estimate``.
 DEVELOPMENT check (TRAIN split only, 2026-12-18, 25 recordings, 750 frames with
 provisional labels): the menu close anchor appeared on 40 labelled frames, 39 BUY,
 ALIVE and SELF and 1 unsure; the death-report condition held on 128 frames, 123
-labelled DEAD, 4 ALIVE and 1 with an unsure life label.
+labelled DEAD, 4 ALIVE and 1 with an unsure life label. The other banners'
+words (2026-12-19, same frames) were read on 18 labelled frames: 17 BUY, ALIVE
+and SELF and 1 unsure, none in another phase.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from copy import deepcopy
 from typing import Any
 
 VERSION = "development_scene_cues_v1"
+# Words of the purchase-phase banners other than "購入フェーズ" (OCR keeps
+# fragments such as "MATCH POl" or "OVERTI", hence the prefixes).
+OTHER_BANNER = re.compile(r"MATCH\s*PO|OVERTI|交代")
 
 
 def _menu(rows: list[dict[str, Any]]) -> bool:
@@ -39,6 +50,20 @@ def _menu(rows: list[dict[str, Any]]) -> bool:
 
 def _banner(rows: list[dict[str, Any]]) -> bool:
     return any(r["raw"].get("ui", {}).get("buy_phase_template") is True for r in rows)
+
+
+def _banner_words(rows: list[dict[str, Any]]) -> bool:
+    for r in rows:
+        raw = r["raw"]
+        words = [str(w.get("text", "")) for key in ("hud_visibility", "screen_cues")
+                 for w in (raw.get(key) or {}).get("accepted_words") or []
+                 if isinstance(w, dict)]
+        result = (raw.get("round_component_measurement") or {}).get("result") or {}
+        if isinstance(result.get("raw_text"), str):
+            words.append(result["raw_text"])
+        if OTHER_BANNER.search(" ".join(words)):
+            return True
+    return False
 
 
 def _report(rows: list[dict[str, Any]]) -> bool:
@@ -72,10 +97,11 @@ def apply_scene_cues(
         if "spectator" in signals:
             continue
         evidence = [r["observation_id"] for r in rows]
-        menu, banner = _menu(rows), _banner(rows)
-        if menu or banner:
-            reason = "current_buy_menu" if menu else "current_purchase_phase_banner"
-            if menu:
+        menu, banner, other = _menu(rows), _banner(rows), _banner_words(rows)
+        if menu or banner or other:
+            reason = ("current_buy_menu" if menu else "current_purchase_phase_banner"
+                      if banner else "current_other_purchase_banner")
+            if menu or other:
                 revise(frame, "round", "BUY", evidence, reason)
             revise(frame, "life", "ALIVE", evidence, reason)
             revise(frame, "camera", "SELF", evidence, reason)
