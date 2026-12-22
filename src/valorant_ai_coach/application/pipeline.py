@@ -13,6 +13,7 @@ from pathlib import Path
 from threading import Event as ThreadEvent
 from typing import Any, Protocol
 
+from valorant_ai_coach.build_identity import build_identity
 from valorant_ai_coach.clips import ClipArtifact, ClipGenerationError
 from valorant_ai_coach.hud import HudAnalyzer, HudObservations
 from valorant_ai_coach.rules import EvaluationAggregator
@@ -194,6 +195,7 @@ class MatchAnalysisPipeline:
         checkpoint_state: dict[str, Any] = {
             "source_fingerprint": source_fingerprint,
             "config_fingerprint": config_fingerprint,
+            "application_version": build_identity().version,
             "completed_rounds": completed,
             "failed_rounds": failed_rounds,
             "round_diagnostics": round_diagnostics,
@@ -741,6 +743,10 @@ class MatchAnalysisPipeline:
 
         payload = {
             "resume_contract_version": 16,
+            # The packaged application has no source for inspect.getsource, so the
+            # tokens below are only class names there. The build identity is what keeps
+            # an updated application from continuing the work of an older one.
+            "build": asdict(build_identity()),
             "implementations": [implementation_token(component) for component in components],
             "selector_registry": self.round_analyzer.selector.registry,
             "rule_engine_contract": self.round_analyzer.rule_engine.contract,
@@ -927,7 +933,12 @@ class MatchAnalysisPipeline:
         if not expected_source or expected_source != source_fingerprint:
             raise RuntimeError("再開できません: 元動画が前回実行時から変更されています")
         if not expected_config or expected_config != config_fingerprint:
-            raise RuntimeError("再開できません: 解析設定または実装が前回実行時から変更されています")
+            previous = checkpoint.get("application_version") or "記録なし"
+            raise RuntimeError(
+                "再開できません: 解析設定または実装が前回実行時から変更されています"
+                f"（前回の版: {previous}、今の版: {build_identity().version}）。"
+                "動画を選び直して、最初から解析してください"
+            )
 
     @staticmethod
     def _nearest_purpose(timestamp: float, plan: list[PlannedFrame]) -> str:

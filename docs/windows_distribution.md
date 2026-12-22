@@ -179,6 +179,11 @@ The single source of truth for the application version is:
 Release scripts derive all artifact names from that value. Do not manually copy the
 version into the installer script.
 
+The bundle also ships `pyproject.toml`. At runtime the application combines that version
+with a SHA-256 of its bundled Python sources (`map_worker\src\valorant_ai_coach`) and
+stores the result in the resume fingerprint, so an updated application never continues an
+analysis that another build started. The packaged smoke test fails if either is missing.
+
 Expected names for version `0.1.0` are:
 
 - `VALORANT-AI-Coach-0.1.0-windows-x64.zip`
