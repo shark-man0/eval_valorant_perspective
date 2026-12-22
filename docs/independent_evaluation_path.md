@@ -32,5 +32,6 @@ python -m valorant_ai_coach.temporal.independent_evaluation execute \
 
 ## まだしていないこと
 
-- full_match_6 の8本は未開封のままです。この経路で解析したことはありません。
-- 独立評価の実行と正式な資格付けには、別途承認が必要です。
+- FINAL_HOLDOUT の9試合（full_match_6 の3試合と full_match_8 の6試合）は未開封です。
+- QUALIFICATION の試合はこの経路で解析し、採点しました。正解は Claude の目視による暫定のもので、正式な資格付けはしていません。
+- FINAL_HOLDOUT の開封と正式な資格付けには、別途承認が必要です。
