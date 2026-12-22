@@ -132,6 +132,7 @@ class PlantRow:
     audio_site_margin: float | None
     plant_check: str
     qualification: str
+    audio_model: str = ""  # version that decided the audio site; empty in older tables
 
     @classmethod
     def from_csv(cls, row: Mapping[str, str]) -> PlantRow:
@@ -149,6 +150,7 @@ class PlantRow:
             audio_site_margin=_number(row.get("audio_site_margin")),
             plant_check=row.get("plant_check") or "",
             qualification=row.get("qualification") or "",
+            audio_model=row.get("audio_model") or "",
         )
 
 
@@ -241,12 +243,14 @@ class SpikePlantReport:
     per_round: dict[int, dict[str, Any]] = field(default_factory=dict)
     policy_sha256: str = ""
     enabled_sources: tuple[str, ...] = ()
+    audio_models: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "version": VERSION, "qualification": FORMAL_QUALIFICATION,
             "policy_sha256": self.policy_sha256,
             "enabled_site_sources": list(self.enabled_sources),
+            "audio_models": list(self.audio_models),
             "counts": dict(sorted(self.counts.items())),
             "abstentions": dict(sorted(self.abstentions.items())),
             "site_sources": dict(sorted(self.sites.items())),
@@ -270,6 +274,7 @@ class SpikePlantPromoter:
             raise PromotionError("設置の値と共通タイムラインの元動画（SHA-256）が一致しません")
         report = SpikePlantReport(
             policy_sha256=self.policy.source_sha256,
+            audio_models=tuple(sorted({r.audio_model for r in rows if r.audio_model})),
             enabled_sources=tuple(s for s in SITE_SOURCES if self.policy.site_sources[s]))
         planted = [r for r in rows if r.plant_by_sec is not None
                    or r.plant_check == "audio_only"]

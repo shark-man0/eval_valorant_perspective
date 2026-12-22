@@ -8,6 +8,12 @@ python scripts/learning/auto_cycle.py --config auto_cycle_PRIVATE.json          
 python scripts/learning/auto_cycle.py --config auto_cycle_PRIVATE.json --rollback spike_site_audio
 ```
 
+採用中の版を開発用の録画に使うとき（いまは `spike_site_audio` だけ）は、次のように実行します。
+
+```sh
+python scripts/learning/auto_cycle.py --config auto_cycle_PRIVATE.json --apply spike_site_audio --out OUT
+```
+
 設定ファイルはリポジトリの外に置きます。書き方は `scripts/learning/auto_cycle.py` の先頭にあります。結果は `<workspace>/reports/auto_cycle_latest.md` と `.json` に出ます。
 
 ## 流れ
@@ -27,6 +33,17 @@ python scripts/learning/auto_cycle.py --config auto_cycle_PRIVATE.json --rollbac
 - VALIDATION か DEV_COMPARISON の録画で学習済みの版は、比較の基準にしません。既存の版（`baseline_model` など）がそうなら登録せず、いま採用中の版がそうなら外して（RETIRED）、報告に理由を書きます。
 - 正式な認識器への切り替えは `ModelRegistry.promote_formal` で、未露出の録画での評価と承認者の記録が要ります。
 - 調整した閾値は、開発用の実行で明示したときだけ使われます。独立評価の経路は調整値を受け付けません。
+
+## 採用した音の版を開発用で使う
+
+2026-12-23 に、利用者が開発用での利用を承認しました。`--apply spike_site_audio` は、登録簿で採用中の版を読み、入力がそろった開発用の録画すべてに使います。結果は `spike_audio.py run` と同じ形式の Round 表（`spike_audio_rounds_PRIVATE.csv`）と要約です。
+
+- 使う録画は録画カタログの `learning_view` が渡すものだけです。FINAL_HOLDOUT と、開発利用を認めていない録画は使いません。
+- Round 表の `audio_model` 列と要約に、使った版の名前が残ります。`timeline_evaluation evaluate --spike-plant` に渡すと、報告の `spike_plant_promotion.audio_models` にも残ります。
+- 入力がそろっていない録画は `pending` に理由を付けて出します。
+- 採用中の版がなければ止まります。
+- `--rollback` で前の版に戻すと、`active/` の写しも前の版に変わります。採用中の版がなくなったときは写しを消します。
+- これは開発用の利用です。正式な認識器への切り替えには、これまでどおり未露出の録画での評価と承認が要ります。
 
 ## 対象の認識器
 

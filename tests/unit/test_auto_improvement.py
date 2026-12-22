@@ -15,6 +15,7 @@ from valorant_ai_coach.learning.auto import (
     Task,
     items_from_view,
     run_cycle,
+    write_active,
 )
 from valorant_ai_coach.learning.model_registry import GatePolicy, ModelRegistry
 from valorant_ai_coach.learning.temporal_tuning import (
@@ -452,3 +453,106 @@ class _ParallelRunner:
         path = output / "timeline_1s_PRIVATE.csv"
         _write_states(path, ["ACTIVE"])
         return path
+
+
+def test_cli_apply_uses_the_adopted_audio_version_on_development_recordings(
+        tmp_path: Path, monkeypatch, capsys) -> None:
+    from types import SimpleNamespace
+
+    from scripts.audio import spike_audio as sa
+    from scripts.learning import auto_cycle
+    from valorant_ai_coach.audio.spike_site import SiteAudioModel, SiteObservation
+    from valorant_ai_coach.facts.spike_plant_promotion import load_plant_rows
+    from valorant_ai_coach.recordings import catalog as catalog_module
+
+    rows = [_row("t1", "TRAIN"), _row("v1", "VALIDATION"), _row("q1", "TRAIN", "QUALIFICATION"),
+            _row("late", "TRAIN"), _row("sealed", "TRAIN", "FINAL_HOLDOUT")]
+    monkeypatch.setattr(catalog_module, "RecordingCatalog", lambda root, path_map=None: (
+        SimpleNamespace(learning_view=lambda include_authorised_exposed: rows)))
+    folders = {n: tmp_path / n for n in ("tones", "round_context", "trajectories")}
+    for rid in ("t1", "v1", "q1", "sealed"):
+        for path in (folders["tones"] / f"{rid}.npz",
+                     folders["trajectories"] / f"{rid}.trajectory.json",
+                     folders["round_context"] / rid / "round_context_PRIVATE.csv"):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("", encoding="utf-8")
+
+    opened = []
+
+    def load(rid, split, args):
+        opened.append(rid)
+        return SimpleNamespace(
+            rid=rid, split=split, geo=SimpleNamespace(map_name="Ascent"),
+            rounds=[{"round_index": "1", "side": "defense", "plant_after_sec": "99",
+                     "plant_by_sec": "100", "plant_site": "UNKNOWN", "plant_site_reason": "none"}])
+
+    near_a = [SiteObservation(float(i), True, -1.0, {"A": 10.0, "B": 90.0}) for i in range(8)]
+    monkeypatch.setattr(sa, "load_recording", load)
+    monkeypatch.setattr(sa, "round_train", lambda rec, r: None)
+    monkeypatch.setattr(sa, "round_observations", lambda *a: (near_a, "top_bar"))
+    monkeypatch.setattr(sa, "round_direction", lambda *a: [])
+    monkeypatch.setattr(sa, "_spectated_seconds", lambda *a: 0)
+
+    workspace = tmp_path / "ws"
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({
+        "catalog": "c", "workspace": str(workspace),
+        "tasks": {"spike_site_audio": {k: str(v) for k, v in folders.items()}}}),
+        encoding="utf-8")
+    base = ["--config", str(config)]
+    apply = [*base, "--apply", "spike_site_audio", "--out"]
+    with pytest.raises(CycleError, match="採用中の版がありません"):
+        auto_cycle.main([*apply, str(tmp_path / "none")])
+    with pytest.raises(SystemExit):
+        auto_cycle.main([*base, "--apply", "spike_site_audio"])
+
+    models = ModelRegistry(workspace / "models")
+    policy = GatePolicy(guard_metrics=())
+    loud_near = [(d, 0.0) for d in range(30)] + [(d, -18.0) for d in range(30, 120)]
+    versions = []
+    for n, margin in enumerate((None, 1.0)):  # the first version abstains, the second decides
+        doc = SiteAudioModel.fit(loud_near, min_margin=margin, trained_on=["t1"]).to_json()
+        version = models.register("spike_site_audio", "loudness_table", {}, {"n": n},
+                                  {"validation_accuracy": 0.5 + n / 10}, "x", document=doc)
+        assert models.decide(version.version_id, policy)["adopt"]
+        versions.append(version.version_id)
+
+    out = tmp_path / "out"
+    assert auto_cycle.main([*apply, str(out)]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["version_id"] == versions[1] and report["recordings"] == 3
+    assert report["formal_outputs"] == 0 and report["qualified"] is False
+    assert [p["source_id"] for p in report["pending"]] == ["late"]
+    assert sorted(opened) == ["q1", "t1", "v1"]  # never the sealed recording
+    table = out / "spike_audio_rounds_PRIVATE.csv"
+    with table.open(encoding="utf-8", newline="") as handle:
+        written = {r["source_id"]: r for r in csv.DictReader(handle)}
+    assert {r["audio_site"] for r in written.values()} == {"A"}
+    assert {r["audio_model"] for r in written.values()} == {versions[1]}
+    assert written["t1"]["qualification"] == "development_only"
+    assert written["v1"]["qualification"] == "development_only_held_out"
+    assert load_plant_rows(table, "v1")[0].audio_model == versions[1]
+    summary = json.loads((out / "spike_audio_summary_PRIVATE.json").read_text(encoding="utf-8"))
+    assert summary["audio_model"] == versions[1]
+
+    # A rollback reaches the copy in active/ and the next run.
+    assert auto_cycle.main([*base, "--rollback", "spike_site_audio"]) == 0
+    active = json.loads((workspace / "active" / "spike_site_audio.json")
+                        .read_text(encoding="utf-8"))
+    assert active["version_id"] == versions[0]
+    capsys.readouterr()
+    assert auto_cycle.main([*apply, str(tmp_path / "back")]) == 0
+    assert json.loads(capsys.readouterr().out)["version_id"] == versions[0]
+
+
+def test_the_active_copy_goes_away_with_the_version(tmp_path: Path) -> None:
+    models = ModelRegistry(tmp_path / "models")
+    version = models.register("toy", "f", {}, {}, {}, "x", document={"cut": 1})
+    models.decide(version.version_id, GatePolicy(guard_metrics=()))
+    path = write_active(tmp_path, "toy", models)
+    assert path is not None and path.exists()
+    models.retire(version.version_id, "fitted on held-out recordings")
+    assert write_active(tmp_path, "toy", models) is None
+    assert not path.exists()
+    with pytest.raises(CycleError):
+        ThresholdTask({}).apply(Fitted("f", {}, {}), "v", [], tmp_path)
