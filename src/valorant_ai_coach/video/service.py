@@ -50,16 +50,20 @@ def _run_cancellable_process(
 ) -> subprocess.CompletedProcess[str]:
     if cancel_event is not None and cancel_event.is_set():
         raise _ProcessCancelled("処理がキャンセルされました")
-    process = subprocess.Popen(
-        command,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        env=_subprocess_environment(),
-    )
+    try:
+        process = subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=_subprocess_environment(),
+        )
+    except OSError as exc:
+        LOGGER.error("Could not start %s: %s", command[0], exc)
+        raise
     deadline = time.monotonic() + timeout_sec
     try:
         while True:
@@ -105,6 +109,16 @@ class VideoMetadata:
     has_audio: bool
     file_size: int
     audio_tracks: tuple[AudioTrackMetadata, ...] = ()
+    video_start_sec: float = 0.0
+    video_duration_sec: float | None = None
+
+    @property
+    def presentation_end_sec(self) -> float:
+        # MP4/MOV stream durations are elapsed time. Matroska can omit this field
+        # and report its ending timestamp in the format duration instead.
+        if self.video_duration_sec is None:
+            return self.duration_sec
+        return self.video_start_sec + self.video_duration_sec
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,7 +149,7 @@ class FrameSample:
             raise ValueError('decoder source PTS differs from sampled timestamp')
 
 
-def _rate(value: Any) -> float:
+def _positive_number(value: Any) -> float:
     try:
         parsed = float(Fraction(str(value)))
     except (ValueError, ZeroDivisionError, TypeError, OverflowError):
@@ -321,7 +335,8 @@ class VideoService:
             "-show_entries",
             (
                 "format=duration,size:"
-                "stream=index,codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate:"
+                "stream=index,codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate,"
+                "start_time,duration:"
                 "stream_disposition=default:stream_tags=language,title"
             ),
             "-of",
@@ -339,7 +354,9 @@ class VideoService:
         except subprocess.TimeoutExpired as exc:
             raise VideoProbeError("ffprobeがタイムアウトしました") from exc
         except (OSError, json.JSONDecodeError) as exc:
-            raise VideoProbeError(f"ffprobeを実行できません: {exc}") from exc
+            raise VideoProbeError(
+                f"ffprobeを実行できません（{self.ffprobe_path}）: {exc}"
+            ) from exc
 
         streams = payload.get("streams") or []
         valid_streams = [stream for stream in streams if isinstance(stream, dict)]
@@ -368,7 +385,8 @@ class VideoService:
             size = int(format_info.get("size") or video_path.stat().st_size)
         except (TypeError, ValueError, OSError):
             size = video_path.stat().st_size
-        fps = _rate(video_stream.get("avg_frame_rate")) or _rate(video_stream.get("r_frame_rate"))
+        fps = (_positive_number(video_stream.get("avg_frame_rate"))
+               or _positive_number(video_stream.get("r_frame_rate")))
         return VideoMetadata(
             path=video_path,
             duration_sec=duration,
@@ -382,6 +400,8 @@ class VideoService:
             has_audio=bool(audio_tracks),
             file_size=max(0, size),
             audio_tracks=audio_tracks,
+            video_start_sec=_positive_number(video_stream.get("start_time")),
+            video_duration_sec=_positive_number(video_stream.get("duration")) or None,
         )
 
     def extract_frames(
@@ -436,7 +456,7 @@ class VideoService:
             point = float(value)
             if not math.isfinite(point) or point < 0:
                 raise ValueError("フレーム時刻は0以上の有限値で指定してください")
-            times.append(min(point, metadata.duration_sec))
+            times.append(min(point, metadata.presentation_end_sec))
 
         cv2_module: Any = self._cv2
         if cv2_module is None:

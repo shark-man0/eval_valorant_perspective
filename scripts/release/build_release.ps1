@@ -112,8 +112,20 @@ function Invoke-PackagedSmoke {
 function Assert-DistributionContents {
     param([Parameter(Mandatory = $true)][string] $Path)
     $rootPath = (Resolve-Path $Path).Path
+    # VALORANT-AI-Coach.spec ships exactly one runtime module from tests/ for the
+    # desktop Map worker, which imports it as tests.e2e.trace_adapter. Allow only
+    # that file and the two directories that hold it; any other tests/ content
+    # still fails the release.
+    $allowedRuntimeTestPaths = @(
+        "_internal/map_worker/tests",
+        "_internal/map_worker/tests/e2e",
+        "_internal/map_worker/tests/e2e/trace_adapter.py"
+    )
     foreach ($item in Get-ChildItem -LiteralPath $rootPath -Recurse -Force) {
         $relative = [IO.Path]::GetRelativePath($rootPath, $item.FullName).Replace("\", "/")
+        if ($allowedRuntimeTestPaths -ccontains $relative) {
+            continue
+        }
         if (
             $relative -match "(^|/)(tests|\.git|outputs|e2e_reports|ValorantData)(/|$)" -or
             $relative -match "(^|/)\.env($|\.)" -or

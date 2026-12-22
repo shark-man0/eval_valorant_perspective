@@ -449,6 +449,18 @@ class FactBuilder:
                         provenance,
                     )
             elif event_type == "buy_phase":
+                budget = attributes.get("team_budget_context")
+                if isinstance(budget, dict) and (
+                    budget.get("kind") == "post_lost_pistol_team_budget"
+                    and budget.get("observed") is True
+                ):
+                    budget_confidence = budget.get("confidence")
+                    if (isinstance(budget_confidence, int | float)
+                            and not isinstance(budget_confidence, bool)
+                            and math.isfinite(budget_confidence)
+                            and 0.0 <= budget_confidence <= 1.0):
+                        add("save_context_observed", True, min(confidence, budget_confidence),
+                            "derived_code", timestamp, provenance)
                 add(
                     "buy_phase_observed",
                     True,

@@ -73,6 +73,9 @@ from .timeline_promotion import (
 )
 
 PRODUCER = "second_feature_promotion_v1"
+# Shared-timeline statuses that place a second (observed directly or inferred from
+# neighbouring observations); UNKNOWN places nothing.
+_KNOWN = frozenset({_OBSERVED, "INFERRED"})
 _CHARGE_AVAILABLE = 0.25  # same split as #155 development_readiness
 
 
@@ -216,6 +219,10 @@ class SecondFeaturePolicy:
     recovered_death_confidence: float
     spike_clear_score: float
     spike_carried_confidence: float
+    spike_absent_confidence: float
+    spike_absent_min_read_share: float
+    spike_absent_max_gap_sec: int
+    spike_absent_min_live_sec: int
     revive_min_live_sec: int
     snapshot_min_interval_sec: int
     score_min_reads: int
@@ -253,6 +260,10 @@ class SecondFeaturePolicy:
             recovered_death_confidence=float(raw["recovered_death_confidence"]),
             spike_clear_score=float(raw["spike_clear_score"]),
             spike_carried_confidence=float(raw["spike_carried_confidence"]),
+            spike_absent_confidence=float(raw["spike_absent_confidence"]),
+            spike_absent_min_read_share=float(raw["spike_absent_min_read_share"]),
+            spike_absent_max_gap_sec=int(raw["spike_absent_max_gap_sec"]),
+            spike_absent_min_live_sec=int(raw["spike_absent_min_live_sec"]),
             revive_min_live_sec=int(raw["revive_min_live_sec"]),
             snapshot_min_interval_sec=int(raw["snapshot_min_interval_sec"]),
             score_min_reads=int(raw["score_min_reads"]),
@@ -656,6 +667,58 @@ class SecondFeaturePromoter:
 
     # -- alive counts and utility ----------------------------------------------------------
 
+    def _spike_never_carried(
+        self, view: TimelineView, by_second: Mapping[int, Observation],
+        item: RoundPromotion, agent: str | None, report: SecondFeatureReport,
+    ) -> int | None:
+        """The first read second of an attack Round's action phase in which the
+        recorder never carried the spike, or None when that is not shown. Only the
+        carrier sees the spike header and a carrier keeps it for many seconds, so it is
+        shown when the recorder's whole life in the action phase is read: each second
+        is either known to be outside the recorder's own live view (dead or spectating,
+        observed or inferred on the shared timeline) or shows a player HUD read without
+        the header, apart from short unread gaps. A HUD without the header is enough
+        even when whose view it is stays unknown: in the recorder's own view it means no
+        spike, and any other player view means the recorder is dead or spectating. A
+        header seen in any view rejects the Round. The buy phase is left out: panels
+        such as the combat report often cover the header there, so a spike dropped to a
+        teammate before the round start is not seen, and the claim is only about the
+        action phase."""
+        assert item.window is not None and item.start is not None
+        read: list[int] = []
+        unread, gap, longest = 0, 0, 0
+        for second in range(max(item.window[0], item.start.time_sec), item.window[1]):
+            row = view.row(second)
+            obs = by_second.get(second)
+            outside = row is not None and (
+                (row.life_status in _KNOWN and row.life_value != "ALIVE")
+                or (row.camera_status in _KNOWN and row.camera_value == "SPECTATOR")
+            )
+            if outside:
+                gap = 0
+                continue
+            if obs is not None and obs.hud_present and obs.spike_score is not None:
+                if obs.spike_carried:
+                    report.rejected["spike_absent_header_seen"] += 1
+                    return None
+                read.append(second)
+                gap = 0
+                continue
+            unread += 1
+            gap += 1
+            longest = max(longest, gap)
+        if len(read) < self.policy.spike_absent_min_live_sec:
+            report.rejected["spike_absent_short_life"] += 1
+            return None
+        if (
+            len(read) < self.policy.spike_absent_min_read_share * (len(read) + unread)
+            or longest > self.policy.spike_absent_max_gap_sec
+        ):
+            report.rejected["spike_absent_hud_unread"] += 1
+            return None
+        report.counts["spike_never_carried_rounds"] += 1
+        return read[0]
+
     def _snapshots(
         self, view: TimelineView, by_second: Mapping[int, Observation],
         item: RoundPromotion, agent: str | None, report: SecondFeatureReport,
@@ -720,6 +783,12 @@ class SecondFeaturePromoter:
                 spike_by_second[second] = True
             else:
                 report.rejected["spike_carried_unconfirmed"] += 1
+        absent_at = (
+            None if spike_by_second or item.round_meta.get("side") != ATTACK
+            else self._spike_never_carried(view, by_second, item, agent, report)
+        )
+        if absent_at is not None:
+            spike_by_second[absent_at] = False
         existing = {int(s["time_sec"]): s for s in item.snapshots}
         added = 0
         last: tuple[Any, Any, Any] | None = None
@@ -749,8 +818,12 @@ class SecondFeaturePromoter:
                 snapshot["utility_available_count"] = utility_by_second[second]
                 confidence["utility_available_count"] = self.policy.utility_confidence
             if second in spike_by_second and snapshot.get("spike_state") in (None, "unknown"):
-                snapshot["spike_state"] = "carried_by_player"
-                confidence["spike_state"] = self.policy.spike_carried_confidence
+                if spike_by_second[second]:
+                    snapshot["spike_state"] = "carried_by_player"
+                    confidence["spike_state"] = self.policy.spike_carried_confidence
+                else:
+                    snapshot["spike_state"] = "not_carried"
+                    confidence["spike_state"] = self.policy.spike_absent_confidence
         item.snapshots.sort(key=lambda s: float(s["time_sec"]))
         for event in item.events:
             second = int(event["time_sec"])
@@ -762,12 +835,13 @@ class SecondFeaturePromoter:
                 if self._refs[second] not in refs:
                     refs.append(self._refs[second])
         self._snapshot_events(item, added)
+        carried = sum(1 for value in spike_by_second.values() if value)
         stats.update({"alive_seconds": len(alive_by_second),
                       "utility_seconds": len(utility_by_second),
-                      "spike_carried_seconds": len(spike_by_second)})
+                      "spike_carried_seconds": carried})
         report.counts["alive_seconds"] += len(alive_by_second)
         report.counts["utility_seconds"] += len(utility_by_second)
-        report.counts["spike_carried_seconds"] += len(spike_by_second)
+        report.counts["spike_carried_seconds"] += carried
 
     def _snapshot_events(self, item: RoundPromotion, added: int) -> None:
         """One state_snapshot Event per snapshot second (existing ones are kept)."""

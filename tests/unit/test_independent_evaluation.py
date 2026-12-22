@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 from pathlib import Path
 
@@ -124,14 +125,26 @@ def test_execute_runs_the_frozen_pipeline_with_the_evaluation_purpose(setup, mon
         calls["camera"] = {"argv": argv}
         return 0
 
+    def fake_spike(argv):
+        calls["spike"] = {"argv": argv}
+        return 0
+
     def fake_export(**kwargs):
         calls["export"] = kwargs
         return {"output_sha256s": {"timeline_PRIVATE.json": "a" * 64}}
 
-    from valorant_ai_coach.temporal import application, camera_panel, match
+    from valorant_ai_coach.temporal import (
+        application,
+        camera_panel,
+        decimal_timer,
+        match,
+        spike_icon,
+    )
 
     monkeypatch.setattr(match, "run_match", fake_run_match)
     monkeypatch.setattr(camera_panel, "main", fake_camera)
+    monkeypatch.setattr(spike_icon, "main", fake_spike)
+    monkeypatch.setattr(decimal_timer, "main", fake_spike)
     monkeypatch.setattr(application, "export_application", fake_export)
     receipt = ie.execute(plan_path=tmp_path / "out" / "plan_PRIVATE.json",
                          approval_note="coordinator approval 2026-11-21",
@@ -141,6 +154,9 @@ def test_execute_runs_the_frozen_pipeline_with_the_evaluation_purpose(setup, mon
     assert calls["export"]["admission_purpose"] == "qualification"
     assert calls["export"]["measured_view_precedence"] is True
     assert "--camera-hint" in calls["camera"]["argv"]
+    assert [p.name for p in calls["export"]["supplements"]] == [
+        "camera_panel_PRIVATE.json", "spike_icon_PRIVATE.json",
+        "decimal_timer_PRIVATE.json"]
     assert receipt["formal_qualification"] == "NOT_GRANTED"
     assert receipt["scoring"] == "NOT_PERFORMED" and receipt["formal_outputs"] == 0
     assert [r["recording_id"] for r in receipt["results"]] == [rid]
@@ -169,15 +185,27 @@ def test_execute_resumes_without_rerunning_finished_steps_and_compacts(setup, mo
         Path(argv[argv.index("--output") + 1]).write_text("{}", encoding="utf-8")
         return 0
 
+    def fake_spike(argv):
+        Path(argv[argv.index("--output") + 1]).write_text("{}", encoding="utf-8")
+        return 0
+
     def fake_export(**kwargs):
         kwargs["output"].mkdir()
         (kwargs["output"] / "timeline_PRIVATE.json").write_text("[2]" * 50, encoding="utf-8")
         return {"output_sha256s": {}}
 
-    from valorant_ai_coach.temporal import application, camera_panel, match
+    from valorant_ai_coach.temporal import (
+        application,
+        camera_panel,
+        decimal_timer,
+        match,
+        spike_icon,
+    )
 
     monkeypatch.setattr(match, "run_match", fake_run_match)
     monkeypatch.setattr(camera_panel, "main", fake_camera)
+    monkeypatch.setattr(spike_icon, "main", fake_spike)
+    monkeypatch.setattr(decimal_timer, "main", fake_spike)
     monkeypatch.setattr(application, "export_application", fake_export)
     monkeypatch.setattr(ie, "COMPACT_MIN_BYTES", 10)
     plan_path = tmp_path / "out" / "plan_PRIVATE.json"
@@ -196,3 +224,52 @@ def test_execute_resumes_without_rerunning_finished_steps_and_compacts(setup, mo
     assert (work / "timeline" / "timeline_PRIVATE.json.gz").exists()
     assert not (work / "timeline" / "timeline_PRIVATE.json").exists()
     assert not (work / "checkpoint").exists() and receipt["resumed"] is True
+
+
+def test_execute_reuses_a_finished_acquisition_of_an_earlier_run(setup, monkeypatch):
+    catalog, ids, refs, reader, tmp_path = setup
+    rid = ids["QUALIFICATION"]
+    catalog.open_for_evaluation([rid], "qualification", "approved")
+    _prepare(catalog, ids, refs, reader, tmp_path, "QUALIFICATION")
+    runs: list[Path] = []
+
+    def fake_run_match(**kwargs):
+        runs.append(kwargs["output"])
+        kwargs["output"].mkdir()
+        (kwargs["output"] / "completion_PRIVATE.json").write_text("{}", encoding="utf-8")
+        (kwargs["output"] / "timeline_PRIVATE.json").write_text("[1]" * 50, encoding="utf-8")
+        return {}
+
+    def fake_supplement(argv):
+        Path(argv[argv.index("--output") + 1]).write_text("{}", encoding="utf-8")
+        return 0
+
+    def fake_export(**kwargs):
+        kwargs["output"].mkdir()
+        return {"output_sha256s": {}}
+
+    from valorant_ai_coach.temporal import (
+        application,
+        camera_panel,
+        decimal_timer,
+        match,
+        spike_icon,
+    )
+
+    monkeypatch.setattr(match, "run_match", fake_run_match)
+    monkeypatch.setattr(camera_panel, "main", fake_supplement)
+    monkeypatch.setattr(spike_icon, "main", fake_supplement)
+    monkeypatch.setattr(decimal_timer, "main", fake_supplement)
+    monkeypatch.setattr(application, "export_application", fake_export)
+    monkeypatch.setattr(ie, "COMPACT_MIN_BYTES", 10)
+    plan_path = tmp_path / "out" / "plan_PRIVATE.json"
+    ie.execute(plan_path=plan_path, approval_note="ok", output=tmp_path / "first")
+    earlier = tmp_path / "first" / rid / "acquisition"
+    assert (earlier / "timeline_PRIVATE.json.gz").exists()
+    receipt = ie.execute(plan_path=plan_path, approval_note="ok", output=tmp_path / "second",
+                         reuse_acquisitions=[tmp_path / "first"])
+    assert len(runs) == 1  # the second run decoded nothing
+    (result,) = receipt["results"]
+    assert result["acquisition_reused"]["from_run"] == str((tmp_path / "first").resolve())
+    restored = tmp_path / "second" / rid / "acquisition" / "timeline_PRIVATE.json.gz"
+    assert gzip.decompress(restored.read_bytes()) == b"[1]" * 50

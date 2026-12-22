@@ -191,7 +191,7 @@ entrypoint were verified. Still unverified: FFmpeg decode fidelity against Windo
 profile portability, fixed-frame image hashes, numeric detector parity, full E2E
 output parity and the separate Pi shell launcher on the actual OS. Compare fixed-regression frame identities and per-frame results
 before attributing differences to detectors. Existing fixed replay and comparison
-contracts remain unchanged; see `docs/fixed_regression_replay.md`.
+contracts remain unchanged; see `docs/archive/fixed_regression_replay.md`.
 
 The first Pi runtime result is recorded in `docs/pi_e2e_runtime.md`. Runtime
 completion does not imply that the remaining 57 detection assertions pass.

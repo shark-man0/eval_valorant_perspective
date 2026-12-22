@@ -125,6 +125,6 @@ Ruff across src/tests/scripts passes; mypy passes the existing src contract acro
 both exit 0. POSIX syntax and Unicode/0/1/2 launcher stub checks pass on Git Bash.
 
 The single post-commit Windows real-video parity result will be recorded separately
-under `e2e_reports/match_001/` and `docs/cross_platform_e2e_windows_parity_v1.json`.
+under `e2e_reports/match_001/` and `docs/archive/cross_platform_e2e_windows_parity_v1.json`.
 It is not a Pi execution claim. No further Analyzer feature work is authorized until
 the first Pi result is reviewed.

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from threading import Event
 
@@ -95,6 +96,44 @@ def test_invalid_real_hud_path_is_rejected_and_settings_are_rolled_back(
     assert backend.get_settings().hud_mode == "mock"
 
 
+def test_gui_key_read_failure_leaves_previous_key_and_services(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    credentials = MemoryCredentials()
+    store = SettingsStore(tmp_path / "settings.json", credential_backend=credentials)
+    store.set_api_key("previous")
+    store.save(AppSettings.defaults(tmp_path))
+    facade = BackendFacade(store)
+    initial_services = facade.services
+    original = store.path.read_bytes()
+    get_password = credentials.get_password
+    reads = 0
+
+    def fail_first_read(service: str, username: str) -> str | None:
+        nonlocal reads
+        reads += 1
+        if reads == 1:
+            raise RuntimeError("store temporarily locked")
+        return get_password(service, username)
+
+    monkeypatch.setattr(credentials, "get_password", fail_first_read)
+    with pytest.raises(RuntimeError, match="資格情報"):
+        facade.update_settings({"hud_mode": "real", "hud_layout_path": "missing"}, "replacement")
+    assert get_password(store.service_name, store.key_username) == "previous"
+    assert store.path.read_bytes() == original
+    assert facade.services is initial_services
+
+
+def test_gui_mock_settings_without_key_do_not_require_credential_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = make_store(tmp_path)
+    facade = BackendFacade(store)
+    monkeypatch.setattr(store, "get_stored_api_key", lambda: pytest.fail("unexpected key lookup"))
+    facade.update_settings({"debug_logging": True}, api_key=" ")
+    assert store.load().debug_logging
+
+
 def test_backend_maps_saved_schema_output_to_ui_views(tmp_path: Path) -> None:
     store = make_store(tmp_path)
     backend = BackendFacade(store)
@@ -186,3 +225,72 @@ def test_backend_forwards_video_probe_cancellation(tmp_path: Path) -> None:
     assert observed == [cancel]
     assert result.duration_sec == 10.0
     assert result.audio_tracks == (AudioTrackMetadata(1, "aac", "jpn", "Japanese", True),)
+
+
+def test_windows_tool_behind_symbolic_link_resolves_to_its_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # WinGet exposes ffprobe as a symbolic link; starting it through the link can
+    # fail with WinError 448, so the real executable is used instead.
+    # On Windows "ffprobe" is found as ffprobe.exe through PATHEXT.
+    file_name = "ffprobe.exe" if os.name == "nt" else "ffprobe"
+    package = tmp_path / "Packages" / "ffmpeg" / "bin"
+    package.mkdir(parents=True)
+    real = package / file_name
+    real.write_bytes(b"exe")
+    real.chmod(0o755)
+    links = tmp_path / "Links"
+    links.mkdir()
+    link = links / file_name
+    try:
+        link.symlink_to(real)
+    except OSError as exc:  # Windows without the symlink privilege
+        pytest.skip(f"cannot create a symbolic link: {exc}")
+    monkeypatch.delattr("valorant_ai_coach.resources.sys._MEIPASS", raising=False)
+    monkeypatch.setenv("PATH", str(links))
+
+    assert executable_path("ffprobe", "ffprobe", platform="nt") == str(real)
+    assert executable_path(str(link), "ffprobe", platform="nt") == str(real)
+    assert executable_path("ffprobe", "ffprobe", platform="posix") == "ffprobe"
+    assert executable_path("D:/tools/ffprobe.exe", "ffprobe", platform="nt") == (
+        "D:/tools/ffprobe.exe"
+    )
+
+
+def test_windows_link_is_found_even_when_following_it_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # On the reporting machine Windows refused to follow the WinGet link at all
+    # (WinError 448), so os.stat on the link fails and shutil.which skipped it.
+    file_name = "ffprobe.exe" if os.name == "nt" else "ffprobe"
+    real = tmp_path / "Packages" / file_name
+    real.parent.mkdir()
+    real.write_bytes(b"exe")
+    real.chmod(0o755)
+    link = tmp_path / "Links" / file_name
+    link.parent.mkdir()
+    try:
+        link.symlink_to(real)
+    except OSError as exc:  # Windows without the symlink privilege
+        pytest.skip(f"cannot create a symbolic link: {exc}")
+    monkeypatch.delattr("valorant_ai_coach.resources.sys._MEIPASS", raising=False)
+    monkeypatch.setenv("PATH", str(link.parent))
+    original_stat = os.stat
+
+    def refuse_link(path: object, *args: object, **kwargs: object) -> os.stat_result:
+        if os.fspath(path) == str(link) and kwargs.get("follow_symlinks", True):  # type: ignore[arg-type]
+            raise OSError(448, "untrusted mount point")
+        return original_stat(path, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(os, "stat", refuse_link)
+
+    assert executable_path("ffprobe", "ffprobe", platform="nt") == str(real)
+
+
+def test_windows_tool_not_on_path_keeps_the_configured_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delattr("valorant_ai_coach.resources.sys._MEIPASS", raising=False)
+    monkeypatch.setenv("PATH", str(tmp_path))
+
+    assert executable_path("ffprobe", "ffprobe", platform="nt") == "ffprobe"

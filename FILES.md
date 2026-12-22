@@ -17,6 +17,8 @@
 - `tests/manifest.json` — テスト一覧
 - `tests/cases/TC-001...` — input + expected assertions
 - `tests/validate_dataset.py` — Schema/Leak/Candidate selection検証
+- `docs/verification_history.md` — 過去の調査・検証記録の要点（主題別）
+- `docs/archive/` — 過去の調査・検証・レビューの記録と証拠データ（現行の仕様ではない。一覧は `docs/archive/README.md`）
 
 ## 実装ファイル
 
@@ -48,7 +50,7 @@
 - `VISUAL_INTEGRATION.md` — Visual v2統合・認識profile・API上限・実機未確認範囲
 - `config/visual_v2/` — Visualパッチ原本（config/schemas/tests/assetsを含む31ファイル）
 - `config/visual_runtime.example.json` — 実装用Visual profileの未校正例
-- `HUD_REVIEW_IMPLEMENTATION_20260928.md` — HUDレビュー8項目の修正・回帰テスト・未確認範囲
+- `docs/archive/HUD_REVIEW_IMPLEMENTATION_20260928.md` — HUDレビュー8項目の修正・回帰テスト・未確認範囲
 - `src/valorant_ai_coach/hud/timeline.py` — 時間差のあるHUD証拠の一対一結合
 - `config/hud_layout_1080p_v3.json` — パッチ指定の基準ROIと校正方針
 - `config/event_source_contract_v1.json` — HUD/Visual/Derived/Audioのproducer契約
@@ -69,3 +71,8 @@
 - `run_windows.ps1` / `build_windows.ps1` — Windows実行・テスト・ビルド
 - `.github/workflows/windows.yml` — Windows 3.12のテストとonedir成果物生成
 - `scripts/package_source.py` — ローカル動画・DB・仮想環境を除外したソースZIP生成
+- `schemas/ally_entry_observation_v1.json` — 味方位置・サイト進入の開発用観測バンドル（qualified=false固定、正式Schemaではない）
+- `docs/ALLY_ENTRY_READER.md` — 開発用 ally_entry reader の範囲・使い方・品質計測・未実装の範囲
+- `scripts/ally_entry/detect_recording.py` — 開発用：DEVELOPMENT 録画1本のミニマップ切り出しから味方マーカーを読み、ally_entry バンドルを private 出力に書く（`--fixtures` で地図の固定物を除外）
+- `scripts/ally_entry/find_fixtures.py` — 開発用：detect_recording の1回目の結果から、map reference ごとの固定物（テレポーター端など）を private ファイルにまとめる
+- `scripts/rules/probe_native_rule_inputs.py` / `docs/remaining10_native_inputs.md` — 残り10ルールの開発用入力検証。元画素を照合し、赤いマーカー候補・地図に対する変位・ミニマップ遮蔽を記録する（正式供給0）

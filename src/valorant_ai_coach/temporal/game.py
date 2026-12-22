@@ -24,6 +24,10 @@ VERSION = "development_game_timeline_v2"
 _MEASURED_VIEW_SIGNALS = frozenset({"owner_hud", "spectator", "remote"})
 # Longest purchase phase plus the transition into it (competitive format).
 PURCHASE_PHASE_LIMIT = Fraction(45)
+# Default windows of the timeline engine. Module attributes so that a development run
+# can try other values (``learning.tunable``); the constructor reads them at call time.
+DEFAULT_MAX_CARRY_SECONDS = Fraction(2)
+DEFAULT_FUTURE_SECONDS = Fraction(3)
 
 
 class RoundState(StrEnum):
@@ -121,11 +125,11 @@ def observation(
         if type(context["unqualified_round_model"]) is not bool:
             raise ValueError("unqualified_round_model must be a boolean")
         if context["unqualified_round_model"] and (
-            not set(signals) <= {"active"}
+            (set(signals) != {"result"} and not set(signals) <= {"active"})
             or {"score", "timer_seconds"} & set(context)
             or map_candidates
         ):
-            raise ValueError("Round model supplies only an unqualified active display claim")
+            raise ValueError("Round model supplies only an unqualified active or result claim")
     row = {
         "sample": frozen,
         "producer_fingerprint": producer,
@@ -304,8 +308,8 @@ class DevelopmentGameTimeline:
     def __init__(
         self,
         *,
-        max_carry_seconds: Fraction = Fraction(2),
-        future_seconds: Fraction = Fraction(3),
+        max_carry_seconds: Fraction | None = None,
+        future_seconds: Fraction | None = None,
         fuse_exact_native_evidence: bool = False,
         forward_only: bool = False,
         mark_round_transition_gaps: bool = False,
@@ -321,6 +325,10 @@ class DevelopmentGameTimeline:
         evidence_continuity: bool = False,
         measured_view_precedence: bool = False,
     ) -> None:
+        if max_carry_seconds is None:
+            max_carry_seconds = DEFAULT_MAX_CARRY_SECONDS
+        if future_seconds is None:
+            future_seconds = DEFAULT_FUTURE_SECONDS
         if max_carry_seconds <= 0 or future_seconds <= 0:
             raise ValueError("Positive finite windows required")
         self.max_carry = max_carry_seconds
@@ -1199,20 +1207,23 @@ class DevelopmentGameTimeline:
             weak = [
                 r for r in rows
                 if r["context"].get("unqualified_round_model") is True
-                and "active" in r["signals"]
+                and {"active", "result"} & set(r["signals"])
             ]
-            if weak:
+            claimed = {"ACTIVE" if "active" in r["signals"] else "ENDED" for r in weak}
+            # Displays that contradict each other on one sample claim nothing.
+            if len(claimed) == 1:
+                claim = claimed.pop()
                 before = deepcopy(state["round"])
                 evidence = sorted({r["observation_id"] for r in weak})
                 state["round_model_hypotheses"] = {
-                    "value": "ACTIVE", "hypotheses": ["ACTIVE", "UNKNOWN"],
+                    "value": claim, "hypotheses": [claim, "UNKNOWN"],
                     "evidence_ids": evidence, "qualified": False,
                     "input_samples": [r["sample"] for r in weak],
                     "scope": "current_pixels_only_no_lifecycle_authority",
                 }
                 if before["value"] == "UNKNOWN" and before["reason"] == "unobserved":
                     state["round"] = _estimate(
-                        "ACTIVE", alternatives=["ACTIVE", "UNKNOWN"],
+                        claim, alternatives=[claim, "UNKNOWN"],
                         reason="unqualified_round_shape_candidate", evidence=evidence,
                         origin="observation_projection",
                     )
@@ -1251,6 +1262,7 @@ class DevelopmentGameTimeline:
             merge_visual_events(transitions, visual_events)
         continuity_history: list[dict[str, Any]] = []
         continuity_events: list[dict[str, Any]] = []
+        scene_history: list[dict[str, Any]] = []
         if self.evidence_continuity:
             from .evidence_continuity import apply_evidence_continuity, merge_continuity_events
             from .visual_state import reconcile_visual_transitions as reconcile_edges
@@ -1260,6 +1272,9 @@ class DevelopmentGameTimeline:
             )
             superseded_transitions.extend(reconcile_edges(transitions, states))
             continuity_events = merge_continuity_events(transitions, added_events)
+            from .scene_cues import apply_scene_cues
+
+            scene_history = apply_scene_cues(states, self._observations, _estimate)
         if self.practical_visual_state or self.evidence_continuity:
             # Round numbers and provisional Map roles follow the revised states.
             for state in states:
@@ -1335,6 +1350,10 @@ class DevelopmentGameTimeline:
             result["evidence_continuity_projection_history"] = continuity_history
             result["evidence_continuity_summary"] = summarize(continuity_history)
             result["evidence_continuity_events"] = [e["candidate_id"] for e in continuity_events]
+            result["configuration"]["scene_cues_rule_sha256"] = file_sha(
+                Path(__file__).with_name("scene_cues.py")
+            )
+            result["scene_cue_projection_history"] = scene_history
             result["superseded_transition_candidates"] = superseded_transitions
         if round_projections:
             result["round_model_projection_history"] = round_projections

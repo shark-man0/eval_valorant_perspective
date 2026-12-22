@@ -62,8 +62,23 @@ python scripts/measure_formal_promotion.py --timeline NAME=PATH --replay NAME=PA
 ## 残る課題
 
 - 発火したルールは POS-05・INFO-03・UTL-01・ECO-01・ECO-02・ADV-01・ADV-06 の7件で、いずれも `llm_contextual`。決定論エンジンが扱う4ルール（AIM-02・AIM-03・MOV-02・PEEK-04）は映像系Factが必要で、まだ発火しない。GOOD/IMPROVE の判定にはAIコーチの実行が必要になる。
-- INFO-03 の `numbers_state`、UTL-01 の `utility_available_count`、ADV-01 の `first_death_by_player`、ADV-06 の `enemy_eco_likely`、POS-05 の `side` は、まだ共通タイムラインに供給元がない。#153 の生存人数・アビリティ・キルフィードの読み取りが共通タイムラインへ接続されれば、同じ昇格の枠組みで正式Fact化できる。
 - 境界の棄権は、購入フェーズが観測されない、粗いサンプリングで購入→戦闘の間が6秒を超える、共通タイムラインが遷移候補を出さない、のいずれかで起きる。条件は緩めず、共通タイムライン側の改善を待つ。
+
+## ピストル敗北後の経済状況（任意）
+
+`--save-economy-context` を明示すると、確定したピストルRoundと次Roundの購入フェーズから、`save_context_observed` の供給を試みる。前Roundの敗北と次Round開始時のスコアが一致し、通常の前半・後半の開始に対応する場合だけ使う。スコアが欠ける場合や、次Roundの購入フェーズが未確定の場合は供給しない。
+
+既存のゲーム知識を使い、初期資金・初敗北報酬・設置報酬・復活を含む撃破報酬を残したチーム平均資金の上限を計算する。その上限が最高額Rifleとヘビーシールドの参照費用を下回ることを、`buy_phase.attributes.team_budget_context` に証拠参照とともに保存する。個人の残高と意思決定は `UNKNOWN` のままにし、`save_decision` は作らない。通常の試合経済を前提とするため、別の経済規則を使うゲームモードには適用しない。
+
+ECO-02は既存の `buy_phase` トリガーから候補になる。ADV-07は実際の行動を示す別のトリガーが必要なため、この追加だけでは候補にならない。候補となることと、武器回収やセーブの判断を採点できることは別であり、映像で根拠を確認できない場合は従来の評価方針に従って `unscored` とする。
+
+2026-12-11時点のDEVELOPMENT録画のうち、共通タイムラインと必要な特徴量がそろう25試合・371確定Roundで比較した。設置と音のオプションを有効にした基準では25種類のルールがAPI評価の候補となり、このオプションを加えると26種類になった。追加されたECO-02は18 Roundで候補となった。他ルールの候補件数は変わらなかった。これは実データでの経路接続の検算であり、認識精度の独立評価やGOOD/IMPROVEの採点結果ではない。
+
+```sh
+python -m valorant_ai_coach.application.timeline_evaluation evaluate \
+  --timeline timeline_PRIVATE.json.gz --output out_dir --match-id DEV-xxx \
+  --save-economy-context
+```
 
 ## 読み取り器の値による拡張（#153・#155）
 
@@ -84,8 +99,23 @@ python scripts/measure_formal_promotion.py --timeline NAME=PATH --replay NAME=PA
 | `utility_available_count` | アビリティHUD（C・Q・E） | HUDのエージェントが本人のエージェントと一致し、前後の秒と同じ個数であること。信頼度0.85。 |
 | `first_death_by_player` / `first_kill_by_player` | 上部バーの減少、キルフィード | 下記の撃破順を参照。 |
 | `side` | 本人視点のスパイク所持表示、前後半の入れ替わり（#155 `side.py`） | 矛盾があれば付けない。延長戦は付けない。 |
-| `spike_carried_by_player`（`true` のみ） | 本人視点のスパイク所持表示 | 共通タイムラインが本人視点・生存を観測し、HUDのエージェントが本人の秒で、表示がはっきりしている（0.9以上）か前後の秒にもあるとき、その秒のスナップショットを `carried_by_player` にする。表示がないことは所持していない証拠にならないため `false` は付けない。信頼度0.85。 |
+| `spike_carried_by_player` | 本人視点のスパイク所持表示 | `true`：共通タイムラインが本人視点・生存を観測し、HUDのエージェントが本人の秒で、表示がはっきりしている（0.9以上）か前後の秒にもあるとき、その秒のスナップショットを `carried_by_player` にする。信頼度0.85。`false`：攻撃側のRoundで所持表示が一度も確認されず、アクションフェーズで本人が生きていた間をほぼすべて読めたとき、最初に読めた秒のスナップショットを `not_carried` にする（後述）。信頼度0.8。 |
 | `player_role` | 本人エージェント（知識基盤 #96） | 本人のエージェントは、共通タイムラインの本人視点の秒でHUDのエージェントを多数決して決める。60フレーム以上かつ60%以上の一致が必要。 |
+
+
+### スパイクを持たなかったRound
+
+スパイクの所持表示は持っている本人の画面にしか出ず、持っている間はずっと出続ける。そこで、攻撃側のRoundでアクションフェーズ（Round開始から終了まで）の秒を次のように分け、本人が生きていた間をほぼすべて読めた場合だけ `spike_carried_by_player=false` とする。
+
+- 外側の秒：共通タイムラインで死亡または観戦中と分かる秒（観測と推定のどちらでもよい）。本人は持てないので数えない。
+- 読めた秒：HUDがあり、所持表示のスコアが読めた秒。誰の視点か分からなくてもよい。本人の視点なら表示がないことが分かり、ほかの視点なら本人は死亡か観戦中である。
+- 読めなかった秒：それ以外。
+
+どの視点でも所持表示が出た秒があれば付けない。読めた秒が10秒未満、読めた秒の割合が9割未満、または読めなかった秒が3秒以上続くときも付けない（`spike_absent_*`）。
+
+購入フェーズは数えない。戦績パネルなどが所持表示の位置を覆うことが多く、購入フェーズ中に味方へ渡したスパイクは見えないからである。そのため、この値が言えるのはアクションフェーズで持たなかったことまでである。
+
+36試合では71Round に付いた。全71Roundについて、最初に読めた秒の1秒後、15秒後、35秒後の武器一覧を録画から切り出して目で確かめ、パネルに覆われていない画面にスパイクが写っていたRoundはなかった。
 
 ### 撃破順
 
@@ -296,3 +326,154 @@ FactBuilder は、最初の撃破かどうかを次の順序で決める。
 | 独立資格付け | `independently_qualified` | 未露出の独立評価用録画での合格が必要。該当録画がないため現在0件 |
 
 ここで使う信頼度は、開発用録画で整合性の条件を通った読み取りに付ける運用値である。レポートには `independent_qualification: not_met_development_only` と記録し、独立資格付けの結果としては扱わない。評価レポートの `result_tiers` に3段階それぞれの件数を出す。`tl-` のEventがすべて `promoted_from_shared_timeline` の印を持つことも数えて確かめる。
+
+## スパイクの設置時刻と設置サイト（試験用、既定では動かない）
+
+`facts/spike_plant_promotion.py` の `SpikePlantPromoter` は、`TimelinePromoter` が確定した Round に `spike_planted` Event を載せる。入力は `scripts/audio/spike_audio.py run` の Round 表（`spike_audio_rounds_PRIVATE.csv`）で、上部バーの設置（#209・#210）と音の検出器（#208）の値が1行にまとまっている。新しい認識処理は持たない。`timeline_evaluation evaluate` に `--spike-plant` と `--spike-plant-context`（同じ録画の `round_context_summary_PRIVATE.json`）を渡したときだけ動く。条件は `config/timeline_promotion_v1.json` の `spike_plant` にまとめた。
+
+### 設置時刻
+
+- 上部バーの区間（`plant_after_sec`〜`plant_by_sec`）を使う。幅は2秒以内とする。Event の時刻は `plant_by_sec` の秒。
+- 同じ Round で電子音が聞こえていること（`plant_check = both`）を裏付けにする。#210 の前は上部バーだけで 514 件中 17 件の誤検出があったため。上部バーだけの設置（36試合で6件）は `no_beeps_heard` として見送る。
+- 音だけの設置は昇格しない（`audio_only_plant`）。
+- 確定した Round 窓の中にあり、Round 開始より後であること。窓に設置が2件以上あれば見送る。
+
+### 設置サイト
+
+優先順はスレッド間で合意したとおり、金のアイコン（`gold_icon`）、離れて出る赤い印（`defender_marker`）、電子音（`audio_beeps`）、設置後の録画者の位置（`recorder_on_site`）の順とする。電子音と録画者の位置が違うサイトを示すときは `UNKNOWN`（`audio_recorder_conflict`）にする。
+
+出所ごとに `spike_plant.site_sources` で有効と無効を切り替えられる。`audio_beeps` は、下の確認で基準を超えたため、利用者の判断で有効にした（2026-12-09）。`recorder_on_site` は、それだけで決まるサイトを確かめていないため無効にしてある。無効の出所がサイトを示した Round は、サイトを `UNKNOWN` のままにして `withheld_site_sources` に数える。サイトが決まらなくても設置の Event は出し、`attributes.site` だけを付けない。サイトが決まれば `round_meta.plant_site` と `plant_site_source` にも残す。ミニマップのサイトと音のサイトが食い違うときは、既定では `UNKNOWN`（`minimap_audio_conflict`）にする。36試合でこの食い違いは11件あり、映像で確かめた3件はすべて金のアイコン側の誤りだった。`spike_plant.minimap_audio_conflict` を `minimap` にすると、ミニマップのサイトを使い `audio_site_disagrees` を付ける。
+
+FactBuilder は `spike_planted` Event から `spike_planted = true` の Fact を作る（既存の処理）。POS-04・POS-05 の条件になる。
+
+### 有効にする前の確認（手作業なし）
+
+`scripts/audio/plant_promotion_dry_run.py` は、Round 表だけから昇格される件数を、既定の設定と音・録画者の位置を有効にした設定の両方で数える。Round 窓は確かめないので、件数は上限である。あわせて、音の検出器の学習に使っていない録画で、音のサイトとミニマップのサイト（金のアイコン・赤い印）を比べる。一致率の Wilson 下限（95%）が `--min-agreement`（既定 0.9）以上なら `ready` とする。正解ラベルは使わない。
+
+2026-12-08 の v2 出力（36試合、816 Round）での結果：
+
+| 設定 | 昇格する設置 | サイトあり | 攻撃側 | 防衛側 |
+|---|---:|---:|---:|---:|
+| 既定（ミニマップのみ） | 492 | 375 | 240 | 132 |
+| 音と録画者の位置も有効 | 492 | 464 | 250 | 211 |
+
+音のサイトの確認：学習外の録画で 111 件中 106 件が一致（0.955）、Wilson 下限 0.899 で、0.9 にわずかに届かない（`ready: false`）。食い違いは 5 件（攻撃側3、防衛側2）。比べる相手のミニマップのサイトも認識の結果で、人手の正解ではない。
+
+2026-12-09 に、音のモデルが見ていない full_match_7 の6本（122 Round、設置 75）で、モデルを学習し直さずに同じ確認をした。音とミニマップの両方がサイトを出した 49 Round はすべて一致した（金のアイコン 43/43、赤い印 6/6、攻撃側 31/31、防衛側 18/18）。36試合の学習外の録画と合わせると 160 件中 155 件が一致（0.969）、Wilson 下限 0.929 で `ready: true` になる。
+
+```
+python scripts/audio/plant_promotion_dry_run.py 36試合の表.csv full_match_7の表.csv --model spike_site_audio_model_v2_PRIVATE.json
+```
+
+
+### 設置後の目的状態とルール成立
+
+明示的に設置昇格を指定し、既存の設置条件を満たした確定Roundでは、
+同じ秒に `spike_planted` と `objective_state` を1件ずつ作る。
+目的状態は `spike_planted` とし、元録画SHA-256・Round表の行・設置時刻区間、
+設置Eventを証拠参照に持つ。これにより FactBuilder の既存の導出から
+`objective_state_observed=true` が得られ、POS-04・OBJ-03・DEC-05の
+必須Factがそろう。設置を見送ったRoundには目的状態も追加しない。
+
+残り時間は、その秒の正式スナップショットに信頼度0.9以上の読み取りが
+ある場合だけ付ける。近隣秒からの補間は行わず、読み取りがなければ項目を省く。
+残り時間はDEC-05の補助Factであり、必須Factは `objective_state_observed`。
+この接続による成立数は採点精度や独立認定の結果を表さない。
+
+複数試合の計測には `scripts/measure_formal_promotion.py` の
+`--spike-plant NAME=PATH` と `--spike-plant-context NAME=PATH` を組にして渡す。
+NAMEは保持されたタイムライン入力に一致させる。既存の設置昇格オプションを
+指定する運用を継続する。
+
+
+### スパイク電子音の音情報
+
+設置表と元録画ハッシュ付き要約を渡したうえで `--spike-audio-cues` を
+明示すると、既存の設置昇格条件を通ったRoundの電子音を `audio_cue` に接続する。
+電子音が検出された時刻が確定Roundの開始以上・終了未満にあり、その秒の
+共通タイムラインが本人視点・生存をともにOBSERVEDとしている場合に限る。
+時刻は電子音の値を保持し、設置の時刻には置き換えない。
+
+Eventは `cue_type=spike_beep` と音の元録画・Round行・秒の参照、および
+本人視点の証拠参照を保持する。方向や敵位置の属性は付けない。
+FactBuilderの既存処理で `audio_cue_observed` を作り、INFO-02の候補選択に渡す。
+音の聞き取り、方向、行動の妥当性を採点した結果は、この接続の件数に含まれない。
+
+### ピストル敗北後のチーム資金制約
+
+--save-economy-context を指定したとき、前半・後半のピストルRoundと
+次Roundがともに確定し、前Roundの敗北と次Roundのスコアが一致する場合に、
+次の確定購入フェーズへ team_budget_context を付ける。
+FactBuilderはこの状況から save_context_observed を導く。
+
+初期資金、最初の敗北報酬、設置報酬、復活を含めてチームで最大10件とした
+撃破報酬をすべて残したチーム平均資金の上限を、既存の経済推定と同じ
+ゲーム知識から計算する。最高額Rifleとヘビーシールドの費用を比較基準とし、
+上限がその基準を下回るときに限る。集計単位はチーム平均であり、
+player_credits と実行した decision は UNKNOWN に保つ。
+
+このFactは資源配分の判断を必要とする状況を表す。ECO-02は既存の
+buy_phaseトリガーで候補になる。ADV-07には、別途、実際のsave_decision、
+weapon_pickupまたはposition_changeの観測が必要になる。
+元のスコアが不明・不一致、Round未確定、購入フェーズ欠落の場合は理由を
+記録して見送る。既定ではオプションを有効にしていない。
+
+## Map位置の任意正式昇格
+
+`--formal-map-positions` を明示したときだけ、確認済みのMap候補から
+`position_hold`・`position_change`と位置のFactを正式経路へ接続する。
+本人の輪とMapライブラリが一致した候補に限定し、現在のタイムラインで
+開始・終了を確定したRoundの戦闘区間を使う。位置の秒とその次の秒がともに
+SELF/ALIVEかつOBSERVEDでなければ採用しない。
+
+品質確認、候補、Mapレポート、タイムライン、元フレームの内容をhashで結ぶ。
+レビューの成功件数を信用して使うのではなく、固定した輪の外周ラベルと
+元のnative全画素を読み、座標の不確実性を含む誤差上限2.5m以内の件数と
+Wilson95%下限を再計算する。下限0.90未満のレビュー、未確認の元録画、
+変更された候補/レポートは拒否する。AIのレビューはprovisionalのままで、
+独立認定へ読み替えない。各録画は最新カタログでDEVELOPMENTを確認する。
+
+各イベントの親となる全位置について、タイムラインのnative標本と元フレームの
+全画素hashを照合する。ROIの一致で全画素の一致を代用しない。親が1つでも
+不足したイベントは全体を見送り、残った点だけでイベントを作り直さない。
+Factは、昇格した位置イベントのIDを出所として保持する。Zoneは既存の
+確認済みレイヤーでinsideになった場合だけ採用し、未検証calloutを正式Zoneにしない。
+
+位置の点から、途中の移動経路・速度・移動中の射撃・ピーク・射線数・
+味方の進入を推測しない。地図座標が得られたことは遮蔽や退路の存在の証明ではなく、
+`cover_available`などの値も作らない。
+
+```sh
+# 元フレームを復元し、各親位置の証拠を作る（正式出力はまだ0件）。
+python scripts/map_canonical/prepare_formal_evidence.py \
+  --catalog private_catalog --recording RECORDING_ID --index index_PRIVATE.json \
+  --report map_PRIVATE.json --candidates candidates_PRIVATE.json --output evidence_dir
+
+# 承認した品質レビューと証拠を明示して評価・保存経路へ渡す。
+python -m valorant_ai_coach.application.timeline_evaluation evaluate \
+  --timeline timeline_PRIVATE.json.gz --output result_dir --match-id DEV-example \
+  --formal-map-positions --formal-map-report map_PRIVATE.json \
+  --formal-map-candidates candidates_PRIVATE.json \
+  --formal-map-evidence evidence_dir/evidence_PRIVATE.json \
+  --formal-map-review quality_manifest_PRIVATE.json --formal-map-catalog private_catalog
+```
+
+品質manifestの版は`development_map_position_review_v1`。
+cohort・labels・results・protocolはそれぞれpathとsha256で参照する。
+許可する録画と、録画ごとの候補/Mapレポートのhashを固定する。
+`frames_directory/frame-new-<index3桁>.png`が各レビューの元フレームである。
+新しい録画やモデル・候補を既存のレビューへ無条件に追加しない。
+
+復元不能なフレームは証拠manifestのmissing_samplesに残す。
+昇格・棄権の件数は`map_position_promotion`に記録する。
+API評価の候補になった件数とGOOD/IMPROVEの採点、独立認定は分けて扱う。
+
+2026-12-11の採用範囲、25試合の比較、残りの入力課題は
+[正式Map位置のオプション](formal_map_positions.md) にまとめた。
+
+
+## 確認済みの敵存在（任意）
+
+`--formal-enemy-presence` の証拠条件、暫定ラベルの限界、入力形式は
+[確認済みの敵存在](reviewed_enemy_presence.md)を参照。
+未確認の時刻や別録画には一般化しない。

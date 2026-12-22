@@ -221,7 +221,7 @@ is required. `hud_calibration.json` and `summary.hud_calibration` contain the sa
 Fresh geometry and retained valid geometry are counted separately from state evidence.
 These are sampled-frame rates, not time-weighted accuracy. Missing diagnostics from old
 outputs are marked unavailable, never reconstructed. See
-[HUD_DIAGNOSTICS_REVIEW.md](HUD_DIAGNOSTICS_REVIEW.md) for interpretation and the baseline.
+[HUD_DIAGNOSTICS_REVIEW.md](docs/archive/HUD_DIAGNOSTICS_REVIEW.md) for interpretation and the baseline.
 
 ### Automatic local profile → Windows E2E (PowerShell)
 
