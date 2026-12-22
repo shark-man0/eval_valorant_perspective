@@ -315,13 +315,14 @@ def test_recorder_site_needs_a_clear_majority() -> None:
     assert rc.recorder_site({5: "A", 6: "A"}, 10, 20) is None
 
 
-def test_build_falls_back_to_the_recorders_site(tmp_path: Path) -> None:
+@pytest.mark.parametrize("schema", sorted(rc.MAP_POSITION_SCHEMAS))
+def test_build_falls_back_to_the_recorders_site(tmp_path: Path, schema: str) -> None:
     rows, readings = _match()
     no_icon = [rc.KeyframeReading(r.sec, r.pts_tick, r.planted_fraction, r.mode, ())
                for r in readings]
     candidates = tmp_path / "candidates.json"
     candidates.write_text(json.dumps({
-        "schema": "development_map_position_candidates_v3", "map_id": LOTUS,
+        "schema": schema, "map_id": LOTUS,
         "timeline_sha256": "a" * 64,
         "positions": [{"sec": s, "eligible": True, "area_role": "site", "area_site": "A"}
                       for s in (22, 23, 24)] + [
@@ -336,6 +337,12 @@ def test_build_falls_back_to_the_recorders_site(tmp_path: Path) -> None:
         rc.load_map_positions(candidates, "another-map", "a" * 64)
     with pytest.raises(ValueError, match="timeline"):
         rc.load_map_positions(candidates, LOTUS, "b" * 64)
+
+
+def test_round_context_reads_the_candidates_the_promoter_writes() -> None:
+    from valorant_ai_coach.facts.map_position_promotion import SCHEMA
+
+    assert SCHEMA in rc.MAP_POSITION_SCHEMAS
 
 
 def test_map_candidate_hash_uses_canonical_json_for_bundle_and_verified_csv(tmp_path):

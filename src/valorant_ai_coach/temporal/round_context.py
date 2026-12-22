@@ -599,12 +599,18 @@ def candidate_timeline_sha256(path: Path) -> str:
     raise ValueError("Map candidates require a timeline bundle or a matching CSV receipt")
 
 
+# The positions read here have the same fields in both; v4 only renames and adds events.
+MAP_POSITION_SCHEMAS = frozenset({
+    "development_map_position_candidates_v3", "development_map_position_candidates_v4",
+})
+
+
 def load_map_positions(path: Path, map_id: str | None, timeline_sha256: str) -> dict[int, str]:
     """Seconds the recorder was on a site (``area_role`` ``site``) in the Map position
-    candidates (``development_map_position_candidates_v3``), keyed by recording second."""
+    candidates (``MAP_POSITION_SCHEMAS``), keyed by recording second."""
     with _open_text(path) as handle:
         document = json.load(handle)
-    if document.get("schema") != "development_map_position_candidates_v3":
+    if document.get("schema") not in MAP_POSITION_SCHEMAS:
         raise ValueError("Unsupported Map position candidates")
     if (len(timeline_sha256) != 64 or any(c not in "0123456789abcdef" for c in timeline_sha256)
             or document.get("timeline_sha256") != timeline_sha256):
