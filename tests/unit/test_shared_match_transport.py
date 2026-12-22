@@ -248,7 +248,7 @@ def test_checkpoint_recovers_interrupted_ffv1_coarse_pass_and_replays_same_engin
     checkpoint = tmp_path / "checkpoint_PRIVATE"
     with pytest.raises(RuntimeError, match="simulated interruption"):
         module.run_match(**kwargs, output=tmp_path / "interrupted", checkpoint_dir=checkpoint)
-    saved = json.loads((checkpoint / "coarse_PRIVATE.json").read_text(encoding="utf-8"))
+    saved = json.loads(next(checkpoint.glob("coarse.*_PRIVATE.json")).read_text(encoding="utf-8"))
     assert saved["complete"] is False and len(saved["records"]) == 2
     calls, interrupt = 0, False
     resumed = module.run_match(**kwargs, output=tmp_path / "resumed", checkpoint_dir=checkpoint)
@@ -300,7 +300,7 @@ def test_checkpoint_rejects_changed_settings_and_truncated_payload(tmp_path, nat
     module.run_match(**kwargs, output=tmp_path / "first")
     with pytest.raises(ValueError, match="binding mismatch"):
         module.run_match(**kwargs, output=tmp_path / "changed", report_view_bridge=True)
-    payload = tmp_path / "checkpoint_PRIVATE" / "coarse_PRIVATE.json"
+    payload = next((tmp_path / "checkpoint_PRIVATE").glob("coarse.*_PRIVATE.json"))
     payload.write_bytes(payload.read_bytes()[:-8])
     with pytest.raises(ValueError, match="checksum mismatch"):
         module.run_match(**kwargs, output=tmp_path / "truncated")
@@ -788,7 +788,98 @@ def test_native_application_export_and_original_video_http(
             urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/video", timeout=5)
         assert denied.value.code == 404
         with urllib.request.urlopen(base + "api/evaluation", timeout=5) as response:
-            assert json.load(response)["formal_outputs"] == 0
+            evaluation = json.load(response)
+            assert evaluation["formal_outputs"] == 0
+
+        csv_path, evaluation_path = (
+            output / name for name in ("timeline_1s_PRIVATE.csv", "evaluation_PRIVATE.json")
+        )
+        sealed_csv = csv_path.read_bytes()
+        with urllib.request.urlopen(base + "download.csv", timeout=5) as response:
+            assert response.read() == sealed_csv
+
+        def refused(route):
+            with pytest.raises(urllib.error.HTTPError) as error:
+                urllib.request.urlopen(base + route, timeout=5)
+            return error.value.code
+
+        # Changed or removed while the viewer runs: refused, never served as the result.
+        csv_path.write_bytes(sealed_csv.replace(b"ALIVE", b"DEAD "))
+        assert refused("download.csv") == 409
+        csv_path.unlink()
+        assert refused("download.csv") == 409
+        bundle_path = output / "timeline_PRIVATE.json"
+        sealed_bundle = bundle_path.read_bytes()
+        bundle_path.write_bytes(sealed_bundle + b" ")
+        assert refused("download.json") == 409
+        sealed_evaluation = evaluation_path.read_bytes()
+        evaluation_path.write_text('{"formal_outputs": 9}', encoding="utf-8")
+        with urllib.request.urlopen(base + "api/evaluation", timeout=5) as response:
+            assert json.load(response) == evaluation
+        video = tmp_path / "synthetic.mp4"
+        video.write_bytes(video.read_bytes() + b"x")
+        assert refused("video") == 409
+        video.write_bytes(video.read_bytes()[:-1])
+    finally:
+        server.shutdown()
+        server.server_close()
+        worker.join(timeout=5)
+
+    # And a changed or missing file is refused before the viewer opens.
+    bundle_path.write_bytes(sealed_bundle)
+    evaluation_path.write_bytes(sealed_evaluation)
+    with pytest.raises(ValueError, match="CSV is missing or changed"):
+        make_server(bundle_path, policy)
+    csv_path.write_bytes(sealed_csv)
+    make_server(bundle_path, policy).server_close()
+    evaluation_path.write_bytes(sealed_evaluation + b" ")
+    with pytest.raises(ValueError, match="evaluation_PRIVATE.json changed"):
+        make_server(bundle_path, policy)
+    evaluation_path.unlink()
+    with pytest.raises(ValueError, match="evaluation_PRIVATE.json is missing"):
+        make_server(bundle_path, policy)
+
+
+def test_video_ranges_do_not_hash_the_recording_again(tmp_path, native_case, monkeypatch):
+    import threading
+    import urllib.request
+
+    from valorant_ai_coach.temporal import viewer
+    from valorant_ai_coach.temporal.application import export_application
+
+    policy, config = native_case
+
+    class Pixels:
+        def __init__(self, config_path):
+            self.fingerprint, self.bindings = "a" * 64, {}
+
+        def inspect(self, image):
+            return {"signals": [], "context": {}, "raw": {}, "map_candidates": []}
+
+    acquisition, output = tmp_path / "acquisition", tmp_path / "application"
+    module.run_match(
+        policy_path=policy, source_id="registered-synthetic", reader_config=config,
+        output=acquisition, max_refinement_windows=0, observer_factory=Pixels,
+    )
+    export_application(
+        timeline_path=acquisition / "timeline_PRIVATE.json",
+        receipt_path=acquisition / "completion_PRIVATE.json",
+        policy_path=policy, output=output,
+    )
+    server = viewer.make_server(output / "timeline_PRIVATE.json", policy)
+    hashed = []
+    monkeypatch.setattr(viewer, "stream_sha", lambda stream: hashed.append(stream))
+    monkeypatch.setattr(viewer, "file_sha", lambda path: hashed.append(path))
+    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    try:
+        for start in (0, 8, 16):
+            request = urllib.request.Request(
+                server.viewer_url + "video", headers={"Range": f"bytes={start}-{start + 7}"}
+            )
+            with urllib.request.urlopen(request, timeout=5) as response:
+                assert response.status == 206 and len(response.read()) == 8
+        assert hashed == []
     finally:
         server.shutdown()
         server.server_close()

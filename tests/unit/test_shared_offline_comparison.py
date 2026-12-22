@@ -1,5 +1,7 @@
 """Offline future evidence changes uncertainty, never invents event timing."""
 
+import random
+
 import pytest
 from test_shared_game_timeline import obs, replay
 
@@ -50,3 +52,27 @@ def test_forward_control_cannot_use_later_result_to_confirm_a_score_edge():
 def test_forward_mode_cannot_claim_offline_transition_reconciliation():
     with pytest.raises(ValueError):
         replay([], forward_only=True, mark_round_transition_gaps=True)
+
+
+@pytest.mark.parametrize("mode", ["practical_visual_state", "measured_view_precedence"])
+def test_forward_mode_rejects_state_revisions_that_read_later_frames(mode):
+    with pytest.raises(ValueError, match="offline"):
+        replay([], forward_only=True, **{mode: True})
+    replay([], **{mode: True})
+
+
+def test_forward_output_does_not_change_when_later_frames_are_added():
+    signals = [
+        ["owner_hud"], ["buy"], ["active"], ["result"], ["spectator"], ["death"], ["report"],
+        [], ["owner_hud", "active"], ["owner_hud", "buy"],
+    ]
+    for seed in range(60):
+        choose = random.Random(seed)
+        rows = [
+            obs(10 * i, choose.choice(signals), context={"score": [i // 5, 0]}) for i in range(8)
+        ]
+        whole = replay(rows, forward_only=True)["frames"]
+        for length in range(1, len(rows)):
+            part = replay(rows[:length], forward_only=True)["frames"]
+            for domain in ("round", "life", "camera"):
+                assert [f[domain] for f in part] == [f[domain] for f in whole[:length]]

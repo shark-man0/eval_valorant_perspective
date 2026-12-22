@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from copy import deepcopy
+from dataclasses import replace
 from typing import Any, Literal
 
 from valorant_ai_coach.models import DeterministicFact
@@ -24,6 +25,7 @@ class FactBuilder:
             for fact in round_package.get("deterministic_facts", [])
         }
         generated: list[DeterministicFact] = []
+        generated_at: dict[tuple[Any, ...], int] = {}
         counter = 1
 
         def add(
@@ -37,10 +39,25 @@ class FactBuilder:
             nonlocal counter
             if value is None:
                 return
+            bounded = max(0.0, min(1.0, float(confidence)))
             identity = (key, self._freeze(value), time_sec)
             if identity in existing:
+                # A Fact supplied with the package keeps its own confidence bound.
                 return
-            existing.add(identity)
+            if identity in generated_at:
+                # One statement read twice is one Fact. It keeps the confidence, source
+                # and provenance of its strongest single reading, whatever the order;
+                # readings are never added up, and an equal one changes nothing.
+                index = generated_at[identity]
+                if bounded > generated[index].confidence:
+                    generated[index] = replace(
+                        generated[index],
+                        confidence=bounded,
+                        source=source,
+                        provenance_event_ids=tuple(provenance),
+                    )
+                return
+            generated_at[identity] = len(generated)
             while f"FB{counter:04d}" in used_ids:
                 counter += 1
             fact_id = f"FB{counter:04d}"
@@ -50,7 +67,7 @@ class FactBuilder:
                     fact_id=fact_id,
                     key=key,
                     value=value,
-                    confidence=max(0.0, min(1.0, float(confidence))),
+                    confidence=bounded,
                     source=source,
                     provenance_event_ids=tuple(provenance),
                     time_sec=time_sec,

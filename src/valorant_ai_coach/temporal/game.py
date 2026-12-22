@@ -325,6 +325,16 @@ class DevelopmentGameTimeline:
         evidence_continuity: bool = False,
         measured_view_precedence: bool = False,
     ) -> None:
+        # Only windows the caller chose are recorded, so a rebuild restores them. A
+        # window left to the default follows the default in force at each rebuild
+        # (the tuning cycle replaces the defaults, never a recorded choice).
+        self._chosen_windows = {
+            name: str(value)
+            for name, value in (
+                ("max_carry_seconds", max_carry_seconds), ("future_seconds", future_seconds),
+            )
+            if value is not None
+        }
         if max_carry_seconds is None:
             max_carry_seconds = DEFAULT_MAX_CARRY_SECONDS
         if future_seconds is None:
@@ -372,14 +382,16 @@ class DevelopmentGameTimeline:
         if type(buy_clock_tail) is not bool or (forward_only and buy_clock_tail):
             raise ValueError("BUY clock tail requires explicit offline mode")
         self.buy_clock_tail = buy_clock_tail
-        if type(practical_visual_state) is not bool:
-            raise ValueError("Explicit practical visual state mode required")
+        if type(practical_visual_state) is not bool or (forward_only and practical_visual_state):
+            raise ValueError("Practical visual state requires explicit offline mode")
         self.practical_visual_state = practical_visual_state
         if type(evidence_continuity) is not bool or (forward_only and evidence_continuity):
             raise ValueError("Evidence continuity requires explicit offline mode")
         self.evidence_continuity = evidence_continuity
-        if type(measured_view_precedence) is not bool:
-            raise ValueError("Explicit measured view precedence mode required")
+        if type(measured_view_precedence) is not bool or (
+            forward_only and measured_view_precedence
+        ):
+            raise ValueError("Measured view precedence requires explicit offline mode")
         self.measured_view_precedence = measured_view_precedence
         self._observations: dict[str, dict[str, Any]] = {}
         self._revision = 0
@@ -1296,7 +1308,10 @@ class DevelopmentGameTimeline:
         acquisition_seconds = self._seconds(states)
         result: dict[str, Any] = {
             "version": VERSION,
-            "configuration": {"fuse_exact_native_evidence": self.fuse_exact_native_evidence},
+            "configuration": {
+                "fuse_exact_native_evidence": self.fuse_exact_native_evidence,
+                **self._chosen_windows,
+            },
             "revision": self._revision,
             "observations": deepcopy(list(self._observations.values())),
             "frames": states,

@@ -1,15 +1,26 @@
-"""Private, exact-binding native observation checkpoints for development runs."""
+"""Private, exact-binding native observation checkpoints for development runs.
+
+Every save writes a new, content-addressed pass file and then replaces the manifest,
+which is the only commit point. A crash at any moment leaves the manifest naming a
+whole older generation or a whole newer one; the pass file of the other generation is
+never read and is removed by the next successful save.
+"""
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
+import re
 import uuid
 from pathlib import Path
 from typing import Any
 
 from .evidence import digest
+
+SCHEMA = "native_observation_checkpoint_v2"
+_TEMPORARY = re.compile(r"\..+\.[0-9a-f]{32}\.tmp")
 
 
 class ObservationCheckpoint:
@@ -24,7 +35,7 @@ class ObservationCheckpoint:
         if self.manifest_path.exists():
             manifest = self._read(self.manifest_path)
             if (
-                manifest.get("schema") != "native_observation_checkpoint_v1"
+                manifest.get("schema") != SCHEMA
                 or manifest.get("binding") != binding
             ):
                 raise ValueError("Checkpoint binding mismatch")
@@ -33,10 +44,11 @@ class ObservationCheckpoint:
             if not isinstance(manifest.get("passes"), dict):
                 raise ValueError("Invalid checkpoint manifest")
         else:
-            if any(self.directory.iterdir()):
+            # A crash before the first commit can leave only an unfinished write.
+            if any(not _TEMPORARY.fullmatch(p.name) for p in self.directory.iterdir()):
                 raise ValueError("Unmanifested checkpoint data")
             manifest = {
-                "schema": "native_observation_checkpoint_v1",
+                "schema": SCHEMA,
                 "binding": binding,
                 "epoch": uuid.uuid4().hex,
                 "passes": {},
@@ -61,11 +73,18 @@ class ObservationCheckpoint:
         return value
 
     @staticmethod
-    def _atomic_json(path: Path, value: dict[str, Any]) -> None:
-        temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
-        payload = json.dumps(
+    def _payload(value: dict[str, Any]) -> bytes:
+        return json.dumps(
             value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
         ).encode("utf-8")
+
+    @classmethod
+    def _atomic_json(cls, path: Path, value: dict[str, Any]) -> None:
+        cls._atomic_bytes(path, cls._payload(value))
+
+    @staticmethod
+    def _atomic_bytes(path: Path, payload: bytes) -> None:
+        temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
         try:
             with temporary.open("xb") as handle:
                 os.chmod(temporary, 0o600)
@@ -75,12 +94,37 @@ class ObservationCheckpoint:
             os.replace(temporary, path)
         finally:
             temporary.unlink(missing_ok=True)
+        if os.name == "posix":
+            # The renamed entry must be on disk before anything that refers to it.
+            descriptor = os.open(path.parent, os.O_RDONLY)
+            try:
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+
+    @staticmethod
+    def _pass_file(name: str, sha256: str) -> str:
+        return f"{name}.{sha256}_PRIVATE.json"
+
+    def _remove_superseded(self, name: str, current: str) -> None:
+        """Drop other generations of one pass and unfinished writes, after a commit."""
+        generation = re.compile(re.escape(name) + r"\.[0-9a-f]{64}_PRIVATE\.json")
+        for path in self.directory.iterdir():
+            if path.name != current and (
+                generation.fullmatch(path.name) or _TEMPORARY.fullmatch(path.name)
+            ):
+                # The commit already succeeded: a file that cannot be removed now (for
+                # example one still open on Windows) stays unread until a later save.
+                with contextlib.suppress(OSError):
+                    path.unlink()
 
     def load(self, name: str, request: dict[str, Any]) -> tuple[list[dict[str, Any]], bool] | None:
         entry = self.manifest["passes"].get(name)
         if entry is None:
             return None
-        if entry.get("request") != request or entry.get("file") != f"{name}_PRIVATE.json":
+        if entry.get("request") != request or entry.get("file") != self._pass_file(
+            name, str(entry.get("sha256"))
+        ):
             raise ValueError("Checkpoint pass request mismatch")
         path = self.directory / entry["file"]
         try:
@@ -106,20 +150,18 @@ class ObservationCheckpoint:
     ) -> None:
         if not rows:
             raise ValueError("Checkpoint pass must be nonempty")
-        filename = f"{name}_PRIVATE.json"
-        path = self.directory / filename
-        if path.exists() and name not in self.manifest["passes"]:
-            raise ValueError("Unmanifested checkpoint pass")
-        self._atomic_json(
-            path,
+        payload = self._payload(
             {
                 "request": request,
                 "epoch": self.epoch,
                 "records": rows,
                 "records_digest": digest(rows),
                 "complete": complete,
-            },
+            }
         )
+        sha256 = hashlib.sha256(payload).hexdigest()
+        filename = self._pass_file(name, sha256)
+        self._atomic_bytes(self.directory / filename, payload)
         updated = {
             **self.manifest,
             "passes": {
@@ -127,12 +169,13 @@ class ObservationCheckpoint:
                 name: {
                     "file": filename,
                     "request": request,
-                    "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                    "sha256": sha256,
                 },
             },
         }
         self._atomic_json(self.manifest_path, updated)
         self.manifest = updated
+        self._remove_superseded(name, filename)
 
     def size_bytes(self) -> int:
         return sum(p.stat().st_size for p in self.directory.iterdir() if p.is_file())

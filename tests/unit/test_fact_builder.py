@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from valorant_ai_coach.facts import FactBuilder
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -98,3 +100,59 @@ def test_builder_emits_ultimate_without_agent_metadata() -> None:
     assert ultimate.value is True
     assert ultimate.confidence == 0.93
     assert ultimate.provenance_event_ids == ("E-ULT",)
+
+
+def _shot(event_id: str, confidence: float, weapon: str = "vandal") -> dict:
+    return {
+        "event_id": event_id,
+        "time_sec": 5.0,
+        "type": "shot",
+        "actor": "player",
+        "attributes": {"weapon": weapon},
+        "confidence": confidence,
+    }
+
+
+def _weapon_facts(events: list[dict], *, snapshot: float | None = None, given=()) -> list:
+    snapshots = [] if snapshot is None else [
+        {"time_sec": 5.0, "weapon": "vandal", "source_confidence": {"weapon": snapshot}}
+    ]
+    package = {
+        "events": events, "state_snapshots": snapshots, "deterministic_facts": list(given),
+    }
+    return [fact for fact in FactBuilder().build(package) if fact.key == "weapon"]
+
+
+@pytest.mark.parametrize("order", [("weak", "strong"), ("strong", "weak")])
+def test_repeated_fact_keeps_its_strongest_reading_in_any_order(order) -> None:
+    confidence = {"weak": 0.7, "strong": 0.99}
+    (fact,) = _weapon_facts([_shot(name, confidence[name]) for name in order])
+    assert fact.confidence == 0.99
+    assert fact.provenance_event_ids == ("strong",)
+
+
+def test_repeated_fact_takes_confidence_source_and_provenance_from_one_reading() -> None:
+    (stronger_event,) = _weapon_facts([_shot("E1", 0.99)], snapshot=0.7)
+    assert stronger_event.confidence == 0.99
+    assert stronger_event.source == "event_normalization"
+    assert stronger_event.provenance_event_ids == ("E1",)
+    (stronger_snapshot,) = _weapon_facts([_shot("E1", 0.7)], snapshot=0.99)
+    assert stronger_snapshot.confidence == 0.99
+    assert stronger_snapshot.source == "hud"
+    assert stronger_snapshot.provenance_event_ids == ()
+
+
+def test_equal_readings_are_not_added_up_and_conflicts_stay_separate() -> None:
+    (fact,) = _weapon_facts([_shot("E1", 0.7), _shot("E2", 0.7)])
+    assert (fact.confidence, fact.provenance_event_ids) == (0.7, ("E1",))
+    conflict = _weapon_facts([_shot("E1", 0.7), _shot("E2", 0.99, "phantom")])
+    assert [(f.value, f.confidence) for f in conflict] == [("vandal", 0.7), ("phantom", 0.99)]
+
+
+def test_fact_supplied_with_the_package_keeps_its_own_bound() -> None:
+    # rounds/builder.py writes zone Facts with a deliberately lower confidence bound.
+    given = {
+        "fact_id": "MZ0001", "key": "weapon", "value": "vandal", "time_sec": 5.0,
+        "confidence": 0.4, "source": "visual", "provenance_event_ids": [],
+    }
+    assert _weapon_facts([_shot("E1", 0.99)], given=[given]) == []

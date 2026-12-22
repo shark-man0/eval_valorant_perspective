@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import mimetypes
+import os
 import re
 import secrets
 from fractions import Fraction
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 from urllib.parse import parse_qs, urlsplit
 
 from .application import VERSION
@@ -388,6 +390,10 @@ el('summary').className='error'});
 </script></html>"""
 
 
+CSV_NAME = "timeline_1s_PRIVATE.csv"
+EVALUATION_NAME = "evaluation_PRIVATE.json"
+
+
 def byte_range(header: str | None, size: int) -> tuple[int, int, int]:
     if header is None:
         return 0, size - 1, 200
@@ -405,6 +411,33 @@ def byte_range(header: str | None, size: int) -> tuple[int, int, int]:
     if not 0 <= start <= end < size:
         raise ValueError("Range outside original recording")
     return start, end, 206
+
+
+def file_state(stream: BinaryIO) -> tuple[int, int, int]:
+    """Identity, size and modification time: a cheap check that a file was not touched."""
+    status = os.fstat(stream.fileno())
+    return status.st_ino, status.st_size, status.st_mtime_ns
+
+
+def stream_sha(stream: BinaryIO) -> str:
+    result = hashlib.sha256()
+    for block in iter(lambda: stream.read(1024 * 1024), b""):
+        result.update(block)
+    return result.hexdigest()
+
+
+def sealed_json(path: Path, sha256: str) -> dict[str, Any]:
+    """Parse exactly the bytes the export sealed."""
+    try:
+        payload = path.read_bytes()
+    except OSError as exc:
+        raise ValueError(f"{path.name} is missing since the export") from exc
+    if hashlib.sha256(payload).hexdigest() != sha256:
+        raise ValueError(f"{path.name} changed since the export")
+    value = json.loads(payload)
+    if not isinstance(value, dict):
+        raise ValueError(f"{path.name} is not an evaluation handoff")
+    return value
 
 
 def recording_view_metadata(bundle: dict[str, Any]) -> dict[str, Any]:
@@ -429,14 +462,23 @@ def make_server(
     bundle = read_json(bundle_path)
     if bundle.get("version") != VERSION or bundle.get("formal_outputs") != 0:
         raise ValueError("Development application bundle required")
-    completion = read_json(bundle_path.parent / "completion_PRIVATE.json")
-    if file_sha(bundle_path) != completion["output_sha256s"][bundle_path.name]:
+    bound = read_json(bundle_path.parent / "completion_PRIVATE.json")["output_sha256s"]
+    if file_sha(bundle_path) != bound[bundle_path.name]:
         raise ValueError("Bundle digest mismatch")
+    # The CSV and the evaluation are shown as part of the same result, so they must be
+    # the files the export sealed. One the seal does not name is never served.
+    csv_path = bundle_path.parent / CSV_NAME
+    if CSV_NAME in bound and (not csv_path.is_file() or file_sha(csv_path) != bound[CSV_NAME]):
+        raise ValueError("Timeline CSV is missing or changed since the export")
     policy = SourcePolicy(read_json(policy_path))
     source = policy.allowed[bundle["source"]["source_sha256"]]
     video = Path(source["managed_path"])
-    if file_sha(video) != source["source_sha256"]:
-        raise ValueError("Original registered recording changed")
+    with video.open("rb") as recording:
+        video_state = file_state(recording)
+        if stream_sha(recording) != source["source_sha256"] or (
+            file_state(recording) != video_state
+        ):
+            raise ValueError("Original registered recording changed")
     token = secrets.token_urlsafe(24)
     seconds = bundle["seconds"]
     recorder_map = (
@@ -467,6 +509,8 @@ def make_server(
             "input_dependencies": report.get("multi_marker_replay", {}).get("input_sha256s", {}),
         }
     evaluation = None
+    if evaluation_path is None and EVALUATION_NAME in bound:
+        evaluation = sealed_json(bundle_path.parent / EVALUATION_NAME, bound[EVALUATION_NAME])
     if evaluation_path is not None:
         evaluation = read_json(evaluation_path)
         if (recorder_map is None or evaluation.get("formal_outputs") != 0
@@ -531,15 +575,16 @@ def make_server(
             query = parse_qs(parsed.query)
             try:
                 if route == "/video":
-                    self.media(video)
+                    # Hashed once at startup; a changed size or time refuses the file
+                    # without reading the whole recording again for every range.
+                    self.media(video, state=video_state)
                     return
                 if route in {"/download.json", "/download.csv"}:
-                    path = (
-                        bundle_path
-                        if route.endswith("json")
-                        else (bundle_path.parent / "timeline_1s_PRIVATE.csv")
-                    )
-                    self.media(path)
+                    path = bundle_path if route.endswith("json") else csv_path
+                    if path.name not in bound:
+                        self.send_error(404)
+                        return
+                    self.media(path, sha256=bound[path.name])
                     return
                 data: Any
                 if route == "/":
@@ -565,9 +610,10 @@ def make_server(
                     elif route == "/api/map-analysis":
                         data = mode_assessments[query.get("mode", ["recovered"])[0]]
                     elif route == "/api/evaluation":
-                        data = evaluation if evaluation is not None else read_json(
-                            bundle_path.parent / "evaluation_PRIVATE.json"
-                        )
+                        if evaluation is None:
+                            self.send_error(404)
+                            return
+                        data = evaluation
                     elif route == "/api/recorder-map" and recorder_map is not None:
                         second = int(query["n"][0])
                         if not 0 <= second < len(seconds):
@@ -592,8 +638,26 @@ def make_server(
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
-        def media(self, path: Path) -> None:
-            size = path.stat().st_size
+        def media(
+            self, path: Path, *, sha256: str | None = None,
+            state: tuple[int, int, int] | None = None,
+        ) -> None:
+            try:
+                stream = path.open("rb")
+            except OSError:
+                self.send_error(409, "File is missing since the viewer started")
+                return
+            with stream:
+                # Checked on the open file, so what is checked is what is sent.
+                if (state is not None and file_state(stream) != state) or (
+                    sha256 is not None and stream_sha(stream) != sha256
+                ):
+                    self.send_error(409, "File changed since the viewer started")
+                    return
+                self.send_media(path, stream)
+
+        def send_media(self, path: Path, stream: BinaryIO) -> None:
+            size = os.fstat(stream.fileno()).st_size
             try:
                 start, end, status = byte_range(self.headers.get("Range"), size)
             except ValueError:
@@ -613,15 +677,14 @@ def make_server(
             self.end_headers()
             if self.command == "HEAD":
                 return
-            with path.open("rb") as stream:
-                stream.seek(start)
-                remaining = end - start + 1
-                while remaining > 0:
-                    block = stream.read(min(1024 * 1024, remaining))
-                    if not block:
-                        break
-                    self.wfile.write(block)
-                    remaining -= len(block)
+            stream.seek(start)
+            remaining = end - start + 1
+            while remaining > 0:
+                block = stream.read(min(1024 * 1024, remaining))
+                if not block:
+                    break
+                self.wfile.write(block)
+                remaining -= len(block)
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.viewer_url = f"http://127.0.0.1:{server.server_port}/{token}/"  # type: ignore[attr-defined]
