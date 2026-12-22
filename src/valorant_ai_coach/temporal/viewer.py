@@ -649,12 +649,14 @@ def make_server(
                 return
             with stream:
                 # Checked on the open file, so what is checked is what is sent.
-                if (state is not None and file_state(stream) != state) or (
-                    sha256 is not None and stream_sha(stream) != sha256
-                ):
-                    self.send_error(409, "File changed since the viewer started")
-                    return
-                self.send_media(path, stream)
+                unchanged = (state is None or file_state(stream) == state) and (
+                    sha256 is None or stream_sha(stream) == sha256
+                )
+                if unchanged:
+                    self.send_media(path, stream)
+            if not unchanged:
+                # Answered after closing: Windows cannot replace a file still held open.
+                self.send_error(409, "File changed since the viewer started")
 
         def send_media(self, path: Path, stream: BinaryIO) -> None:
             size = os.fstat(stream.fileno()).st_size

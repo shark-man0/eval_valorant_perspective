@@ -694,12 +694,13 @@ def test_native_identity_precedes_supplier_in_place_preprocessing(tmp_path, nati
 @pytest.mark.parametrize("provisional_map_roles", [False, True])
 @pytest.mark.parametrize("hud_value_sidecar", [False, True])
 def test_native_application_export_and_original_video_http(
-    tmp_path, native_case, provisional_map_roles, hud_value_sidecar
+    tmp_path, native_case, monkeypatch, provisional_map_roles, hud_value_sidecar
 ):
     import threading
     import urllib.error
     import urllib.request
 
+    from valorant_ai_coach.temporal import viewer
     from valorant_ai_coach.temporal.application import export_application
     from valorant_ai_coach.temporal.viewer import make_server
 
@@ -804,8 +805,19 @@ def test_native_application_export_and_original_video_http(
             return error.value.code
 
         # Changed or removed while the viewer runs: refused, never served as the result.
+        # The refusal is sent with the file closed, or Windows could not remove it.
+        checked, still_open = [], []
+        handler, check = server.RequestHandlerClass, viewer.stream_sha
+        send_error = handler.send_error
+        monkeypatch.setattr(
+            viewer, "stream_sha", lambda stream: checked.append(stream) or check(stream)
+        )
+        monkeypatch.setattr(handler, "send_error", lambda self, *args: (
+            still_open.extend(s for s in checked if not s.closed), send_error(self, *args)
+        ))
         csv_path.write_bytes(sealed_csv.replace(b"ALIVE", b"DEAD "))
         assert refused("download.csv") == 409
+        assert checked and still_open == []
         csv_path.unlink()
         assert refused("download.csv") == 409
         bundle_path = output / "timeline_PRIVATE.json"
