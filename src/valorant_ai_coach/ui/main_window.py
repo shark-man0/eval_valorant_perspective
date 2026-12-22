@@ -568,7 +568,9 @@ class MainWindow(QMainWindow):
         for match in self.backend.list_matches():
             metadata = match.get("metadata", {})
             duration = float(metadata.get("duration_sec", 0.0))
+            development = metadata.get("qualification") == "development_only"
             label = (
+                f"{'[開発用] ' if development else ''}"
                 f"{str(match['created_at']).replace('T', ' ')[:19]}\n"
                 f"{Path(str(match['source_video_path'])).name}  "
                 f"{duration:.0f}秒  [{match['status']}]"
