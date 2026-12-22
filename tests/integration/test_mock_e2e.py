@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import inspect
 import json
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
 from threading import Event
 
 import pytest
 
+import valorant_ai_coach.application.pipeline as pipeline_module
 from valorant_ai_coach.application import (
     AnalysisCancelled,
     FramePlanner,
@@ -15,6 +18,7 @@ from valorant_ai_coach.application import (
     RoundAnalysis,
     RoundAnalyzer,
 )
+from valorant_ai_coach.build_identity import build_identity
 from valorant_ai_coach.clips import ClipArtifact
 from valorant_ai_coach.facts import FactBuilder
 from valorant_ai_coach.hud import MockHudAnalyzer
@@ -396,6 +400,64 @@ def test_resume_rejects_changed_source_video(tmp_path: Path) -> None:
     video_path.write_bytes(b"changed video content")
     with pytest.raises(RuntimeError, match="元動画が前回実行時から変更"):
         pipeline.resume_analysis("M-CHANGED")
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [{"version": "99.0.0"}, {"source_sha256": "0" * 64}],
+    ids=["newer-version", "same-version-other-code"],
+)
+def test_packaged_update_does_not_resume_older_partial_work(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: dict[str, str]
+) -> None:
+    # A PyInstaller build has no source to inspect, which used to make every version
+    # look the same and let an update continue a job started by an older application.
+    def no_source(_component: object) -> str:
+        raise OSError("source code not available")
+
+    monkeypatch.setattr(inspect, "getsource", no_source)
+    video_path = tmp_path / "match.mp4"
+    video_path.write_bytes(b"video")
+    pipeline, repository, video, _clips = build_pipeline(tmp_path, video_path)
+    cancel = Event()
+    cancel.set()
+    with pytest.raises(AnalysisCancelled):
+        pipeline.analyze_video(video_path, cancel_event=cancel, match_id="M-UPDATED")
+    before = repository.get_job_checkpoint("M-UPDATED")
+    frames = len(video.requested_timestamps)
+
+    current = build_identity()
+    updated = replace(current, **changed)
+    monkeypatch.setattr(pipeline_module, "build_identity", lambda: updated)
+    with pytest.raises(RuntimeError, match="解析設定または実装が前回実行時から変更") as refused:
+        pipeline.resume_analysis("M-UPDATED")
+
+    assert f"前回の版: {current.version}、今の版: {updated.version}" in str(refused.value)
+    assert repository.get_job_checkpoint("M-UPDATED") == before
+    assert len(video.requested_timestamps) == frames
+
+    # The build that started the job can still finish it.
+    monkeypatch.setattr(pipeline_module, "build_identity", lambda: current)
+    assert pipeline.resume_analysis("M-UPDATED").status == "completed"
+
+
+def test_resume_refuses_checkpoint_saved_before_versions_were_recorded(tmp_path: Path) -> None:
+    video_path = tmp_path / "match.mp4"
+    video_path.write_bytes(b"video")
+    pipeline, repository, _video, _clips = build_pipeline(tmp_path, video_path)
+    cancel = Event()
+    cancel.set()
+    with pytest.raises(AnalysisCancelled):
+        pipeline.analyze_video(video_path, cancel_event=cancel, match_id="M-V010")
+    row = repository.get_job_checkpoint("M-V010")
+    assert row is not None
+    checkpoint = row["checkpoint"]
+    del checkpoint["application_version"]
+    checkpoint["config_fingerprint"] = "fingerprint-from-v0.1.0"
+    repository.save_job_checkpoint("M-V010", "cancelled", checkpoint)
+
+    with pytest.raises(RuntimeError, match="前回の版: 記録なし"):
+        pipeline.resume_analysis("M-V010")
 
 
 def test_one_round_failure_isolated_and_later_round_continues(tmp_path: Path) -> None:

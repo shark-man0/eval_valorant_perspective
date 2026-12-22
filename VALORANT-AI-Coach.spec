@@ -37,6 +37,9 @@ for relative in (
 ):
     add_file(relative)
 
+# The running application reads its version from here (build_identity.py).
+add_file("pyproject.toml")
+
 add_json_tree("schemas")
 add_json_tree("config/game_knowledge")
 add_file("config/visual_v2/MANIFEST.json")
