@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -59,34 +59,34 @@ def test_missing_sources_are_refused_instead_of_looking_identical(tmp_path: Path
         module.source_sha256(tmp_path)
 
 
-def test_packaged_build_reads_the_sources_shipped_for_the_map_worker(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Same markers that resources.resource_root() requires from a real bundle.
-    bundle = _tree(
-        tmp_path,
-        {
-            "schemas/round_package_schema_v2.json": b"{}",
-            "config/valorant_evaluation_rules_v4.json": b"{}",
-            "pyproject.toml": b'[project]\nversion = "9.8.7"\n',
-            "map_worker/src/valorant_ai_coach/a.py": b"x = 1\n",
-        },
-    )
-    monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "_MEIPASS", str(bundle), raising=False)
-    module.build_identity.cache_clear()
-    try:
-        identity = module.build_identity()
-    finally:
-        module.build_identity.cache_clear()
-    assert identity.version == "9.8.7"
-    assert identity.source_sha256 == module.source_sha256(
-        bundle / "map_worker" / "src" / "valorant_ai_coach"
-    )
+def _spec_datas() -> set[tuple[str, str]]:
+    """Run the spec with PyInstaller's builders stubbed and return what it ships."""
+
+    shipped: list[tuple[str, str]] = []
+
+    def analysis(*_args: object, datas: list[tuple[str, str]], **_kwargs: object) -> MagicMock:
+        shipped.extend(datas)
+        return MagicMock()
+
+    namespace: dict[str, object] = {"SPECPATH": str(ROOT), "Analysis": analysis}
+    namespace.update({name: MagicMock() for name in ("PYZ", "EXE", "COLLECT")})
+    exec(compile(SPEC.read_text(encoding="utf-8"), str(SPEC), "exec"), namespace)
+    return {
+        (Path(source).relative_to(ROOT).as_posix(), (Path(target) / Path(source).name).as_posix())
+        for source, target in shipped
+    }
 
 
-def test_spec_ships_the_version_and_sources() -> None:
-    text = SPEC.read_text(encoding="utf-8")
-    assert 'add_file("pyproject.toml")' in text
-    assert '"src/valorant_ai_coach"' in text
-    assert 'Path("map_worker")' in text
+def test_spec_ships_version_and_sources_where_the_packaged_modules_look() -> None:
+    datas = _spec_datas()
+    assert ("pyproject.toml", "pyproject.toml") in datas
+    sources = [
+        path.relative_to(ROOT).as_posix()
+        for path in (ROOT / "src" / "valorant_ai_coach").rglob("*.py")
+    ]
+    assert "src/valorant_ai_coach/video/native.py" in sources
+    for source in sources:
+        # __file__ of a bundled module is <bundle>/valorant_ai_coach/...; the Map worker
+        # runs the second copy with a separate Python.
+        assert (source, source.removeprefix("src/")) in datas
+        assert (source, f"map_worker/{source}") in datas

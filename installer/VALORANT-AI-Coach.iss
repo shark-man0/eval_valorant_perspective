@@ -37,6 +37,10 @@ UninstallDisplayIcon={app}\VALORANT-AI-Coach.exe
 [Tasks]
 Name: "desktopicon"; Description: "デスクトップにショートカットを作成"; GroupDescription: "追加のショートカット:"; Flags: unchecked
 
+[InstallDelete]
+; Fingerprints cover every source here, so an upgrade must not keep a removed module.
+Type: filesandordirs; Name: "{app}\_internal\valorant_ai_coach"
+
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 

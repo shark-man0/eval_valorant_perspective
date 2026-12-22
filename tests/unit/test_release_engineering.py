@@ -61,6 +61,9 @@ def test_installer_is_per_user_and_does_not_delete_user_data() -> None:
     assert "DefaultDirName={localappdata}\\Programs\\VALORANT-AI-Coach" in text
     assert "AppId={{9E6020A8-1C44-4C70-9CB7-78E694AA1B41}" in text
     assert "[UninstallDelete]" not in text
+    # An upgrade may delete only the bundled package sources, never user data.
+    assert text.count("Type: ") == 1
+    assert 'Type: filesandordirs; Name: "{app}\\_internal\\valorant_ai_coach"' in text
     assert "ValorantAICoach\\app.db" not in text
 
 

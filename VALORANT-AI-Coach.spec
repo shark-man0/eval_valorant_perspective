@@ -58,6 +58,12 @@ for directory in ("src/valorant_ai_coach", "scripts/map_learning", "scripts/diag
         relative = source.relative_to(project)
         add_file(relative.as_posix(), (Path("map_worker") / relative.parent).as_posix())
 
+# Recognition fingerprints read their own code through __file__. PyInstaller points
+# __file__ at this path but ships only bytecode, so put the sources there as well.
+for source in sorted((project / "src" / "valorant_ai_coach").rglob("*.py")):
+    relative = source.relative_to(project)
+    add_file(relative.as_posix(), relative.relative_to("src").parent.as_posix())
+
 # The worker's shared timeline imports this adapter transitively.
 add_file("tests/e2e/trace_adapter.py", "map_worker/tests/e2e")
 add_file("tests/fixtures/map_desktop_worker.py", "smoke")
