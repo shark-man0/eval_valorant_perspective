@@ -42,11 +42,16 @@ def main() -> int:
                 return 0
             if smoke_test:
                 from valorant_ai_coach.build_identity import build_identity
+                from valorant_ai_coach.hud.global_lifecycle import (
+                    global_recognizer_fingerprint,
+                )
                 from valorant_ai_coach.maps.registry import MapRegistry
 
                 # Every analysis needs this identity, so a bundle that lacks its
                 # version or sources must fail here and not on the first video.
                 LOGGER.info("Packaged build identity: %s", build_identity())
+                # Practical Mode reads the recognition sources in the same way.
+                LOGGER.info("Recognizer fingerprint: %s", global_recognizer_fingerprint())
                 registry = MapRegistry()
                 for map_id, entry in registry.data["maps"].items():
                     if entry.get("production", False):

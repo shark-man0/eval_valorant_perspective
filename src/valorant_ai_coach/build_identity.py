@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import hashlib
-import sys
 import tomllib
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
-from valorant_ai_coach.resources import ResourceNotFoundError, resource_path, resource_root
+from valorant_ai_coach.resources import ResourceNotFoundError, resource_path
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,20 +28,11 @@ def application_version(pyproject: Path | None = None) -> str:
     return value
 
 
-def package_source_root() -> Path:
-    """Locate the Python sources that belong to the running build.
-
-    A PyInstaller build runs from bytecode, so ``__file__`` has no source next to it.
-    The spec ships the same sources for the Map worker, and those are read instead.
-    """
-
-    if getattr(sys, "frozen", False):
-        return resource_root() / "map_worker" / "src" / "valorant_ai_coach"
-    return Path(__file__).resolve().parent
-
-
 def source_sha256(root: Path) -> str:
-    """Hash every Python source below ``root``, independent of line-ending checkout."""
+    """Hash every Python source below ``root``, independent of line-ending checkout.
+
+    The PyInstaller spec ships the sources next to the bundled package for this.
+    """
 
     sources = sorted((path.relative_to(root).as_posix(), path) for path in root.rglob("*.py"))
     if not sources:
@@ -60,4 +50,4 @@ def source_sha256(root: Path) -> str:
 def build_identity() -> BuildIdentity:
     """Identify this process once; the code it has loaded does not change while it runs."""
 
-    return BuildIdentity(application_version(), source_sha256(package_source_root()))
+    return BuildIdentity(application_version(), source_sha256(Path(__file__).resolve().parent))

@@ -743,9 +743,9 @@ class MatchAnalysisPipeline:
 
         payload = {
             "resume_contract_version": 16,
-            # The packaged application has no source for inspect.getsource, so the
-            # tokens below are only class names there. The build identity is what keeps
-            # an updated application from continuing the work of an older one.
+            # The tokens below cover only these classes, not the modules they call, and
+            # fall back to class names when a source cannot be read. The build identity
+            # is what keeps an updated application from continuing older work.
             "build": asdict(build_identity()),
             "implementations": [implementation_token(component) for component in components],
             "selector_registry": self.round_analyzer.selector.registry,
