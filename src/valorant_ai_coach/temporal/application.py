@@ -407,6 +407,45 @@ def write_timeline_csv(path: Path, seconds: list[dict[str, Any]]) -> None:
             })
 
 
+REBUILD_FLAGS = (
+    "fuse_exact_native_evidence",
+    "report_view_bridge",
+    "forward_only",
+    "mark_round_transition_gaps",
+    "buy_clock_expiry",
+    "provisional_map_roles",
+    "active_clock_bridge",
+    "return_display_tail",
+    "buy_clock_tail",
+    "current_hp_return_candidate",
+    "current_menu_return_candidate",
+    "practical_visual_state",
+    "evidence_continuity",
+    "measured_view_precedence",
+)
+REBUILD_WINDOWS = ("max_carry_seconds", "future_seconds")
+
+
+def engine_from_configuration(
+    configuration: dict[str, Any], **requested: bool
+) -> DevelopmentGameTimeline:
+    """An engine with every recorded setting, plus the modes requested for this export."""
+    if set(requested) - set(REBUILD_FLAGS):
+        raise ValueError("Unknown timeline mode requested")
+    flags = {
+        name: bool(configuration.get(name)) or requested.get(name, False)
+        for name in REBUILD_FLAGS
+    }
+    windows = {
+        name: Fraction(configuration[name]) for name in REBUILD_WINDOWS if name in configuration
+    }
+    return DevelopmentGameTimeline(
+        max_carry_seconds=windows.get("max_carry_seconds"),
+        future_seconds=windows.get("future_seconds"),
+        **flags,
+    )
+
+
 def export_application(
     *,
     timeline_path: Path,
@@ -489,29 +528,17 @@ def export_application(
         or evidence_continuity
         or measured_view_precedence
     ):
-        config = timeline["configuration"]
-        engine = DevelopmentGameTimeline(
-            fuse_exact_native_evidence=config.get("fuse_exact_native_evidence", False),
-            report_view_bridge=bool(config.get("report_view_bridge")),
-            forward_only=config.get("forward_only", False),
-            mark_round_transition_gaps=config.get("mark_round_transition_gaps", False),
-            buy_clock_expiry=bool(config.get("buy_clock_expiry")),
-            provisional_map_roles=(
-                provisional_map_roles or bool(config.get("provisional_map_roles"))
-            ),
-            active_clock_bridge=active_clock_bridge or bool(config.get("active_clock_bridge")),
-            return_display_tail=return_display_tail or bool(config.get("return_display_tail")),
-            buy_clock_tail=buy_clock_tail or bool(config.get("buy_clock_tail")),
-            current_hp_return_candidate=current_hp_return_candidate
-            or bool(config.get("current_hp_return_candidate")),
-            current_menu_return_candidate=current_menu_return_candidate
-            or bool(config.get("current_menu_return_candidate")),
-            practical_visual_state=practical_visual_state
-            or bool(config.get("practical_visual_state")),
-            evidence_continuity=evidence_continuity
-            or bool(config.get("evidence_continuity")),
-            measured_view_precedence=measured_view_precedence
-            or bool(config.get("measured_view_precedence")),
+        engine = engine_from_configuration(
+            timeline["configuration"],
+            provisional_map_roles=provisional_map_roles,
+            active_clock_bridge=active_clock_bridge,
+            return_display_tail=return_display_tail,
+            buy_clock_tail=buy_clock_tail,
+            current_hp_return_candidate=current_hp_return_candidate,
+            current_menu_return_candidate=current_menu_return_candidate,
+            practical_visual_state=practical_visual_state,
+            evidence_continuity=evidence_continuity,
+            measured_view_precedence=measured_view_precedence,
         )
         for row in timeline["observations"] + extra:
             engine.add(row)

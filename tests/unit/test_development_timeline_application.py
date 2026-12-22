@@ -1,3 +1,4 @@
+import json
 from copy import deepcopy
 from fractions import Fraction
 
@@ -173,3 +174,49 @@ def test_downstream_hud_review_keeps_sparse_new_value_fields():
     assert review["hud_candidate_seconds"]["ammo_current"] == 1
     assert review["deterministic_engine_decision"] is None
     assert review["formal_outputs"] == 0
+
+
+def test_rebuild_restores_every_recorded_engine_setting():
+    import inspect
+
+    from valorant_ai_coach.temporal.application import (
+        REBUILD_FLAGS,
+        REBUILD_WINDOWS,
+        engine_from_configuration,
+    )
+
+    parameters = set(inspect.signature(DevelopmentGameTimeline.__init__).parameters) - {"self"}
+    assert parameters == {*REBUILD_FLAGS, *REBUILD_WINDOWS}  # a new setting must be restored too
+
+    windows = {"max_carry_seconds": Fraction(7, 2), "future_seconds": Fraction(9, 2)}
+    offline = {
+        name: True for name in REBUILD_FLAGS if name != "forward_only"
+    }
+    for settings in ({**windows, **offline}, {**windows, "forward_only": True}, {}):
+        first = DevelopmentGameTimeline(**settings)
+        recorded = first.rebuild()["configuration"]
+        second = engine_from_configuration(json.loads(json.dumps(recorded)))
+        assert second.rebuild()["configuration"] == recorded
+        assert (second.max_carry, second.future) == (first.max_carry, first.future)
+
+    # A window nobody chose stays absent, so existing outputs keep their configuration.
+    assert set(DevelopmentGameTimeline().rebuild()["configuration"]) == {
+        "fuse_exact_native_evidence"
+    }
+
+
+def test_rebuild_keeps_states_that_depend_on_a_chosen_window():
+    from test_shared_game_timeline import obs
+
+    from valorant_ai_coach.temporal.application import engine_from_configuration
+
+    engine = DevelopmentGameTimeline(max_carry_seconds=Fraction(5))
+    rows = [obs(0, ["active", "owner_hud"]), obs(40)]
+    for row in rows:
+        engine.add(row)
+    result = engine.rebuild()
+    assert result["frames"][1]["round"]["value"] == "ACTIVE"  # carried for four seconds
+    again = engine_from_configuration(result["configuration"])
+    for row in result["observations"]:
+        again.add(row)
+    assert again.rebuild()["frames"] == result["frames"]
