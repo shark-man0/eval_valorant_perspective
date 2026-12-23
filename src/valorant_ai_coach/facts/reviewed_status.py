@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .reviewed_enemy import _native_claim, _own_active
+from .second_feature_promotion import _event_order
 from .status_review import QUALITY_TARGET, ReviewedStatusQuality
 from .timeline_promotion import FORMAL_QUALIFICATION, PromotionResult
 
@@ -79,7 +80,7 @@ class ReviewedStatusPromoter:
                     "independently_qualified": 0,
                 },
             })
-            round_.events.sort(key=lambda e: (e["time_sec"], e["event_id"]))
+            round_.events.sort(key=_event_order)
             added.add(point.round_no)
             counts["status_effect"] += 1
         return {"version": VERSION, "qualification": FORMAL_QUALIFICATION,

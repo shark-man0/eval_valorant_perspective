@@ -184,6 +184,25 @@ def test_status_reaches_fact_selector_and_sqlite_without_inventing_a_trigger(tmp
     assert check_consistency(result, stored) == []
 
 
+def test_adding_a_status_keeps_an_own_kill_before_the_death_in_the_same_second(
+    tmp_path, monkeypatch,
+):
+    bundle, path, catalog = fixture(tmp_path, monkeypatch)
+    q = review.ReviewedStatusQuality.load(path, catalog, tmp_path)
+    round_ = SimpleNamespace(round_no=1, confirmed=True, start=SimpleNamespace(time_sec=20.),
+                             end=SimpleNamespace(time_sec=60.))
+    promotion = SimpleNamespace(rounds=[round_], policy=TimelinePromoter().policy)
+    # The ids sort the other way round, so sorting by id would put the death first.
+    kill = {"event_id": "tl-z-kill", "type": "kill", "time_sec": 40., "actor": "player",
+            "attributes": {"feed_sec": 41, "feed_row": 0}}
+    death = {"event_id": "tl-a-death", "type": "player_death", "time_sec": 40.,
+             "actor": "player", "attributes": {"evidence_provenance": {
+                 "elimination_sec": 40, "ordered_after": {"feed_sec": 41, "feed_row": 0}}}}
+    round_.events = [kill, death]
+    ReviewedStatusPromoter(q, "b" * 64).augment(bundle, promotion)
+    assert [e["type"] for e in round_.events] == ["status_effect", "kill", "player_death"]
+
+
 @pytest.mark.parametrize("change", ["pixels", "labels", "index", "model", "protected"])
 def test_changed_inputs_and_protected_sources_fail_closed(tmp_path, monkeypatch, change):
     _, path, catalog = fixture(tmp_path, monkeypatch)
