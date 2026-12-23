@@ -37,7 +37,7 @@ Round の勝敗（`round_meta.round_result`）は、開始前と終了後のス�
   - ADV-06：`enemy_eco_likely` が true のときだけ候補にする。
   - INFO-03：人数差が一つ残らず8秒未満で終わった Round（`numbers_imbalance_only_brief`）では候補にしない。人数差の終わりは、次に違う人数を読んだ秒か、本人の死亡とする。8秒は開発用の1録画で決めた値で、候補から外れる Round では最長でも6秒、ほかの Round では最長の人数差が17秒以上だった。
   - この条件のように、Fact がなければ何も言わない条件は `missing_policy: ignore` で書く。
-- 画像は `FramePlanner` が選ぶ。初弾のフレーム（`first_shot_frame_sec`）、最後の購入、スモークの使用、本人の死亡の前後を先に選び、残りを Event の秒から選ぶ。場面が多い Round では、どの場面にも1枚ずつ、次に2枚目ずつと割り当てる。購入フェーズより前、本人の死亡より後、Round 終了より後の画像は送らない（死亡後に撃っていれば、復活したとみて Round 終了まで送る）。
+- 画像は `FramePlanner` が選ぶ。初弾のフレーム（`first_shot_frame_sec`）、最後の購入、スモークの使用、本人のキルのあと（1.5〜5秒）、本人の死亡の前後を先に選び、残りを Event の秒から選ぶ。場面が多い Round では、どの場面にも1枚ずつ、次に2枚目ずつと割り当てる。購入フェーズより前、本人の死亡より後、Round 終了より後の画像は送らない（死亡後に撃っていれば、復活したとみて Round 終了まで送る）。
 - 必要な Fact があるときだけ起動に使う Event は、`trigger_event_types_needing_facts` に書く。DEC-03 の `utility_used` は、`disadvantageous_effect_active` がなければ起動に使わない（本人がスモークを使っただけでは、不利な状態とは言えないため）。
 - `--coach openai` で本番のAIコーチを使える（OpenAI APIキーが必要）。
 

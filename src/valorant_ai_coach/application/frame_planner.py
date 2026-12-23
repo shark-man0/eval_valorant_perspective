@@ -17,11 +17,12 @@ class PlannedFrame:
 
 # Seconds around a moment whose time is known more finely than its Event's second, the
 # most telling first: a crowded Round keeps only the first ones of every moment.
-_FIRST_SHOT_OFFSETS = (-0.12, -0.4, 0.6, -0.03, -0.25, 1.2, 0.1)  # the stop, then the fight
+_FIRST_SHOT_OFFSETS = (-0.03, -0.25, 0.6, -0.12, -0.4, 1.2, 0.1)  # the stop, then the fight
 _FIRST_SHOT_SECOND_OFFSETS = (0.0, -1.0)  # its frame is unknown
 _DEATH_OFFSETS = (-0.6, -2.0, -1.2, 0.0)
 _BUY_END_OFFSETS = (-6.0, -2.0)
 _AFTER_SMOKE_OFFSETS = (1.5, 0.3, 4.5, 3.0)  # the smoke, and who moves behind it
+_AFTER_OWN_KILL_OFFSETS = (3.0, 1.5, 5.0)  # whether the player falls back
 _MAX_FEED_DELAY_SEC = 1.0
 _SAME_MOMENT_SEC = 0.2
 
@@ -172,6 +173,8 @@ class FramePlanner:
         if event["type"] == "player_death":
             moment = cls._moment(event)
             return tuple(moment + offset for offset in _DEATH_OFFSETS)
+        if event["type"] == "kill" and event.get("actor") == "player":
+            return tuple(time_sec + offset for offset in _AFTER_OWN_KILL_OFFSETS)
         if event["type"] == "buy_phase":
             purchases = attributes.get("purchase_intervals") or []
             if purchases:

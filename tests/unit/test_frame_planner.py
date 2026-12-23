@@ -109,7 +109,7 @@ def test_many_moments_share_the_budget() -> None:
     )
     assert len(times) <= 22
     assert {293.0, 294.4}.issubset(times)
-    assert all(round(t + 0.38, 3) in times for t in range(210, 290, 10))
+    assert all(round(t + 0.47, 3) in times for t in range(210, 290, 10))
 
 
 def _first_shot(second: float, frame: float) -> dict:
@@ -130,7 +130,7 @@ def test_every_fight_the_death_and_the_smoke_keep_images_in_a_crowded_round() ->
     )
     for fight in fights:
         frame = fight["attributes"]["first_shot_frame_sec"]
-        assert {round(frame - 0.12, 3), round(frame - 0.4, 3)}.issubset(times)
+        assert {round(frame - 0.03, 3), round(frame - 0.25, 3)}.issubset(times)
     assert {217.5, 220.0, 268.4, 269.8}.issubset(times)
 
 
@@ -167,3 +167,10 @@ def test_a_smoke_just_before_the_death_places_no_image_after_it() -> None:
              "attributes": {"evidence_provenance": {"feed_sec": 260.4}}}
     times = _plan([smoke, death], _candidate("ROLE-02", "local", "utility_used", "player_death"))
     assert {257.6, 258.9, 259.8}.issubset(times) and max(times) == 260.4
+
+
+def test_images_after_an_own_kill_show_whether_the_player_falls_back() -> None:
+    kill = {"type": "kill", "actor": "player", "time_sec": 255.0, "attributes": {}}
+    opening = _candidate("ADV-02", "phase", "kill")
+    assert {256.5, 258.0, 260.0}.issubset(_plan([kill], opening))
+    assert 256.5 not in _plan([{**kill, "actor": "ally"}], opening)
