@@ -90,6 +90,26 @@ def test_offset_clip_starts_on_the_evidence_frame(
     assert cv2.imread(str(first.path)).mean() == pytest.approx(expected, abs=3)
 
 
+def test_packet_times_match_the_decoded_frames(tmp_path: Path) -> None:
+    ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
+    if ffmpeg is None or ffprobe is None:
+        pytest.skip("ffmpeg/ffprobe are not installed on this host")
+    source, cut = tmp_path / "source.mp4", tmp_path / "cut.mp4"
+    subprocess.run(
+        [ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=60:duration=4",
+         "-c:v", "libx264", "-bf", "3", "-g", "60", "-pix_fmt", "yuv420p", str(source)],
+        check=True, capture_output=True, timeout=60,
+    )
+    # A cut between keyframes: the packets before it are kept, and are not shown.
+    subprocess.run([ffmpeg, "-v", "error", "-ss", "1.5", "-i", str(source), "-c", "copy",
+                    str(cut)], check=True, capture_output=True, timeout=60)
+    for path in (source, cut):
+        decoded, packets = VideoService(ffprobe), VideoService(ffprobe, times_from_packets=True)
+        assert packets.presentation_times(path) == decoded.presentation_times(path)
+        assert packets._tick_cache == decoded._tick_cache
+        assert len(packets.presentation_times(path)) > 100
+
+
 def test_real_multitrack_video_runs_coach_sqlite_and_shared_clip(tmp_path: Path) -> None:
     ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
     if ffmpeg is None or ffprobe is None:

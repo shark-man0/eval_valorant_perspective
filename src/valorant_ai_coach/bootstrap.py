@@ -14,6 +14,12 @@ from valorant_ai_coach.application import (
     RoundAnalyzer,
 )
 from valorant_ai_coach.application.hud_video_processor import NativeLifecycleOptions
+from valorant_ai_coach.application.timeline_evaluation import MissingFactAbstentionCoach
+from valorant_ai_coach.application.timeline_video_processor import (
+    TIMELINE_WORK,
+    TimelineAssets,
+    TimelineVideoProcessor,
+)
 from valorant_ai_coach.clips import ClipService
 from valorant_ai_coach.events import EventSourceContract
 from valorant_ai_coach.facts import FactBuilder
@@ -85,7 +91,10 @@ def build_services(
     repository = SQLiteRepository(data_dir / "app.db", clips_dir=data_dir / "clips")
     ffmpeg_path = executable_path(selected.ffmpeg_path, "ffmpeg")
     ffprobe_path = executable_path(selected.ffprobe_path, "ffprobe")
-    video = VideoService(ffprobe_path, ffmpeg_path=ffmpeg_path)
+    # The timeline compares decoded frames of every second with their packets and stops on
+    # a difference, so its evidence frames can be found without decoding it all again.
+    video = VideoService(ffprobe_path, ffmpeg_path=ffmpeg_path,
+                         times_from_packets=selected.hud_mode == "timeline")
     clips = ClipService(
         ffmpeg_path,
         ffprobe_path,
@@ -93,8 +102,9 @@ def build_services(
         video_service=video,
     )
 
-    hud_processor = None
-    if selected.hud_mode == "mock":
+    hud_processor: HudVideoProcessor | TimelineVideoProcessor | None = None
+    # The timeline analysis brings its own Round Packages; the HUD analyzer stays unused.
+    if selected.hud_mode in {"mock", "timeline"}:
         packaged_fixture = (
             resource_root() / "runtime" / "mock_cases" / selected.mock_case_id / "input.json"
         )
@@ -104,6 +114,13 @@ def build_services(
             else resource_path(f"tests/cases/{selected.mock_case_id}/input.json")
         )
         hud: HudAnalyzer = MockHudAnalyzer(fixture)
+        if selected.hud_mode == "timeline":
+            if not selected.timeline_assets_path.strip():
+                raise ValueError("共通タイムラインの解析には素材設定のJSONが必要です")
+            hud_processor = TimelineVideoProcessor(
+                assets=TimelineAssets.load(Path(selected.timeline_assets_path)),
+                work_root=data_dir / TIMELINE_WORK, ffmpeg=ffmpeg_path, ffprobe=ffprobe_path,
+            )
     elif selected.hud_mode == "real":
         layout_path = (
             Path(selected.hud_layout_path).expanduser()
@@ -169,8 +186,12 @@ def build_services(
     else:
         raise ValueError(f"未対応のHUDモードです: {selected.hud_mode}")
 
-    if selected.mock_ai:
-        coach: RoundCoach = MockCoachAdapter()
+    selector = RuleSelector(registry)
+    if selected.hud_mode == "timeline":
+        # Not connected to the AI yet: whatever the rule engine cannot decide is unscored.
+        coach: RoundCoach = MissingFactAbstentionCoach(MockCoachAdapter(), selector)
+    elif selected.mock_ai:
+        coach = MockCoachAdapter()
     else:
         api_key = settings_store.get_api_key()
         if not api_key:
@@ -186,7 +207,7 @@ def build_services(
 
     analyzer = RoundAnalyzer(
         fact_builder=FactBuilder(),
-        selector=RuleSelector(registry),
+        selector=selector,
         rule_engine=DeterministicRuleEngine(),
         coach=coach,
         validator=validator,

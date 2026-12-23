@@ -26,6 +26,7 @@ from .frame_planner import FramePlanner, PlannedFrame
 from .hud_video_processor import HudVideoProcessingResult, HudVideoProcessor, NativeLifecycleOptions
 from .match_aggregation_service import PROVISIONAL_PARTIAL_MARKER, aggregate_saved_match
 from .round_analyzer import ADMISSION_PROVISIONAL_PARTIAL, RoundAnalysis, RoundAnalyzer
+from .timeline_video_processor import TIMELINE_WORK, TimelineVideoProcessor
 
 LOGGER = logging.getLogger(__name__)
 ProgressCallback = Callable[[float, str], None]
@@ -92,7 +93,7 @@ class MatchAnalysisPipeline:
         aggregator: EvaluationAggregator,
         validator: SchemaValidator,
         delete_temp_frames: bool = True,
-        hud_video_processor: HudVideoProcessor | None = None,
+        hud_video_processor: HudVideoProcessor | TimelineVideoProcessor | None = None,
         round_boundary_mode: str = "strict",
         native_lifecycle_options: NativeLifecycleOptions | None = None,
     ) -> None:
@@ -115,6 +116,12 @@ class MatchAnalysisPipeline:
         self.frame_planner = frame_planner
         self.aggregator = aggregator
         self.validator = validator
+        self.timeline_processor = (
+            hud_video_processor if isinstance(hud_video_processor, TimelineVideoProcessor)
+            else None
+        )
+        if self.timeline_processor is not None and round_boundary_mode != "strict":
+            raise ValueError("The timeline analysis decides the Round boundaries itself")
         self.delete_temp_frames = delete_temp_frames
         self.hud_video_processor = hud_video_processor
         self.round_boundary_mode = round_boundary_mode
@@ -187,6 +194,7 @@ class MatchAnalysisPipeline:
                     "path": str(metadata.path),
                     "source_fingerprint": source_fingerprint,
                     "config_fingerprint": config_fingerprint,
+                    **(self.timeline_processor.match_metadata if self.timeline_processor else {}),
                 },
                 status="analyzing",
             )
@@ -212,6 +220,7 @@ class MatchAnalysisPipeline:
         clip_artifacts: list[ClipArtifact] = []
         temp_root = (self.data_dir / "temp" / identifier).resolve()
         saved_practical_source_hash: str | None = None
+        processing_end = self.timeline_processor.progress_end if self.timeline_processor else 0.25
         try:
             self._check_cancel(cancel)
             observations: HudVideoProcessingResult | HudObservations
@@ -235,12 +244,14 @@ class MatchAnalysisPipeline:
                         "boundary_mode": "practical",
                         "native_lifecycle_options": self.native_lifecycle_options,
                     }
+                video_progress = processing_end - 0.03
                 observations = self.hud_video_processor.process(
                     metadata=metadata,
                     match_id=identifier,
                     output_dir=temp_root / "hud",
                     cancel_event=cancel,
-                    progress_cb=lambda value, message: progress(0.03 + 0.22 * value, message),
+                    progress_cb=lambda value, message: progress(
+                        0.03 + video_progress * value, message),
                     **lifecycle_arguments,
                 )
                 self._persist_hud_report(identifier, observations)
@@ -283,7 +294,7 @@ class MatchAnalysisPipeline:
             checkpoint_state["round_package_fingerprints"] = expected_package_fingerprints
             self.repository.save_job_checkpoint(identifier, "analyzing", checkpoint_state)
             total = len(packages)
-            round_progress_start = 0.25 if self.hud_video_processor else 0.08
+            round_progress_start = processing_end if self.hud_video_processor else 0.08
             round_progress_span = 0.70 - round_progress_start
             for index, raw_package in enumerate(packages):
                 self._check_cancel(cancel)
@@ -445,6 +456,8 @@ class MatchAnalysisPipeline:
                 },
             )
             analysis_json = self._write_analysis_json(identifier, errors, clip_errors)
+            if self.timeline_processor is not None and not errors:
+                self.timeline_processor.discard(identifier)
             progress(
                 1.0,
                 "解析が完了しました"
@@ -507,6 +520,8 @@ class MatchAnalysisPipeline:
         self.repository.delete_match(identifier)
         matches_root = (self.data_dir / "matches").resolve()
         self._safe_remove_tree(matches_root / identifier, matches_root)
+        timeline_root = self.data_dir / TIMELINE_WORK
+        self._safe_remove_tree(timeline_root / identifier, timeline_root)
 
     def _attach_evidence_frames(
         self,
@@ -790,8 +805,10 @@ class MatchAnalysisPipeline:
             from valorant_ai_coach.hud.global_lifecycle import global_recognizer_fingerprint
 
             payload["round_partition"]["recognizer_fingerprint"] = global_recognizer_fingerprint()
-        if self.hud_video_processor is not None:
-            processor = self.hud_video_processor
+        processor = self.hud_video_processor
+        if isinstance(processor, TimelineVideoProcessor):
+            payload["timeline_processing"] = processor.fingerprint()
+        elif processor is not None:
             payload["hud_processing"] = {
                 "implementation": [
                     implementation_token(component)
@@ -812,10 +829,8 @@ class MatchAnalysisPipeline:
         hud_fingerprint = getattr(self.hud, "fingerprint", None)
         if callable(hud_fingerprint):
             payload["hud_resources"] = hud_fingerprint()
-        if self.hud_video_processor is not None:
-            visual_fingerprint = getattr(
-                self.hud_video_processor.visual_analyzer, "fingerprint", None
-            )
+        if processor is not None and not isinstance(processor, TimelineVideoProcessor):
+            visual_fingerprint = getattr(processor.visual_analyzer, "fingerprint", None)
             if callable(visual_fingerprint):
                 payload["visual_resources"] = visual_fingerprint()
         return self._json_fingerprint(payload)

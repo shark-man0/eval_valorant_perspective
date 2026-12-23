@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import replace
+from datetime import timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,10 @@ from valorant_ai_coach.ui.view_model import (
     clip_status,
     filter_evaluations,
     format_clock,
+    history_label,
+    initial_label_filter,
     label_counts,
+    local_time_text,
     parse_time_range,
     time_range_text,
 )
@@ -241,3 +245,19 @@ def test_missing_provenance_stays_empty_instead_of_being_invented(tmp_path: Path
     assert mapped.fact_refs == ()
     assert mapped.time_range is None
     assert mapped.clip_path is None
+
+
+def test_history_shows_local_time_and_the_kind_of_analysis() -> None:
+    japan = timezone(timedelta(hours=9))
+    assert local_time_text("2026-12-22T18:30:05+00:00", japan) == "2026-12-23 03:30:05"
+    assert local_time_text("2026-12-22T18:30:05", japan) == "2026-12-23 03:30:05"  # stored as UTC
+    assert local_time_text("unknown", japan) == "unknown"
+    assert history_label({}) == history_label(None) == ""
+    assert history_label({"qualification": "development_only"}) == "[開発用] "
+    assert history_label({"analysis_origin": "timeline_experimental_v1"}) == "[試験中] "
+
+
+def test_a_match_without_scores_opens_on_its_unscored_evaluations() -> None:
+    assert initial_label_filter([]) == "scored"
+    assert initial_label_filter([view("unscored")]) == "unscored"
+    assert initial_label_filter([view("unscored"), view("improve")]) == "scored"

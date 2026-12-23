@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Mapping, Sequence
+from datetime import UTC, datetime, tzinfo
 from typing import Any
+
+from valorant_ai_coach.application.timeline_video_processor import ANALYSIS_ORIGIN
 
 from .contracts import EvaluationView
 
@@ -165,6 +168,41 @@ def time_range_text(time_range: tuple[float, float] | None) -> str | None:
     return f"{format_clock(start)}–{format_clock(end)}（{start:.1f}–{end:.1f}秒）"
 
 
+def local_time_text(stored: str, zone: tzinfo | None = None) -> str:
+    """A stored UTC time in the computer's time zone (or ``zone``), to the second."""
+    try:
+        value = datetime.fromisoformat(stored)
+    except ValueError:
+        return stored
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    return value.astimezone(zone).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def is_experimental(metadata: Mapping[str, Any] | None) -> bool:
+    return (metadata or {}).get("analysis_origin") == ANALYSIS_ORIGIN
+
+
+def history_label(metadata: Mapping[str, Any] | None) -> str:
+    if (metadata or {}).get("qualification") == "development_only":
+        return "[開発用] "
+    return "[試験中] " if is_experimental(metadata) else ""
+
+
+def status_text(status: str) -> str:
+    return {
+        "analyzing": "解析中", "generating_clips": "クリップ作成中", "completed": "完了",
+        "partial": "一部失敗", "failed": "失敗", "cancelled": "中断",
+    }.get(status, status)
+
+
+def initial_label_filter(evaluations: Iterable[EvaluationView]) -> str:
+    """GOOD and improvements first; the unscored ones when a match has nothing else."""
+    counts = label_counts(evaluations)
+    scored = counts["good"] + counts["improve"]
+    return "unscored" if counts["unscored"] and not scored else "scored"
+
+
 def clip_status(evaluation: EvaluationView) -> str:
     if evaluation.clip_path:
         return "クリップあり"
@@ -180,7 +218,11 @@ __all__ = [
     "limit_per_round",
     "format_match_summary",
     "format_clock",
+    "history_label",
+    "initial_label_filter",
+    "is_experimental",
     "label_counts",
+    "local_time_text",
     "parse_time_range",
     "time_range_text",
 ]

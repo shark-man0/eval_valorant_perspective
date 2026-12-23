@@ -61,7 +61,7 @@ class ProfileStore:
                     raise ValueError("preferred_audio_track_indexは0以上の整数またはnullです")
             elif type(value) is not type(defaults[key]):
                 raise ValueError(f"{key}の型が正しくありません")
-        if data.get("hud_mode", "mock") not in ("mock", "real"):
+        if data.get("hud_mode", "mock") not in ("mock", "real", "timeline"):
             raise ValueError("hud_modeが不正です")
         if data.get("model_id", "model").strip() == "":
             raise ValueError("model_idが不正です")

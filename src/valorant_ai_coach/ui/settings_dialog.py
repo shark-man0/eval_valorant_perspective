@@ -57,8 +57,12 @@ class SettingsDialog(QDialog):
         self.hud_mode = QComboBox()
         self.hud_mode.addItem("Mock Round Package", "mock")
         self.hud_mode.addItem("実HUD（校正済み設定が必要）", "real")
+        self.hud_mode.addItem("共通タイムライン（試験中）", "timeline")
         index = self.hud_mode.findData(settings.hud_mode)
         self.hud_mode.setCurrentIndex(max(0, index))
+        # The timeline analysis never calls an AI, so the choice does not apply to it.
+        self.hud_mode.currentIndexChanged.connect(self._update_mock_ai)
+        self._update_mock_ai()
         self.mock_case_id = QLineEdit(settings.mock_case_id)
         self.mock_case_id.setPlaceholderText("例: TC-029")
         self.hud_layout_path = QLineEdit(settings.hud_layout_path)
@@ -69,6 +73,8 @@ class SettingsDialog(QDialog):
         self.hud_template_profile_path.setPlaceholderText(
             "空欄ならHUDレイアウトに対応する設定を自動選択"
         )
+        self.timeline_assets_path = QLineEdit(getattr(settings, "timeline_assets_path", ""))
+        self.timeline_assets_path.setPlaceholderText("共通タイムラインで使う素材の場所を記録したJSON")
         self.round_boundary_mode = QComboBox()
         self.round_boundary_mode.addItem("Strict：正式境界のみ", "strict")
         self.round_boundary_mode.addItem("Practical：暫定区間を利用", "practical")
@@ -138,6 +144,16 @@ class SettingsDialog(QDialog):
         form.addRow("OpenAIモデル", self.model_id)
         form.addRow("Mock AI", self.mock_ai)
         form.addRow("HUD解析", self.hud_mode)
+        form.addRow("共通タイムラインの素材", self._file_field(
+            self.timeline_assets_path, "共通タイムラインの素材設定を選択", "JSON (*.json)"
+        ))
+        timeline_notice = QLabel(
+            "共通タイムラインは試験中です。結果の正しさは独立した録画で確認できていません。"
+            "AI採点は行わず、AIが必要なルールは採点保留にします。統計には含めません。"
+            "38分の録画で約30分かかり、途中で約12GBの空き容量を使います。"
+        )
+        timeline_notice.setWordWrap(True)
+        form.addRow(timeline_notice)
         form.addRow("Round分割", self.round_boundary_mode)
         form.addRow("未編集動画の入力契約", self._file_field(
             self.unedited_input_contract, "対象動画の入力契約を選択", "JSON (*.json)"
@@ -205,6 +221,9 @@ class SettingsDialog(QDialog):
         layout.addWidget(hud_note)
         layout.addWidget(buttons)
 
+    def _update_mock_ai(self) -> None:
+        self.mock_ai.setEnabled(self.hud_mode.currentData() != "timeline")
+
     def _file_field(self, field: QLineEdit, title: str, file_filter: str) -> QWidget:
         container = QWidget()
         layout = QHBoxLayout(container)
@@ -254,6 +273,7 @@ class SettingsDialog(QDialog):
             "hud_mode": str(self.hud_mode.currentData()),
             "hud_layout_path": self.hud_layout_path.text().strip(),
             "hud_template_profile_path": self.hud_template_profile_path.text().strip(),
+            "timeline_assets_path": self.timeline_assets_path.text().strip(),
             "round_boundary_mode": self.round_boundary_mode.currentData(),
             "unedited_input_contract_path": self.unedited_input_contract.text().strip(),
             "native_png_budget_mb": self.native_png_budget.value(),

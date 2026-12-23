@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (  # noqa: E402
     QWidget,
 )
 
+from tests.unit.test_timeline_video_processor import write_assets  # noqa: E402
 from valorant_ai_coach.settings import AppSettings, SettingsStore  # noqa: E402
 from valorant_ai_coach.ui.backend import BackendFacade  # noqa: E402
 from valorant_ai_coach.ui.contracts import (  # noqa: E402
@@ -99,6 +100,47 @@ def test_practical_storage_numbers_are_not_displayed_as_game_round_numbers(
         assert window.round_filter.itemText(1) == ('区間 5' if practical else 'ラウンド 5')
         assert window.round_filter.itemData(1) == 5
     finally:
+        _destroy_widget(window, app)
+
+
+def test_timeline_analysis_is_chosen_in_settings_and_its_results_open_visibly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    store = SettingsStore(tmp_path / 'settings.json', credential_backend=MemoryCredentials())
+    store.save(AppSettings.defaults(tmp_path / 'data'))
+    backend = BackendFacade(store)
+    assets = write_assets(tmp_path / 'assets')
+    dialog = SettingsDialog(backend)
+    window = MainWindow(backend)
+    try:
+        dialog.hud_mode.setCurrentIndex(dialog.hud_mode.findData('timeline'))
+        assert not dialog.mock_ai.isEnabled()
+        dialog.timeline_assets_path.setText(str(assets))
+        dialog._save()
+        assert store.load().hud_mode == 'timeline'
+        assert backend.get_settings().timeline_assets_path == str(assets)
+        window._refresh_mode_label()
+        assert window.mode_label.text() == '共通タイムライン（試験中）/ AI採点なし'
+
+        evaluation = EvaluationView(
+            'e', 'unscored', '題', 'POS-01', (), '場面', (), (), '理由', None, 0., 'Positioning',
+            1, False, 'deterministic', None, False, 'missing_required_fact')
+        result = MatchResultView(
+            'M-t', str(tmp_path / 'source.mp4'), 'completed', (evaluation,), 0, 0, 1,
+            map_name='unknown', player_agent='Sova', experimental=True,
+            round_partitions=(RoundPartitionView(1, 1234., 1334., 'confirmed', 'confirmed', ()),))
+        monkeypatch.setattr(backend, 'get_match_result', lambda _id: result)
+        window._show_results('M-t')
+        assert window.label_filter.currentData() == 'unscored'
+        assert window.cards_layout.count() == 2  # one card and the stretch
+        assert '試験中の解析' in window.result_title.text()
+        assert 'unknown' not in window.result_title.text()
+        needed = window.round_observations.fontMetrics().horizontalAdvance(
+            window.round_observations.topLevelItem(0).text(0))
+        assert window.round_observations.columnWidth(0) >= needed
+    finally:
+        _destroy_widget(dialog, app)
         _destroy_widget(window, app)
 
 
