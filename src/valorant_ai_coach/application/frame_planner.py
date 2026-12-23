@@ -113,10 +113,12 @@ class FramePlanner:
     ) -> list[float]:
         """One image of every moment, then the second of every moment, up to the budget."""
         wanted = {kind for candidate in candidates for kind in candidate.matched_event_types}
-        groups = [
-            group for event in events
-            if event["type"] in wanted and (group := self._key_group(event))
-        ]
+        kinds: dict[str, list[tuple[float, ...]]] = {}
+        for event in events:
+            if event["type"] in wanted and (group := self._key_group(event)):
+                kinds.setdefault(str(event["type"]), []).append(group)
+        # What happened once goes before one of many fights.
+        groups = [group for same in sorted(kinds.values(), key=len) for group in same]
         chosen: dict[float, None] = {}
         for turn in zip_longest(*groups):
             for item in turn:
