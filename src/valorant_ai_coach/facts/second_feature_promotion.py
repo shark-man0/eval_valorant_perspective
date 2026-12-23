@@ -1249,7 +1249,14 @@ class SecondFeaturePromoter:
         then. The spectator second is kept as ``spectator_view_sec``. A drop before
         the last second the recorder was observed alive cannot be this death: the
         time stays. Runs after the revive check, which looks past the spectator view.
+
+        A kill by the recorder may then share the second. The recorder was observed
+        alive up to that second, so the kill came first, also when the kill feed's
+        entry for it was read later than the death's (``ordered_after``).
         """
+        own_kills = [
+            e for e in item.events if e["type"] == "kill" and e["actor"] == "player"
+        ]
         for death in (e for e in item.events if e["type"] == "player_death"):
             attributes = death["attributes"]
             eliminated = attributes["evidence_provenance"].get("elimination_sec")
@@ -1262,6 +1269,18 @@ class SecondFeaturePromoter:
             death["time_sec"] = float(eliminated)
             death["event_id"] = f"{EVENT_ID_PREFIX}player_death-R{item.round_no}-{eliminated}"
             report.counts["deaths_dated_at_elimination"] += 1
+            before = [
+                kill for kill in own_kills
+                if kill["time_sec"] == eliminated <= attributes["last_self_alive_sec"]
+            ]
+            if before:
+                last = max(before, key=_event_order)
+                attributes["evidence_provenance"]["ordered_after"] = {
+                    "event_id": last["event_id"],
+                    "feed_sec": last["attributes"].get("feed_sec"),
+                    "feed_row": last["attributes"].get("feed_row", 0),
+                }
+                report.counts["deaths_after_own_kill_in_one_second"] += 1
 
     # -- shots (#169) -------------------------------------------------------------------
 
@@ -1992,12 +2011,16 @@ def _event_order(event: Mapping[str, Any]) -> tuple[float, float, int, int]:
     """Time order; a death matched to a top-bar drop sits at that drop's second, so
     FactBuilder reads the elimination order from the list order. Within one second
     an elimination with an assigned kill-feed entry is ordered by that entry (its
-    read, then its row in that read)."""
+    read, then its row in that read), and a death known to follow the recorder's own
+    kill (``ordered_after``) right after that kill."""
     attributes = event.get("attributes") or {}
     provenance = attributes.get("evidence_provenance") or {}
     when = float(provenance.get("elimination_sec", event["time_sec"]))
     feed = provenance.get("feed_sec", attributes.get("feed_sec"))
     row = int(provenance.get("feed_row", attributes.get("feed_row", 0)))
+    if (after := provenance.get("ordered_after")) is not None:
+        feed, row = after["feed_sec"], int(after["feed_row"])
+        return when, float(feed) if feed is not None else math.inf, row, 4
     rank = {"round_start": 0, "buy_phase": 1, "player_death": 2, "kill": 3}.get(
         str(event["type"]), 4 if event["type"] != "round_end" else 9
     )

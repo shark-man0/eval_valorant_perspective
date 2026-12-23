@@ -19,6 +19,7 @@ from valorant_ai_coach.application.timeline_evaluation import (
 from valorant_ai_coach.facts import FactBuilder
 from valorant_ai_coach.facts.second_feature_promotion import (
     SecondFeaturePromoter,
+    _event_order,
     feed_arrivals,
 )
 from valorant_ai_coach.facts.timeline_promotion import PromotionError, TimelinePromoter
@@ -132,6 +133,35 @@ def test_a_death_is_dated_at_its_elimination_not_at_the_spectator_view():
     assert death["attributes"]["spectator_view_sec"] == 46.0
     assert report.counts["deaths_dated_at_elimination"] == 1
     assert facts_of(result, 1)["first_death_by_player"] == [True]
+
+
+def test_an_own_kill_in_the_second_of_the_death_stays_before_it():
+    """The enemy falls to the recorder, who dies in the same second; the feed's row for
+    the recorder's kill is read only after the row of the death."""
+    def bar(second: int) -> tuple[int, int]:
+        return (5, 5) if second < 42 else (4, 4)
+
+    died = FeedKill("enemy", "ally", "Sova", False, True)
+    killed = FeedKill("ally", "enemy", "Jett", True, False)
+    feature_records = records(140, bar)
+    for second in range(42, 47):
+        feed = (died,) if second < 44 else (died, killed)
+        feature_records[second] = observation(second, bar=bar(second), feed=feed)
+    t = Timeline(140)
+    add_round(t, 1, 0, ally=0, enemy=0, won=False, death_at=45)
+    t.player(43, 45, "UNKNOWN", "SELF")  # observed alive up to 42
+    add_round(t, 2, 66, ally=0, enemy=1, won=True)
+    result, report = augment(t.bundle(), feature_records)
+
+    events = [e for e in result.rounds[0].events if e["type"] in {"kill", "player_death"}]
+    assert [(e["type"], e["actor"], e["time_sec"]) for e in events] == [
+        ("kill", "player", 42.0), ("player_death", "player", 42.0)]
+    assert report.counts["deaths_after_own_kill_in_one_second"] == 1
+    facts = facts_of(result, 1)
+    assert set(facts["first_death_by_player"]) == {False}
+    assert facts["first_kill_by_player"] == [True]
+    # Sorting again (the spike promoter does) keeps the order.
+    assert sorted(events, key=_event_order) == events
 
 
 def test_a_drop_before_the_last_alive_second_does_not_date_the_death():
