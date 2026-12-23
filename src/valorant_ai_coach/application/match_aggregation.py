@@ -39,6 +39,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from valorant_ai_coach.models import RuleCandidate
+from valorant_ai_coach.rules.match_verdict import match_verdicts
 from valorant_ai_coach.rules.policy_runtime import occurrence_summaries
 from valorant_ai_coach.rules.temporal_contract import (
     ROUND_TIMELINE_COMPLETE,
@@ -383,6 +384,8 @@ class MatchAggregation:
     # structured display_clip_policy. Neither changes a label, clip or count.
     round_timeline_gate: tuple[dict[str, Any], ...] = ()
     display_clip_report: tuple[dict[str, Any], ...] = ()
+    # One verdict per rule that is judged over the whole Match (rules/match_verdict.py).
+    match_verdicts: tuple[dict[str, Any], ...] = ()
     schema_version: str = SCHEMA_VERSION
     counting_basis: str = COUNTING_BASIS
 
@@ -411,6 +414,7 @@ class MatchAggregation:
                 "affected": [dict(item) for item in self.round_timeline_gate],
             },
             "display_clip_report": [dict(item) for item in self.display_clip_report],
+            "match_verdicts": [dict(item) for item in self.match_verdicts],
         }
 
 
@@ -521,6 +525,9 @@ class MatchAggregator:
             issues=tuple(issues),
             round_timeline_gate=self._round_timeline_gate(summaries, refs),
             display_clip_report=self._display_clip_report(refs),
+            match_verdicts=tuple(
+                match_verdicts(self.policies, [ref.to_dict() for ref in refs])
+            ),
         )
 
     # -- report-only policy consumers ------------------------------------------------

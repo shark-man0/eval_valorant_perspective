@@ -180,7 +180,9 @@ class NonVideoDialog(QDialog):
         )
         self._fill(self.query_table, [
             (item["created_at"], item["match_id"], item["round_no"],
-             item["primary_rule_id"], item["label"], item["payload"].get("reason", "")[:120])
+             item["primary_rule_id"],
+             item["label"] + ("（場面の記録）" if item.get("match_scene") else ""),
+             item["payload"].get("reason", "")[:120])
             for item in rows
         ])
 

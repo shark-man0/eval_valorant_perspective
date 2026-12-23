@@ -155,6 +155,7 @@ def test_confidence_is_copied_exactly_and_never_aggregated() -> None:
 
 
 def test_no_match_level_verdict_score_or_weight_exists_anywhere_in_the_output() -> None:
+    """Only a rule with ``match_verdict`` (AIM-01) has a Match verdict; none is here."""
     forbidden = {
         "match_label",
         "match_verdict",
@@ -176,6 +177,7 @@ def test_no_match_level_verdict_score_or_weight_exists_anywhere_in_the_output() 
         return set()
 
     assert not keys(aggregate(three_round_match()).to_dict()) & forbidden
+    assert aggregate(three_round_match()).to_dict()["match_verdicts"] == []
 
 
 def test_all_input_orderings_give_the_identical_result() -> None:

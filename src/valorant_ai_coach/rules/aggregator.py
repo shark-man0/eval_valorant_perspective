@@ -23,6 +23,8 @@ class EvaluationAggregator:
         for item in ordered:
             policy = self.rules.get(item["primary_rule_id"], {}).get("aggregation_policy", {})
             window = float(policy.get("deduplicate_same_rule_within_seconds", 0))
+            # Scenes of a Match verdict are counted, so only rows of one fight are merged.
+            counted = policy.get("match_verdict") is not None
             duplicate = next(
                 (
                     existing
@@ -30,7 +32,12 @@ class EvaluationAggregator:
                     if existing["primary_rule_id"] == item["primary_rule_id"]
                     and existing.get("label") == item.get("label")
                     and existing.get("_aggregation_scope") == item.get("_aggregation_scope")
-                    and abs(self._time(existing) - self._time(item)) <= window
+                    and (
+                        self._same_scene(existing, item)
+                        or self._same_unscored_basis(existing, item)
+                        if counted
+                        else abs(self._time(existing) - self._time(item)) <= window
+                    )
                 ),
                 None,
             )

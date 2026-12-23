@@ -55,7 +55,8 @@ class EvaluationView:
     missing_information: tuple[str, ...]
     reason: str
     improvement: str | None
-    confidence: float
+    # None for a Match verdict: its scenes keep their own confidence, none is averaged.
+    confidence: float | None
     category: str
     round_no: int | None
     requires_round_context: bool
@@ -65,6 +66,8 @@ class EvaluationView:
     unscored_reason_code: str | None
     fact_refs: tuple[str, ...] = ()
     time_range: tuple[float, float] | None = None
+    # Clips of the example scenes of a Match verdict: (button text, path).
+    example_clips: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

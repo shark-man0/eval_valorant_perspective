@@ -13,7 +13,13 @@ from valorant_ai_coach.logging_setup import configure_logging
 from valorant_ai_coach.non_video.features import NonVideoFeatures
 from valorant_ai_coach.non_video.profiles import ProfileStore
 from valorant_ai_coach.resources import resource_path
+from valorant_ai_coach.rules.match_verdict import (
+    is_match_scene,
+    match_scene_rule_ids,
+    verdict_label_counts,
+)
 from valorant_ai_coach.rules.selector import DEFAULT_DISPLAY_LIMIT
+from valorant_ai_coach.rules.temporal_contract import TemporalPolicyTable
 from valorant_ai_coach.settings import AppSettings, SettingsStore, default_data_dir
 
 from .contracts import (
@@ -24,7 +30,7 @@ from .contracts import (
     UiSettings,
     VideoMetadataView,
 )
-from .view_model import is_experimental, parse_time_range
+from .view_model import is_experimental, match_verdict_view, parse_time_range
 
 LOGGER = logging.getLogger(__name__)
 
@@ -205,12 +211,6 @@ class BackendFacade:
         packages = self.services.repository.list_round_packages(match_id)
         round_meta = packages[0].get("round_meta", {}) if packages else {}
         evaluations = tuple(self._evaluation_view(item) for item in stored["evaluations"])
-        display_evaluations = tuple(
-            self._evaluation_view(item)
-            for item in self.services.pipeline.aggregator.select_display_exemplars(
-                stored["evaluations"]
-            )
-        )
         checkpoint = self.services.repository.get_job_checkpoint(match_id)
         diagnostics = (checkpoint or {}).get("checkpoint", {}).get("hud_diagnostics", [])
         match_aggregation: dict[str, Any] | None = None
@@ -220,15 +220,40 @@ class BackendFacade:
         except (ValueError, RuntimeError) as exc:
             LOGGER.warning("Stored Match aggregation unavailable for %s: %s", match_id, exc)
             match_aggregation_error = "保存データの検証に失敗しました（Match集計を非表示）"
+        # A rule judged over the whole Match shows its verdict, not its single scenes.
+        verdicts = (match_aggregation or {}).get("match_verdicts", [])
+        scene_rules = match_scene_rule_ids(TemporalPolicyTable.load())
+        rows = {str(item["evaluation_id"]): item for item in stored["evaluations"]}
+        views = (
+            match_verdict_view(
+                verdict, rows,
+                item=str(self.services.rules_by_id[verdict["rule_id"]]["item"]),
+                category=self._rule_category.get(verdict["rule_id"], "Other"),
+            )
+            for verdict in verdicts
+        )
+        display_evaluations = (
+            *(view for view in views if view is not None),
+            *(
+                self._evaluation_view(item)
+                for item in self.services.pipeline.aggregator.select_display_exemplars(
+                    [
+                        item for item in stored["evaluations"]
+                        if not is_match_scene(item, scene_rules)
+                    ]
+                )
+            ),
+        )
+        counts = verdict_label_counts(stored["evaluations"], verdicts, scene_rules)
         return MatchResultView(
             match_id=match_id,
             source_video_path=str(match["source_video_path"]),
             status=str(match["status"]),
             evaluations=evaluations,
             display_evaluations=display_evaluations,
-            good_count=int(stored["good_count"]),
-            improve_count=int(stored["improve_count"]),
-            unscored_count=int(stored["unscored_count"]),
+            good_count=counts["good"],
+            improve_count=counts["improve"],
+            unscored_count=counts["unscored"],
             map_name=round_meta.get("map"),
             experimental=experimental,
             player_agent=round_meta.get("player_agent"),

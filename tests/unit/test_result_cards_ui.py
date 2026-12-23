@@ -193,3 +193,21 @@ def test_a_round_shows_twelve_cards_and_says_how_many_stored_ones_are_not_shown(
         if "Roundごとに12件まで表示" in label.text()
     ]
     assert len(notes) == 1 and "Round 2 は 3 件" in notes[0]
+
+
+def test_a_match_verdict_card_has_no_confidence_and_plays_its_examples(window: Harness) -> None:
+    window.current_evaluations = (
+        evaluation(
+            "improve", "", title="試合全体: ヘッドライン維持", round_no=None, confidence=None,
+            time_range=None, fact_refs=(),
+            example_clips=(("Round 1 のクリップを再生", "/clips/a.mp4"),
+                           ("Round 4 のクリップを再生", "/clips/b.mp4")),
+        ),
+    )
+    select_label(window, "scored")
+    (text,) = card_texts(window)
+    assert "Match" in text and "信頼度" not in text and "クリップあり" in text
+    card = window.cards_layout.itemAt(0).widget()
+    assert [button.text() for button in card.findChildren(QPushButton)] == [
+        "Round 1 のクリップを再生", "Round 4 のクリップを再生",
+    ]

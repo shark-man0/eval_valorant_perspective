@@ -21,6 +21,13 @@ from pathlib import Path
 from typing import Any
 
 from valorant_ai_coach.application.match_aggregation_service import aggregate_saved_match
+from valorant_ai_coach.rules.match_verdict import (
+    is_match_scene,
+    match_scene_rule_ids,
+    match_verdicts,
+    verdict_label_counts,
+)
+from valorant_ai_coach.rules.temporal_contract import TemporalPolicyTable
 from valorant_ai_coach.storage.repository import SQLiteRepository
 
 _LABELS = ("good", "improve", "unscored")
@@ -65,6 +72,9 @@ class NonVideoFeatures:
     def __init__(self, repository: SQLiteRepository) -> None:
         self.repository = repository
         self.path = repository.path
+        self._policies = TemporalPolicyTable.load()
+        # Rows of these rules are scenes; a Match has one verdict made from all of them.
+        self.scene_rule_ids = match_scene_rule_ids(self._policies)
         self._migrate()
 
     @contextmanager
@@ -166,15 +176,38 @@ class NonVideoFeatures:
             {
                 **{key: value for key, value in dict(row).items() if key != "payload_json"},
                 "payload": json.loads(row["payload_json"]),
+                "match_scene": row["primary_rule_id"] in self.scene_rule_ids,
             }
             for row in rows
         ]
 
+    def _with_match_verdicts(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """``rows`` with the scenes of each Match replaced by that Match's verdicts."""
+        kept = [row for row in rows if not is_match_scene(row, self.scene_rule_ids)]
+        scenes: dict[str, list[dict[str, Any]]] = {}
+        for row in rows:
+            if is_match_scene(row, self.scene_rule_ids):
+                scenes.setdefault(str(row["match_id"]), []).append(row)
+        for items in scenes.values():
+            verdicts = match_verdicts(
+                self._policies,
+                [
+                    {**item, "evidence_range": item["payload"].get("evidence_range")}
+                    for item in items
+                ],
+            )
+            kept += [
+                {**items[0], "primary_rule_id": verdict["rule_id"], "label": verdict["label"]}
+                for verdict in verdicts if verdict["label"] is not None
+            ]
+        return kept
+
     def summarize(self, rows: list[dict[str, Any]]) -> dict[str, Any]:
-        labels = Counter(row["label"] for row in rows)
-        rules = Counter(row["primary_rule_id"] for row in rows)
         matches = {row["match_id"] for row in rows}
         incomplete = {row["match_id"] for row in rows if row["status"] != "completed"}
+        rows = self._with_match_verdicts(rows)
+        labels = Counter(row["label"] for row in rows)
+        rules = Counter(row["primary_rule_id"] for row in rows)
         scored = labels["good"] + labels["improve"]
         return {
             "match_count": len(matches),
@@ -213,23 +246,32 @@ class NonVideoFeatures:
             " FROM evaluations e JOIN matches m ON e.match_id=m.match_id"
             " WHERE " + " AND ".join(predicates)
         )
+        # Scenes of a Match verdict are counted as that one verdict, not one by one.
+        scene_ids = sorted(self.scene_rule_ids)
+        marks = ",".join("?" for _ in scene_ids)
+        counted = base + f" AND e.primary_rule_id NOT IN ({marks})"
+        counted_params = [*params, *scene_ids]
         with self._connect() as db:
             count_rows = db.execute(
-                "SELECT e.label,COUNT(*) as amount" + base +
-                " GROUP BY e.label", params
+                "SELECT e.label,COUNT(*) as amount" + counted +
+                " GROUP BY e.label", counted_params
             ).fetchall()
             rule_rows = db.execute(
-                "SELECT e.primary_rule_id,COUNT(*) as amount" + base +
-                " GROUP BY e.primary_rule_id", params
+                "SELECT e.primary_rule_id,COUNT(*) as amount" + counted +
+                " GROUP BY e.primary_rule_id", counted_params
             ).fetchall()
             day_rows = db.execute(
-                "SELECT substr(m.created_at,1,10) as day,COUNT(*) as amount" + base +
-                " GROUP BY substr(m.created_at,1,10)", params
+                "SELECT substr(m.created_at,1,10) as day,COUNT(*) as amount" + counted +
+                " GROUP BY substr(m.created_at,1,10)", counted_params
             ).fetchall()
-            improve_base = base + " AND e.label='improve'"
             improve_rows = db.execute(
-                "SELECT e.primary_rule_id,COUNT(*) as amount" + improve_base +
-                " GROUP BY e.primary_rule_id", params
+                "SELECT e.primary_rule_id,COUNT(*) as amount" + counted +
+                " AND e.label='improve' GROUP BY e.primary_rule_id", counted_params
+            ).fetchall()
+            scene_rows = db.execute(
+                "SELECT e.evaluation_id,e.match_id,e.round_no,e.primary_rule_id,e.label,"
+                "e.confidence,e.payload_json,m.created_at" + base +
+                f" AND e.primary_rule_id IN ({marks})", counted_params
             ).fetchall()
             evaluated_rows = db.execute(
                 "SELECT DISTINCT e.match_id,m.status" + base, params
@@ -239,7 +281,18 @@ class NonVideoFeatures:
                 "(?='' OR created_at>=?) AND (?='' OR created_at<?) AND " + confirmed.format(""),
                 (start, start, end, end),
             ).fetchall()
-        labels = {row["label"]: int(row["amount"]) for row in count_rows}
+        labels = Counter({row["label"]: int(row["amount"]) for row in count_rows})
+        by_rule = Counter({row["primary_rule_id"]: int(row["amount"]) for row in rule_rows})
+        by_day = Counter({row["day"]: int(row["amount"]) for row in day_rows})
+        by_improve = Counter({row["primary_rule_id"]: int(row["amount"]) for row in improve_rows})
+        for item in self._with_match_verdicts(
+            [{**dict(row), "payload": json.loads(row["payload_json"])} for row in scene_rows]
+        ):
+            labels[item["label"]] += 1
+            by_rule[item["primary_rule_id"]] += 1
+            by_day[str(item["created_at"])[:10]] += 1
+            if item["label"] == "improve":
+                by_improve[item["primary_rule_id"]] += 1
         good, improve = labels.get("good", 0), labels.get("improve", 0)
         scored = good + improve
         seen = {row["match_id"] for row in evaluated_rows}
@@ -256,15 +309,9 @@ class NonVideoFeatures:
             ),
             "counts": {label: labels.get(label, 0) for label in _LABELS},
             "good_share_of_scored": good / scored if scored else None,
-            "by_rule": dict(sorted(
-                (row["primary_rule_id"], int(row["amount"])) for row in rule_rows
-            )),
-            "by_day": dict(sorted(
-                (row["day"], int(row["amount"])) for row in day_rows
-            )),
-            "by_improve_rule": dict(sorted(
-                (row["primary_rule_id"], int(row["amount"])) for row in improve_rows
-            )),
+            "by_rule": dict(sorted(by_rule.items())),
+            "by_day": dict(sorted(by_day.items())),
+            "by_improve_rule": dict(sorted(by_improve.items())),
         }
 
     def compare(self, left: str, right: str) -> dict[str, Any]:
@@ -308,6 +355,9 @@ class NonVideoFeatures:
                 "category": self._clean_value(
                     (rule_categories or {}).get(str(e.get("primary_rule_id")), "Other")
                 ),
+                "record_kind": (
+                    "match_scene" if is_match_scene(e, self.scene_rule_ids) else "evaluation"
+                ),
             }
             for e in result["evaluations"]
         ]
@@ -330,7 +380,10 @@ class NonVideoFeatures:
                     str(match["source_video_path"]).replace("\\", "/").rsplit("/", 1)[-1]
                 ),
             },
-            "counts": {label: result[label + "_count"] for label in _LABELS},
+            "counts": verdict_label_counts(
+                result["evaluations"], (match_aggregation or {}).get("match_verdicts", []),
+                self.scene_rule_ids,
+            ),
             "evaluations": evaluations,
             "match_aggregation": match_aggregation,
             "match_aggregation_error": match_aggregation_error,
@@ -363,7 +416,7 @@ class NonVideoFeatures:
             writer = csv.writer(stream)
             fields: tuple[str, ...] = ("match_id", "round_no", "evaluation_id", "primary_rule_id",
                       "category", "label", "confidence", "reason", "improvement",
-                      "evidence_range", "unscored_reason_code")
+                      "evidence_range", "unscored_reason_code", "record_kind")
             writer.writerow(fields)
             for item in record["evaluations"]:
                 writer.writerow([
@@ -378,7 +431,8 @@ class NonVideoFeatures:
         else:
             fields = ("round_no", "primary_rule_id", "category", "title",
                       "label", "confidence", "reason", "improvement", "fact_refs", "evidence",
-                      "evidence_range", "unscored_reason_code")
+                      "evidence_range", "unscored_reason_code", "record_kind")
+            verdicts = (record["match_aggregation"] or {}).get("match_verdicts", [])
             trs = []
             for item in record["evaluations"]:
                 cells = "".join(
@@ -391,7 +445,17 @@ class NonVideoFeatures:
                 "<title>VALORANT AI Coach 評価</title><body>"
                 "<h1>試合 " + html.escape(match_id) + "</h1>"
                 "<p>GOOD: {good} / IMPROVE: {improve} / UNSCORED: {unscored}</p>"
-                "<table border='1'><thead><tr>".format(**record["counts"])
+                .format(**record["counts"])
+                + "".join(
+                    "<p>" + html.escape(
+                        f"試合全体の判定 {item['rule_id']}: "
+                        f"{(item['label'] or 'between').upper()}（良い場面 "
+                        f"{item['scene_counts']['good']} / 改善したい場面 "
+                        f"{item['scene_counts']['improve']} / 判断できない場面 "
+                        f"{item['scene_counts']['unscored']}）"
+                    ) + "</p>" for item in verdicts
+                )
+                + "<table border='1'><thead><tr>"
                 + "".join("<th>" + html.escape(f) + "</th>" for f in fields)
                 + "</tr></thead><tbody>" + "".join(trs) + "</tbody></table></body></html>"
             )
