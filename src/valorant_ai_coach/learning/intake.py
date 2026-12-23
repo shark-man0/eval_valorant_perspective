@@ -328,6 +328,20 @@ def free_gb(path: Path) -> float:
 
 
 def _alive(pid: int) -> bool:
+    if sys.platform == "win32":
+        # os.kill(pid, 0) would send CTRL_C_EVENT on Windows; ask the kernel instead.
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        code = ctypes.c_ulong()
+        try:
+            return bool(kernel32.GetExitCodeProcess(handle, ctypes.byref(code))) and \
+                code.value == 259  # STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -439,10 +453,21 @@ def _child_env() -> dict[str, str]:
 def run_bounded(command: Sequence[str], log: Any, seconds: float) -> int:
     """Run ``command`` in its own process group; stop the whole group on timeout."""
     process = subprocess.Popen(list(command), stdout=log, stderr=subprocess.STDOUT,
-                               cwd=REPO, env=_child_env(), start_new_session=True)
+                               cwd=REPO, env=_child_env(),
+                               start_new_session=sys.platform != "win32")
     try:
         return process.wait(timeout=seconds)
     except subprocess.TimeoutExpired:
+        _stop_group(process)
+        log.write(f"timeout after {seconds / 3600:g} hours\n")
+        return -int(signal.SIGTERM)
+
+
+def _stop_group(process: subprocess.Popen[bytes]) -> None:
+    if sys.platform == "win32":
+        process.kill()
+        process.wait()
+    else:
         with contextlib.suppress(ProcessLookupError):
             os.killpg(process.pid, signal.SIGTERM)
         try:
@@ -451,8 +476,6 @@ def run_bounded(command: Sequence[str], log: Any, seconds: float) -> int:
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(process.pid, signal.SIGKILL)
             process.wait()
-        log.write(f"timeout after {seconds / 3600:g} hours\n")
-        return -int(signal.SIGTERM)
 
 
 def run_stage(config: IntakeConfig, recording: Recording, stage: Stage,

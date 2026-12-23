@@ -271,7 +271,7 @@ def test_launchd_agent_is_printed_not_installed(tmp_path: Path) -> None:
     assert agent["Label"] == intake.LAUNCHD_LABEL
     assert agent["StartCalendarInterval"] == {"Hour": 4, "Minute": 0}
     arguments = agent["ProgramArguments"]
-    assert arguments[1].endswith("scripts/learning/auto_intake.py")
+    assert Path(arguments[1]).parts[-3:] == ("scripts", "learning", "auto_intake.py")
     assert arguments[2:] == ["run", "--config", str(config_path.resolve()),
                              "--max-hours", "18"]
     assert agent["StandardOutPath"] == str(tmp_path / "ws" / "intake" / "launchd.log")
