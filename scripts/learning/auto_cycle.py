@@ -3,6 +3,7 @@
     python scripts/learning/auto_cycle.py --config auto_cycle_PRIVATE.json
     python scripts/learning/auto_cycle.py --config auto_cycle_PRIVATE.json --plan
     python scripts/learning/auto_cycle.py --config auto_cycle_PRIVATE.json --rollback TASK
+    python scripts/learning/auto_cycle.py --config auto_cycle_PRIVATE.json --apply TASK --out DIR
 
 The config (kept outside Git) names the catalog, the private workspace and, per task,
 where its inputs are. A task without a section is skipped::
@@ -20,7 +21,10 @@ where its inputs are. A task without a section is skipped::
      }
     }
 
-``--plan`` only lists which recordings each task can use and what is missing. The
+``--apply`` runs the adopted version of TASK on every development recording that has its
+inputs and writes the readings to DIR (``spike_site_audio`` only: the Round table that
+``timeline_evaluation evaluate --spike-plant`` reads). ``--plan`` only lists which
+recordings each task can use and what is missing. The
 report goes to ``<workspace>/reports/auto_cycle_latest.md`` (and ``.json``).
 """
 
@@ -41,9 +45,11 @@ from valorant_ai_coach.learning.auto import (  # noqa: E402
     CycleContext,
     Item,
     Task,
+    apply_active,
     items_from_view,
     render_markdown,
     run_cycle,
+    write_active,
 )
 
 
@@ -112,20 +118,35 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--plan", action="store_true", help="list usable recordings only")
     parser.add_argument("--rollback", metavar="TASK",
                         help="re-activate the previous version of TASK")
+    parser.add_argument("--apply", metavar="TASK",
+                        help="run the adopted version of TASK on the development recordings")
+    parser.add_argument("--out", type=Path, help="output directory of --apply")
     parser.add_argument("--no-curve", action="store_true", help="skip the learning curve")
     args = parser.parse_args(argv)
+    if (args.apply is None) != (args.out is None):
+        parser.error("--apply と --out は一緒に指定してください")
     config = json.loads(args.config.read_text(encoding="utf-8"))
     workspace = _path(config["workspace"])
     assert workspace is not None
     context = CycleContext(workspace)
     if args.rollback:
-        target = context.models.rollback(args.rollback)
+        models = context.models
+        target = models.rollback(args.rollback)
+        if target:
+            write_active(workspace, args.rollback, models)
         print(json.dumps({"task": args.rollback, "active": target}, ensure_ascii=False))
         return 0 if target else 1
     from valorant_ai_coach.recordings.catalog import RecordingCatalog
 
     catalog = RecordingCatalog(_path(config["catalog"]), path_map=config.get("path_map") or {})
     items = items_from_view(catalog.learning_view(include_authorised_exposed=True))
+    if args.apply:
+        chosen = build_tasks(config, workspace, {args.apply})
+        if not chosen:
+            parser.error(f"設定に {args.apply} がありません")
+        print(json.dumps(apply_active(context, chosen[0], items, args.out),
+                         ensure_ascii=False, indent=1))
+        return 0
     only = set(args.tasks.split(",")) if args.tasks else None
     tasks = build_tasks(config, workspace, only)
     if args.plan:

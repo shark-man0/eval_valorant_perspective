@@ -180,4 +180,4 @@ Round の値は #210 で作り直した `claude_round_context_PRIVATE/out`（上
 
 ## 正式 Fact への昇格（試験用）
 
-音の結果を正式な `spike_planted` Event に載せる処理は `facts/spike_plant_promotion.py` にある。既定では音と録画者の位置のサイトを使わない。条件と、有効にする前の確認は `docs/formal_fact_promotion.md` の「スパイクの設置時刻と設置サイト」にまとめた。
+音の結果を正式な `spike_planted` Event に載せる処理は `facts/spike_plant_promotion.py` にある。音のサイトは 2026-12-09 から使い、録画者の位置だけのサイトは使わない。自動改善で採用された版を開発用の録画に使う方法は `docs/auto_improvement.md` の「採用した音の版を開発用で使う」にある。条件と、有効にする前の確認は `docs/formal_fact_promotion.md` の「スパイクの設置時刻と設置サイト」にまとめた。

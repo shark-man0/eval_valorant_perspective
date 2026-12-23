@@ -449,19 +449,30 @@ ROW_FIELDS = (
     "audio_site_margin", "audio_site_seconds", "audio_site_heard_seconds",
     "audio_site_direction_beeps", "audio_site_spectated_seconds",
     "audio_site_plant_time", "site_agreement", "plant_check", "merged_plant_site",
-    "merged_plant_site_reason", "qualification")
+    "merged_plant_site_reason", "qualification", "audio_model")
 
 
 def cmd_run(args: argparse.Namespace) -> int:
     doc = json.loads(args.model.read_text(encoding="utf-8"))
+    summary = run_document(doc, load_all(args), args.out, model_name=args.model.name)
+    print(json.dumps(summary["headline"], ensure_ascii=False))
+    return 0
+
+
+def run_document(doc: Mapping[str, Any], recs: Iterable[Recording], out: Path, *,
+                 model_name: str) -> dict[str, Any]:
+    """Apply a model document to ``recs`` and write the Round table and its summary.
+
+    ``model_name`` is written on every row, so a table says which version made it.
+    """
     model = SiteAudioModel.from_json(doc)
     centres = doc.get("site_centres_px", {})
     direction = DirectionModel.from_json(doc["direction"]) if "direction" in doc else None
     weight = float(doc.get("direction_weight", 0.0))
     trained = set(model.trained_on)
-    args.out.mkdir(parents=True, exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
     rows: list[dict[str, Any]] = []
-    for rec in load_all(args):
+    for rec in recs:
         for r in rec.rounds:
             train = round_train(rec, r)
             obs, plant_source = round_observations(rec, r, train, centres)
@@ -496,17 +507,18 @@ def cmd_run(args: argparse.Namespace) -> int:
                 "plant_check": plant_check(r, train),
                 "merged_plant_site": merged[0], "merged_plant_site_reason": merged[1],
                 "qualification": "development_only" if rec.rid in trained
-                else "development_only_held_out"})
-    path = args.out / "spike_audio_rounds_PRIVATE.csv"
+                else "development_only_held_out",
+                "audio_model": model_name})
+    path = out / "spike_audio_rounds_PRIVATE.csv"
     with path.open("w", encoding="utf-8", newline="") as handle:
         w = csv.DictWriter(handle, fieldnames=ROW_FIELDS)
         w.writeheader()
         w.writerows(rows)
-    summary = summarise(rows, trained)
-    (args.out / "spike_audio_summary_PRIVATE.json").write_text(
+    summary = {**summarise(rows, trained), "audio_model": model_name,
+               "audio_model_trained_on": sorted(trained)}
+    (out / "spike_audio_summary_PRIVATE.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(json.dumps(summary["headline"], ensure_ascii=False))
-    return 0
+    return summary
 
 
 def summarise(rows: Sequence[Mapping[str, Any]], trained: set[str]) -> dict[str, Any]:
