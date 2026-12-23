@@ -96,7 +96,7 @@ pytest、Validation Pack、E2E runner、HUD校正実験を実行する必要は�
      -> SQLite + analysis.json -> PySide6 GUI
 ```
 
-候補ルールは件数で切らずにすべて判定し、保存します。AI Coachへは1回あたり12件までなので、候補が12件を超えるRoundは12件ずつ分けて送ります。GUIはRoundごとに採点済みを先にして12件を表示し、残りの件数を示します。
+候補ルールは件数で切らずにすべて判定し、保存します。AI Coachへは1回あたり20件までなので、候補が20件を超えるRoundは分けて送ります。GUIはRoundごとに採点済みを先にして12件を表示し、残りの件数を示します。
 
 元動画全体はOpenAI APIへ送りません。実APIモードで送るのは、候補判定に必要な
 Round Package、選択済みルール、決定論的Fact、最大32枚の抽出フレームです。APIへの

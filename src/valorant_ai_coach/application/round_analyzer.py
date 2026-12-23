@@ -83,8 +83,9 @@ ADMISSION_PROVISIONAL_WITHHELD = "provisional_withheld"
 ADMISSION_PROVISIONAL_PARTIAL = "provisional_partial"
 
 
-# The coach contract (ai/coach.py): at most this many candidate rules per call.
-COACH_RULES_PER_CALL = 12
+# The coach contract (``MAX_RULES_PER_CALL`` in ai/coach.py): at most this many candidate
+# rules per call.
+COACH_RULES_PER_CALL = 20
 
 
 class RoundAnalyzer:
@@ -245,7 +246,7 @@ class RoundAnalyzer:
         analysis_scopes: dict[str, dict[str, Any]],
         cancel_event: Event | None,
     ) -> tuple[dict[str, Any], tuple[dict[str, Any], ...]]:
-        """Every candidate is judged: the coach takes at most 12 rules per call.
+        """Every candidate is judged, ``COACH_RULES_PER_CALL`` at most in one coach call.
 
         Candidates keep their ranked order; each call gets only its own rules'
         decisions and scopes, and the evaluations are joined into one Round output.
