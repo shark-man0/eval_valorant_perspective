@@ -92,10 +92,11 @@ class HUDVisibilityReader:
         words = []
         error = None
         try:
-            result = subprocess.run([self.reader.executable or "tesseract", "stdin", "stdout",
+            result = text_templates.run_ocr([
+                self.reader.executable or "tesseract", "stdin", "stdout",
                 "--tessdata-dir", self.reader.tessdata_dir or "", "-l", self.reader.language,
-                "--psm", "11", "-c", "tessedit_create_tsv=1"], input=encoded.tobytes(),
-                capture_output=True, check=True, timeout=5)
+                "--psm", "11", "-c", "tessedit_create_tsv=1"], encoded.tobytes())
+            result.check_returncode()
             for row in csv.DictReader(io.StringIO(result.stdout.decode("utf-8")), delimiter="\t"):
                 if row["level"] != "5" or not row["text"].strip():
                     continue

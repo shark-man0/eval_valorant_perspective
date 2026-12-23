@@ -57,7 +57,7 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         for name in ("completion_PRIVATE.json", "timeline_PRIVATE.json"):
             (kwargs["output"] / name).write_text("{}", encoding="utf-8")
 
-    def fake_supplements(*, video, timeline, references, outputs):
+    def fake_supplements(*, video, timeline, references, outputs, workers):
         called("display_measurements")
         assert list(outputs) == ["camera_panel", "spike_icon", "decimal_timer"]
         for path in outputs.values():

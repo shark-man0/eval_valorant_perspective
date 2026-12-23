@@ -256,6 +256,7 @@ def run_recording(
     policy: dict[str, Any], reader_config: Path, references: dict[str, Path],
     reuse_acquisitions: list[Path] | None = None,
     step: Callable[[str], AbstractContextManager[None]] = _untimed,
+    workers: int | None = None,
 ) -> dict[str, Any]:
     """Acquisition to shared timeline for one recording, in the existing folder ``work``.
 
@@ -263,13 +264,15 @@ def run_recording(
     ``SourcePolicy`` checks it again. A finished acquisition in ``work`` is kept, an
     unfinished one continues from its checkpoint. ``step`` wraps each step by name, so
     a caller can measure it. The development run (``scripts/e2e/run_development_match.py``)
-    uses the same function, so both routes build the timeline in one way.
+    uses the same function, so both routes build the timeline in one way. ``workers``
+    (default: up to 4) changes the speed only, not the result.
     """
     from . import display_measurements
     from .application import export_application
     from .match import run_match
     from .screen_cues import ScreenCueObserver
 
+    workers = display_measurements.default_workers() if workers is None else workers
     record = catalog.state.recordings[recording_id]
     policy_path = work / "policy_PRIVATE.json"
     if policy_path.exists():
@@ -311,6 +314,7 @@ def run_recording(
                 evidence_continuity=options["evidence_continuity"],
                 checkpoint_dir=work / "checkpoint",
                 admission_purpose=purpose,
+                workers=workers,
             )
     location = record.locations.get("managed") or record.locations.get("original")
     video = catalog.local_path(location["path"])
@@ -330,7 +334,7 @@ def run_recording(
     with step("display_measurements"):
         display_measurements.write_supplements(
             video=video, timeline=acquisition / "timeline_PRIVATE.json",
-            references=references, outputs=outputs,
+            references=references, outputs=outputs, workers=workers,
         )
     supplements = list(outputs.values())
     with step("export"):
