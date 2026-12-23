@@ -191,11 +191,14 @@ def match_verdict_view(
         evaluations[key] for key in verdict["example_evaluation_ids"] if key in evaluations
     ]
     lines: list[str] = []
+    improvements: list[str] = []
     clips: list[tuple[str, str]] = []
     for row in examples:
         span = parse_time_range(row.get("evidence_range"))
         place = f"Round {row.get('round_no')}" + (f" {format_clock(span[0])}" if span else "")
         lines.append(f"{place}  {row.get('reason') or row.get('title') or ''}")
+        if row.get("improvement"):
+            improvements.append(f"{place}  {row['improvement']}")
         path = (row.get("clip") or {}).get("file_path")
         if path:
             clips.append((f"{place} のクリップを再生", str(path)))
@@ -214,9 +217,8 @@ def match_verdict_view(
             f"改善したい場面の割合が {verdict['improve_share']:.0%} です"
             f"（基準は {limit:.0%} {'以上' if label == 'improve' else '以下'}）。"
         )
-    improvement = next(
-        (str(row["improvement"]) for row in examples if row.get("improvement")), None
-    )
+    # The advice of one scene is not advice for the Match: each keeps its place.
+    improvement = "代表の場面ごとの直し方\n" + "\n".join(improvements) if improvements else None
     return EvaluationView(
         evaluation_id="",  # nothing is stored for it, so it takes no feedback
         label=str(label),

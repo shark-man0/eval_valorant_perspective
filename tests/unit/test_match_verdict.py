@@ -233,7 +233,11 @@ def test_the_card_shows_counts_examples_and_their_clips() -> None:
     assert (card.label, card.round_no, card.confidence) == ("improve", None, None)
     assert "4 Round の 4 場面" in card.situation and "75%" in card.reason
     assert len(card.evidence) == 3 and card.evidence[0].startswith("Round 1 01:40")
-    assert card.improvement == "頭の高さに合わせる"
+    assert card.improvement is not None
+    assert card.improvement.splitlines()[:2] == [
+        "代表の場面ごとの直し方", "Round 1 01:40  頭の高さに合わせる",
+    ]
+    assert len(card.improvement.splitlines()) == 4
     assert card.example_clips == (("Round 1 01:40 のクリップを再生", "/clips/one.mp4"),)
     few = match_verdict_view(only([scene(1, "improve")]), {}, item="x", category="Aim")
     assert few is not None and few.label == "unscored" and few.missing_information
