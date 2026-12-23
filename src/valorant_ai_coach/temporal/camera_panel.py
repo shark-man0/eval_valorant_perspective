@@ -48,7 +48,7 @@ from ..video.service import _subprocess_environment
 from .evidence import digest, freeze_native_sample
 from .game import observation
 from .match import _native_audit_batches, _pts_expression, png_frames
-from .media_tools import media_tool
+from .media_tools import media_tool, track_decoder
 
 VERSION = "development_camera_panel_v1"
 REFERENCE_SIZE = (1920, 1080)
@@ -528,6 +528,7 @@ def decode_samples(
             child = subprocess.Popen(
                 command, stdout=subprocess.PIPE, stderr=log, env=_subprocess_environment()
             )
+            track_decoder(child)
             assert child.stdout is not None
             try:
                 frames = list(png_frames(child.stdout))

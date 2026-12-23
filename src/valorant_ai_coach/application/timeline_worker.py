@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from valorant_ai_coach.resources import resource_root
+from valorant_ai_coach.temporal.media_tools import ENVIRONMENT, media_tool, stop_decoders
 
 LOGGER = logging.getLogger(__name__)
 CANCELLED_EXIT_CODE = 3
@@ -39,13 +40,17 @@ class TimelineRequestError(ValueError):
 
 
 def _watch(cancel: Any) -> None:
-    """End this process and its frame readers on a cancel or when the application is gone."""
+    """End this process and all it started on a cancel or when the application is gone."""
     parent = multiprocessing.parent_process()
     while not cancel.wait(0.5):
         if parent is not None and not parent.is_alive():
             break
-    for child in multiprocessing.active_children():
+    readers = multiprocessing.active_children()
+    for child in readers:
         child.terminate()
+    stop_decoders()
+    for child in readers:
+        child.join(2)
     os._exit(CANCELLED_EXIT_CODE)
 
 
@@ -128,7 +133,6 @@ def run_request(request: dict[str, Any], progress: Callable[[str, float], None])
     from valorant_ai_coach.knowledge import second_features
     from valorant_ai_coach.temporal import display_measurements, independent_evaluation
     from valorant_ai_coach.temporal.lean_bundle import load_lean_bundle
-    from valorant_ai_coach.temporal.media_tools import ENVIRONMENT, media_tool
     from valorant_ai_coach.temporal.replay import (
         file_sha,
         personal_source_id,

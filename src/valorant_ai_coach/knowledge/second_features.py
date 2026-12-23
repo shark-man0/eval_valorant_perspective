@@ -28,6 +28,7 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
+from valorant_ai_coach.temporal.media_tools import track_decoder
 from valorant_ai_coach.video.native import decoded_source_ticks
 from valorant_ai_coach.video.service import _subprocess_environment
 
@@ -291,6 +292,7 @@ def _segment_rows(
     with tempfile.TemporaryFile() as log:
         child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                  stderr=log, env=_subprocess_environment())
+        track_decoder(child)
         assert child.stdout is not None
         try:
             for tick in wanted:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -30,7 +31,7 @@ from valorant_ai_coach.application.timeline_video_processor import (
 from valorant_ai_coach.facts.timeline_promotion import PromotionPolicy, TimelinePromoter
 from valorant_ai_coach.recordings import RecordingCatalog
 from valorant_ai_coach.settings import AppSettings
-from valorant_ai_coach.temporal import independent_evaluation
+from valorant_ai_coach.temporal import independent_evaluation, media_tools
 from valorant_ai_coach.temporal.replay import SourcePolicy, file_sha, personal_source_id
 from valorant_ai_coach.ui.backend import BackendFacade
 
@@ -294,6 +295,17 @@ def test_the_worker_builds_packages_resumes_and_removes_large_files(tmp_path, mo
 def test_only_the_supported_picture_format_is_accepted(video):
     with pytest.raises(timeline_worker.TimelineRequestError, match="320×180"):
         timeline_worker._check_stream(video, "ffprobe")
+
+
+def test_a_cancel_ends_every_decoder_before_the_process_exits(monkeypatch):
+    monkeypatch.setattr(media_tools, "_stopped", False)
+    command = [sys.executable, "-c", "import time; time.sleep(60)"]
+    running, late = subprocess.Popen(command), subprocess.Popen(command)
+    media_tools.track_decoder(running)
+    media_tools.stop_decoders()
+    assert running.returncode is not None
+    media_tools.track_decoder(late)  # started by another thread during the cancel
+    assert late.wait(timeout=10) != 0
 
 
 def test_the_real_processes_build_and_cancel_a_timeline(tmp_path):

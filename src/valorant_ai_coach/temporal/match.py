@@ -36,7 +36,7 @@ from .checkpoint import ObservationCheckpoint
 from .evidence import digest, freeze_native_sample, is_sha, native_time
 from .game import DevelopmentGameTimeline, observation, round_number_summary
 from .match_observer import ProfileHudObserver
-from .media_tools import media_tool
+from .media_tools import media_tool, track_decoder
 from .replay import SourcePolicy, file_sha, peak_rss_mib, read_json, write_private
 
 
@@ -813,6 +813,7 @@ def run_match(
             child = subprocess.Popen(
                 command, stdout=subprocess.PIPE, stderr=log, env=_subprocess_environment()
             )
+            track_decoder(child)
             assert child.stdout is not None
             try:
                 for encoded, item in _inspected(
