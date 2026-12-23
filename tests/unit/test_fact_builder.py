@@ -156,3 +156,46 @@ def test_fact_supplied_with_the_package_keeps_its_own_bound() -> None:
         "confidence": 0.4, "source": "visual", "provenance_event_ids": [],
     }
     assert _weapon_facts([_shot("E1", 0.99)], given=[given]) == []
+
+
+def _alive(time_sec: float, ally: int, enemy: int) -> dict:
+    return {
+        "time_sec": time_sec, "ally_alive": ally, "enemy_alive": enemy,
+        "source_confidence": {"ally_alive": 0.9, "enemy_alive": 0.9},
+    }
+
+
+def _brief(snapshots: list[dict], events: list[dict] | None = None) -> list:
+    facts = FactBuilder().build({"state_snapshots": snapshots, "events": events or []})
+    return [fact.value for fact in facts if fact.key == "numbers_imbalance_only_brief"]
+
+
+def test_brief_numbers_difference_is_told_from_a_lasting_one() -> None:
+    even, short, back = _alive(10, 5, 5), _alive(20, 5, 4), _alive(24, 4, 4)
+    assert _brief([even]) == []
+    assert _brief([even, short, back]) == [True]
+    # Never seen to end, or long enough to act on: not brief.
+    assert _brief([even, short]) == [False]
+    assert _brief([even, short, _alive(40, 4, 4)]) == [False]
+    assert _brief([even, short, back, _alive(30, 4, 3), _alive(50, 3, 3)]) == [False]
+
+
+def test_numbers_difference_ends_with_the_players_own_death() -> None:
+    death = {
+        "event_id": "d", "time_sec": 22.0, "type": "player_death", "actor": "player",
+        "attributes": {}, "confidence": 0.9,
+    }
+    assert _brief([_alive(10, 5, 5), _alive(20, 4, 5)], [death]) == [True]
+
+
+def test_only_the_players_ultimate_slot_makes_ultimate_used() -> None:
+    def used(actor: str, slot: int) -> list:
+        event = {
+            "event_id": "u", "time_sec": 5.0, "type": "utility_used", "actor": actor,
+            "attributes": {"slot": slot}, "confidence": 0.8,
+        }
+        facts = FactBuilder().build({"state_snapshots": [], "events": [event]})
+        return [fact.value for fact in facts if fact.key == "ultimate_used"]
+
+    assert used("player", 3) == [True]
+    assert used("player", 1) == [] and used("enemy", 3) == []

@@ -3,7 +3,8 @@
 A rule can produce a scored evaluation only when at least one trigger event and
 every required fact are available. Readiness is the weakest of those inputs.
 ``allow_unscored`` predicates still count as required here: without the fact the
-rule can only be emitted as ``unscored``.
+rule can only be emitted as ``unscored``. ``ignore`` predicates are not inputs: they
+only rule a scene out when their fact is there.
 
 Two paths are recorded in ``config/rule_producer_status_v2.json``:
 
@@ -95,6 +96,7 @@ def rule_readiness(rule: dict[str, Any], status: dict[str, Any], path: str) -> R
     required = {
         p["fact_key"]: facts.get(p["fact_key"], {}).get(path, "none")
         for p in trigger["required_state_predicates"]
+        if p.get("missing_policy") != "ignore"
     }
     readiness = best_level
     for level in required.values():

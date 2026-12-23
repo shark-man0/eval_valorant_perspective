@@ -50,3 +50,127 @@ def test_default_plan_fits_single_api_image_budget() -> None:
     frames = FramePlanner().plan(package("TC-006"), [candidate])
 
     assert len(frames) <= 32
+
+
+def _candidate(rule_id: str, level: str, *types: str) -> RuleCandidate:
+    return RuleCandidate(
+        rule_id=rule_id, priority="mvp_required", temporal_level=level,
+        label_mode="llm_contextual", matched_event_types=types,
+    )
+
+
+def _plan(events: list[dict], *candidates: RuleCandidate) -> list[float]:
+    value = {"round_window": {"start_sec": 200, "end_sec": 300}, "events": events}
+    frames = FramePlanner().plan(value, list(candidates))
+    assert len(frames) <= 32
+    assert all(200 <= frame.time_sec <= 300 for frame in frames)
+    return [frame.time_sec for frame in frames if frame.purpose == "dense_candidate_context"]
+
+
+def test_images_sit_just_before_a_first_shot_whose_frame_is_known() -> None:
+    shot = {"type": "shot", "time_sec": 254.0, "attributes": {"first_shot_frame_sec": 254.1667}}
+    times = _plan([shot], _candidate("MOV-02", "micro", "shot"))
+    assert {253.917, 254.047, 254.137}.issubset(times)
+    # Without the frame the second of the Event is all there is.
+    coarse = _plan([{**shot, "attributes": {}}], _candidate("MOV-02", "micro", "shot"))
+    assert 254.137 not in coarse and 254.0 in coarse
+
+
+def test_images_show_the_open_shop_of_the_last_purchase() -> None:
+    buy = {"type": "buy_phase", "time_sec": 209.0, "attributes": {
+        "last_buy_sec": 238.0,
+        "purchase_intervals": [{"from_sec": 210.0, "to_sec": 212.0},
+                               {"from_sec": 220.0, "to_sec": 228.0}],
+    }}
+    eco = _candidate("ECO-01", "cross_round", "buy_phase")
+    assert {224.0, 226.0}.issubset(_plan([buy], eco))
+    unread = {**buy, "attributes": {"last_buy_sec": 238.0, "purchase_intervals": []}}
+    assert {232.0, 236.0}.issubset(_plan([unread], eco))
+
+
+def test_images_surround_a_smoke_and_events_of_other_rules_get_none() -> None:
+    smoke = {"type": "utility_used", "time_sec": 218.0, "attributes": {
+        "promotion_rule": "own_hud_smoke_charge_fell", "reading_interval_sec": [217.5, 218.5],
+    }}
+    role = _candidate("ROLE-02", "local", "utility_used")
+    assert {217.5, 218.0, 218.8, 220.0, 221.5, 223.0}.issubset(_plan([smoke], role))
+    assert _plan([smoke], _candidate("AIM-01", "match", "shot")) == []
+
+
+def test_many_moments_share_the_budget() -> None:
+    shots = [
+        {"type": "shot", "time_sec": float(t), "attributes": {"first_shot_frame_sec": t + 0.5}}
+        for t in range(210, 290, 10)
+    ]
+    death = {"type": "player_death", "time_sec": 295.0, "attributes": {}}
+    times = _plan(
+        [*shots, death],
+        _candidate("MOV-02", "micro", "shot"), _candidate("UTL-01", "local", "player_death"),
+    )
+    assert len(times) <= 22
+    assert {293.0, 294.4}.issubset(times)
+    assert all(round(t + 0.47, 3) in times for t in range(210, 290, 10))
+
+
+def _first_shot(second: float, frame: float) -> dict:
+    return {"type": "shot", "time_sec": second,
+            "attributes": {"first_shot": True, "first_shot_frame_sec": frame}}
+
+
+def test_every_fight_the_death_and_the_smoke_keep_images_in_a_crowded_round() -> None:
+    smoke = {"type": "utility_used", "time_sec": 218.0, "attributes": {
+        "promotion_rule": "own_hud_smoke_charge_fell", "reading_interval_sec": [217.5, 218.5]}}
+    fights = [_first_shot(second, second + 0.5) for second in (224.0, 237.0, 245.0, 266.0)]
+    death = {"type": "player_death", "time_sec": 270.0,
+             "attributes": {"evidence_provenance": {"feed_sec": 270.4}}}
+    times = _plan(
+        [smoke, *fights, death],
+        _candidate("MOV-02", "micro", "shot"),
+        _candidate("ROLE-02", "local", "utility_used", "player_death"),
+    )
+    for fight in fights:
+        frame = fight["attributes"]["first_shot_frame_sec"]
+        assert {round(frame - 0.03, 3), round(frame - 0.25, 3)}.issubset(times)
+    assert {217.5, 220.0, 268.4, 269.8}.issubset(times)
+
+
+def test_a_kill_feed_entry_far_from_the_death_does_not_move_its_images() -> None:
+    death = {"type": "player_death", "time_sec": 270.0,
+             "attributes": {"evidence_provenance": {"feed_sec": 272.6}}}
+    times = _plan([death], _candidate("UTL-01", "local", "player_death"))
+    assert 269.4 in times and max(times) == 270.0
+
+
+def test_no_image_shows_the_time_after_the_death_or_before_the_buy_phase() -> None:
+    events = [
+        {"type": "buy_phase", "time_sec": 204.0, "attributes": {"last_buy_sec": 230.0}},
+        _first_shot(250.0, 250.2),
+        {"type": "player_death", "time_sec": 260.0, "attributes": {}},
+        {"type": "kill", "time_sec": 280.0, "attributes": {}},
+        {"type": "round_end", "time_sec": 292.0, "attributes": {}},
+    ]
+    value = {"round_window": {"start_sec": 200, "end_sec": 300}, "events": events}
+    candidates = [_candidate("DEC-01", "round", "kill", "shot"),
+                  _candidate("ECO-01", "cross_round", "buy_phase")]
+    times = [frame.time_sec for frame in FramePlanner().plan(value, candidates)]
+    assert min(times) == 204.0 and max(times) == 260.0
+    # A shot after the death: the player was revived, so the Round goes on for them.
+    value["events"] = [*events, _first_shot(285.0, 285.1)]
+    times = [frame.time_sec for frame in FramePlanner().plan(value, candidates)]
+    assert max(times) == 292.0
+
+
+def test_a_smoke_just_before_the_death_places_no_image_after_it() -> None:
+    smoke = {"type": "utility_used", "time_sec": 258.0, "attributes": {
+        "promotion_rule": "own_hud_smoke_charge_fell", "reading_interval_sec": [257.6, 258.6]}}
+    death = {"type": "player_death", "time_sec": 260.0,
+             "attributes": {"evidence_provenance": {"feed_sec": 260.4}}}
+    times = _plan([smoke, death], _candidate("ROLE-02", "local", "utility_used", "player_death"))
+    assert {257.6, 258.9, 259.8}.issubset(times) and max(times) == 260.4
+
+
+def test_images_after_an_own_kill_show_whether_the_player_falls_back() -> None:
+    kill = {"type": "kill", "actor": "player", "time_sec": 255.0, "attributes": {}}
+    opening = _candidate("ADV-02", "phase", "kill")
+    assert {256.5, 258.0, 260.0}.issubset(_plan([kill], opening))
+    assert 256.5 not in _plan([{**kill, "actor": "ally"}], opening)

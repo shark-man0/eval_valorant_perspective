@@ -44,7 +44,12 @@ class RuleSelector:
                 values = facts.get(predicate["fact_key"], [])
                 result = self._compare(values, predicate["op"], predicate.get("value"))
                 if result is None:
-                    if predicate.get("missing_policy", "exclude") == "exclude":
+                    policy = predicate.get("missing_policy", "exclude")
+                    if policy == "ignore":
+                        # An extra condition that only rules a scene out: without the
+                        # fact it says nothing, so nothing is missing either.
+                        continue
+                    if policy == "exclude":
                         excluded = True
                         break
                     missing.append(predicate["fact_key"])
@@ -55,6 +60,13 @@ class RuleSelector:
                     satisfied += 1
             if excluded:
                 continue
+            if missing:
+                # Some Events are a scene of the rule only next to its fact: the player's
+                # own smoke says nothing about being at a disadvantage (DEC-03).
+                needing = set(config.get("trigger_event_types_needing_facts", []))
+                matched = tuple(kind for kind in matched if kind not in needing)
+                if triggers and not matched:
+                    continue
             supporting = tuple(
                 key for key in config.get("supporting_fact_keys", []) if key in facts
             )

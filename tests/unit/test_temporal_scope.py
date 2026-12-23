@@ -87,7 +87,7 @@ def test_windowed_rule_without_a_pivot_event_falls_back_to_the_whole_round() -> 
     assert scope.whole_round
 
 
-@pytest.mark.parametrize("rule_id", ["ECO-01", "ECO-02", "ADV-07"])
+@pytest.mark.parametrize("rule_id", ["ECO-02", "ADV-07"])
 def test_cross_round_rule_reports_missing_previous_round_context(rule_id: str) -> None:
     package = base_package()
     package["previous_round_context"] = None
@@ -100,6 +100,13 @@ def test_cross_round_rule_reports_missing_previous_round_context(rule_id: str) -
     }
     resolved = TemporalScopeResolver().resolve(candidate(rule_id, "cross_round"), package)
     assert resolved.missing_context == ()
+
+
+def test_team_buy_rule_is_judged_without_previous_round_context() -> None:
+    package = base_package()
+    package["previous_round_context"] = None
+    scope = TemporalScopeResolver().resolve(candidate("ECO-01", "cross_round"), package)
+    assert scope.missing_context == ()
 
 
 def test_scope_is_deterministic_for_the_same_input() -> None:

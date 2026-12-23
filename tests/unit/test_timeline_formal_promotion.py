@@ -386,3 +386,61 @@ def test_replay_projection_bins_engine_states_without_hud_values():
     assert event["native_transition"] == {"before": "BUY", "after": "ACTIVE"}
     with pytest.raises(PromotionError):
         timeline_view_from_replay({**replay, "formal_outputs": 1})
+
+
+# ----------------------------------------------------------------- buy phase
+
+
+def _buy_event(bundle: dict[str, Any], round_no: int) -> tuple[Any, dict[str, Any]]:
+    item = next(r for r in promote(bundle).rounds if r.round_no == round_no)
+    return item, next(e for e in item.events if e["type"] == "buy_phase")
+
+
+def test_buy_seconds_with_an_ambiguous_number_belong_to_the_round_that_follows():
+    bundle = two_rounds()
+    for second in range(66, 80):  # R2 buys at 66-86; its number is read from 80 on only
+        bundle["seconds"][second]["round_number"] = {
+            "value": None, "status": "AMBIGUOUS", "candidates": [1, 2]}
+    item, _ = _buy_event(bundle, 2)
+    assert item.window[0] == 66
+    # A number that is neither this Round nor the last one still stops the search.
+    bundle["seconds"][75]["round_number"]["candidates"] = [2, 5]
+    item, _ = _buy_event(bundle, 2)
+    assert item.window[0] == 76
+
+
+def test_buy_phase_carries_the_displayed_credits_and_the_purchases():
+    bundle = two_rounds()
+    shown = {60: 5400, 66: 5700, 67: 5700, 72: 4200, 80: 4700}
+    for second, credits in shown.items():
+        bundle["seconds"][second]["hud_observations"]["credits"] = {
+            "status": "CANDIDATES", "candidates": [
+                {"value": credits, "confidence": 0.95, "evidence_ref": "credits-ref"}]}
+    _, event = _buy_event(bundle, 2)
+    attributes = event["attributes"]
+    assert attributes["displayed_credits"] == [
+        {"time_sec": 66.0, "credits": 5700}, {"time_sec": 72.0, "credits": 4200},
+        {"time_sec": 80.0, "credits": 4700},
+    ]
+    assert attributes["displayed_credits_scope"] == "viewed_hud_unattributed"
+    # 5400 at 60 s is the last Round's value; rising credits (a payout, a sale) are no
+    # purchase.
+    assert attributes["purchase_intervals"] == [
+        {"from_sec": 67.0, "to_sec": 72.0, "credits_before": 5700, "credits_after": 4200}]
+    assert attributes["last_buy_sec"] == 85.0
+
+
+def test_a_second_read_active_inside_the_start_bracket_does_not_hide_the_buy_phase():
+    t = Timeline(140)
+    add_round(t, 1, 0, ally=0, enemy=0, won=False, death_at=45)
+    add_round(t, 2, 66, ally=0, enemy=1, won=True)
+    for row in t.rows[66:86]:  # no number is read before the Round starts
+        row["round_number"] = {"value": None, "status": "UNKNOWN", "candidates": []}
+    t.phase(85, 86, "ACTIVE", None)
+    t.rows[85]["round_number"] = {"value": None, "status": "AMBIGUOUS", "candidates": [1, 2]}
+    for event in t.events.values():
+        if event["kind"] == "round_start" and event["upper_timestamp"] == 86:
+            event["lower_timestamp"] = 84.0
+    item, event = _buy_event(t.bundle(), 2)
+    assert item.start.time_sec == 86 and item.start.bracket[0] == 84
+    assert item.window[0] == 66 and event["attributes"]["last_buy_sec"] == 84.0

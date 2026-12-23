@@ -68,6 +68,7 @@ from valorant_ai_coach.facts.timeline_promotion import (
     timeline_view_from_replay,
     verify_promotion,
 )
+from valorant_ai_coach.rounds.previous_round import attach_previous_round_context
 from valorant_ai_coach.rules import DeterministicRuleEngine, RuleSelector
 from valorant_ai_coach.rules.policy_runtime import (
     DEVELOPMENT_ID_PREFIX,
@@ -872,6 +873,7 @@ def prepare_timeline(
         for item in rounds
     )
     _require_single_membership(packages)
+    attach_previous_round_context(packages)
     return PreparedTimeline(rounds, packages, tuple(conflicts), promotion, {
         "second_features": feature_report,
         "spike_plant": plant_report,
@@ -1136,7 +1138,10 @@ def scorability(evaluation: TimelineEvaluation) -> dict[str, Any]:
             best[key] = max(best.get(key, 0.0), float(fact["confidence"]))
         for candidate in analysis.candidates:
             rule = registry.get(candidate.rule_id, {})
-            required = [str(p["fact_key"]) for p in rule.get("required_state_predicates", [])]
+            required = [
+                str(p["fact_key"]) for p in rule.get("required_state_predicates", [])
+                if p.get("missing_policy") != "ignore"
+            ]
             if candidate.rule_id in analysis.deterministic_decisions:
                 status = "deterministic_decided"
             elif candidate.missing_fact_keys:

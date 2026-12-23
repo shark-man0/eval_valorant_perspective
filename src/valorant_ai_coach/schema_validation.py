@@ -34,6 +34,14 @@ AI_OUTPUT_RULES: tuple[str, ...] = (
     "evidence_range 全体を windows_sec のどれか1つの内側に収める。",
     "analysis_scopes の missing_context が空でないルールは good や improve にせず、"
     "unscored にする。related_rule_ids に入れる場合も同じ。",
+    "ルールが求める場面が画像にも Fact にもないとき、またはその場面が human_exceptions に"
+    "当たるときは、そのルールを evaluations に書かない。unscored は、場面はあるのに"
+    "良し悪しを決める材料が足りないときだけに使う。",
+    "analysis_scopes の level が match のルールは、この Round で見えた場面だけを試合の標本の"
+    "1つとして good か improve にする。ほかの Round がないことを unscored の理由にしない。"
+    "試合全体の傾向は、全 Round の結果がそろってから別に集計する。"
+    "ルールの説明の「全体を通して」は、この集計を指す。"
+    "文章にはこの Round で見えた場面のことだけを書き、傾向や癖とは書かない。",
     "evaluation_id と clip_id は、評価ごとに違う値にする。",
 )
 

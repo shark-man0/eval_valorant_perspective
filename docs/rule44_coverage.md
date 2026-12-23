@@ -6,6 +6,7 @@
 
 - 正式経路で評価できる：トリガーの Event のうち1つ以上と、必須 Fact のすべてを、正式経路が `tl-` の Event・Fact として昇格させる。`config/rule_producer_status_v2.json` の `formal` 欄（`none` / `option` / `default`）から `rules/coverage.py` が数える。`option` は、計測や評価で明示的なオプション（例 `--spike-plant`）を渡したときだけ昇格する入力。
 - 現在の値：**39/44**（既定 21・オプションが要るもの 18）。2026-12-23 の開発用25試合・確定371Roundの計測で確認した。
+  - 同じ日に、候補の条件を直した版（`516b901`）を同じオプションで測り直し、39/44 のままだった。ADV-08 は、本人がウルトを使った Round だけを候補にしたので、評価できる Round が48から11に減った。そのうち1件は誤検出で、このあと除いたので、正しい使用は10件である。INFO-03 は、人数差がすぐ終わった Round を外したので328から260に減った。
   - オプションが要るもの：ADV-04、ADV-05、ADV-07、DEC-03、DEC-04、DEC-05、ECO-02、INFO-02、INFO-04、MOV-03、MOV-04、OBJ-03、POS-01、POS-03、POS-04、ROLE-06、ROLE-08、TEAM-02。
   - DEC-04（[確認済みの敵存在](reviewed_enemy_presence.md)）、TEAM-02・ADV-05（[確認済みの味方の進入](reviewed_ally_entry.md)）、ADV-04（[確認済みのラーク](reviewed_lurk_context.md)）、DEC-03（[確認済みの負のHUD効果](reviewed_negative_status.md)）は、個別に目視で確認した場面だけが対象。未確認の時刻や別の録画へは一般化しない。Map由来のルールの条件は [正式Map位置](formal_map_positions.md) を参照。
   - 残り5ルール：MOV-01・PEEK-01・PEEK-02・PEEK-04・PEEK-05（移動とピークの正解を確かめる手段がなく、2026-12-19 に作業を止めた）。必要な証拠は [残り6ルールの入力確認](remaining6_input_checks.md) を参照。

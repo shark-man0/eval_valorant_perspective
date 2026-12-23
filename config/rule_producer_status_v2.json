@@ -354,6 +354,12 @@
    "formal_option": "--formal-map-positions --formal-lurk-context",
    "formal_scope": "Fully reviewed ally frames only; nearest of >=2 visible allies >= 20 m from the formal own Map position; provisional AI labels; independently qualified=0"
   },
+  "numbers_imbalance_only_brief": {
+   "development": "none",
+   "producer": "",
+   "formal": "default",
+   "formal_producer": "facts/builder.py (formal state_snapshot from facts/second_feature_promotion.py)"
+  },
   "numbers_state": {
    "development": "development",
    "producer": "top-bar alive portraits (this change)",
@@ -453,6 +459,12 @@
    "producer": "ultimate charge bar (this change)",
    "formal": "default",
    "formal_producer": "facts/builder.py (formal ability_state)"
+  },
+  "ultimate_used": {
+   "development": "development",
+   "producer": "ultimate charge drop on the recorder's own HUD",
+   "formal": "default",
+   "formal_producer": "facts/builder.py (formal utility_used of the ultimate slot)"
   },
   "uncleared_zone_ahead": {
    "development": "none",

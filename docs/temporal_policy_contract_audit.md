@@ -72,7 +72,7 @@
 | DEC-03 | local | 15/12 | no | no | no | 原則10〜20秒。必要なら直前情報を説明文で補足 | deterministic_rule_engine / llm_contextual | no / 20 / 2 / - |
 | DEC-04 | round | - | yes | no | no | 根拠となる場面10〜25秒。必要なら複数クリップ | deterministic_rule_engine / llm_contextual | no / 35 / 2 / - |
 | DEC-05 | round | - | yes | no | no | 根拠となる場面10〜25秒。必要なら複数クリップ | deterministic_rule_engine / llm_contextual | no / 35 / 2 / - |
-| ECO-01 | cross_round | - | yes | yes | no | 購入画面/判断場面10〜20秒＋経済状況テキスト | deterministic_rule_engine / llm_contextual | no / 35 / 2 / - |
+| ECO-01 | cross_round | - | yes | no | no | 購入画面/判断場面10〜20秒＋経済状況テキスト | deterministic_rule_engine / llm_contextual | no / 35 / 2 / - |
 | ECO-02 | cross_round | - | yes | yes | no | 購入画面/判断場面10〜20秒＋経済状況テキスト | deterministic_rule_engine / llm_contextual | no / 35 / 2 / - |
 | INFO-02 | local | 12/15 | no | no | no | 原則10〜20秒。必要なら直前情報を説明文で補足 | deterministic_rule_engine / llm_contextual | no / 20 / 2 / - |
 | INFO-03 | round | - | yes | no | no | 根拠となる場面10〜25秒。必要なら複数クリップ | deterministic_rule_engine / llm_contextual | no / 35 / 2 / - |
@@ -106,7 +106,7 @@
 - `uses_whole_match_aggregation=yes` は6ルール（AIM-01〜04, MOV-01, MOV-02）。**match levelはAIM-01だけ**で、
   他の5ルールはmicro levelの評価をMatch全体で集約する。この違いは `RuleTemporalPolicy.needs_match_context`
   と `MatchAggregation` の両方で保持される。
-- `requires_previous_round_context=yes` は3ルール（ECO-01, ECO-02, ADV-07）で、すべて cross_round。
+- `requires_previous_round_context=yes` は2ルール（ECO-02, ADV-07）で、どちらも cross_round。ECO-01 は、その Round の購入フェーズの画面で判断できるため、2026-12-23 に必須から外した。
 - 全ルールの `candidate_selection` は `deterministic_rule_engine`。`final_label_mode` は
   `llm_contextual` 40件、`deterministic_if_confident_else_llm` 4件（AIM-02, AIM-03, MOV-02, PEEK-04）。
 - `event_window_seconds` を持つのは micro / local の18ルール。round / phase / cross_round / match は持たない
@@ -150,7 +150,7 @@
 |---|---|
 | 44ルールテーブル | 44件・id昇順、rules JSON と registry のルール集合/levelの一致、drift検出（negative control付き） |
 | 設定内の整合 | `test_tolerance_seconds` = levelの `temporal_tolerance_policy`、`final_label_mode` = registry `label_mode`、`trigger.temporal_level` = `level_code` |
-| 概念の分離 | 6ルールのwhole-match flagとmatch levelは別（AIM-01のみmatch）、previous-round必須はECO-01/ECO-02/ADV-07のみ、whole-roundレベルは窓を持たない、`display_clip_strategy` は自然言語のまま、行にtoleranceが混ざらない |
+| 概念の分離 | 6ルールのwhole-match flagとmatch levelは別（AIM-01のみmatch）、previous-round必須はECO-02/ADV-07のみ、whole-roundレベルは窓を持たない、`display_clip_strategy` は自然言語のまま、行にtoleranceが混ざらない |
 | 形の検証 | 24通りの不正値をrule id付きで拒否、whole-round level×窓、重複id、`rules` 配列欠落 |
 | previous_round_context | 欠落/None/空object/空配列/内容ありを Resolver と `assess_context` が同じ判定にする。不要なルールは欠落扱いにならない |
 | Scope | Round外pivotが窓を作らない、境界上のpivot、event順序に依存しない・入力を変更しない、設定にないルールの扱い、設定levelが優先、包含判定の許容 0.05 秒を超えて広げない（0.75 秒の別概念と混ざらない） |

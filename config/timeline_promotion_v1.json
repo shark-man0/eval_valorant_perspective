@@ -75,6 +75,7 @@
     "shot_pause_sec": 3.0,
     "utility_used_confidence": 0.8,
     "ultimate_ready_charge": 0.6,
+    "ultimate_ready_hold_sec": 5,
     "utility_available_charge": 0.6,
     "utility_spent_charge": 0.1,
     "utility_spent_hold_sec": 8

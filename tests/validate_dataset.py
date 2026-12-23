@@ -33,12 +33,15 @@ def cmp(vals,op,val):
 def candidates(data):
     evtypes={e['type'] for e in data['events']}; fm=f_map(data); out=[]
     for rid,r in triggers['rules'].items():
-        if r['trigger_event_types'] and not (evtypes & set(r['trigger_event_types'])): continue
-        ok=True
+        matched=evtypes & set(r['trigger_event_types'])
+        if r['trigger_event_types'] and not matched: continue
+        ok=True; missing=False
         for p in r.get('required_state_predicates',[]):
             res=cmp(fm.get(p['fact_key'],[]),p['op'],p.get('value'))
             if res is None and p.get('missing_policy','exclude')=='exclude': ok=False; break
             if res is False: ok=False; break
+            if res is None and p.get('missing_policy')!='ignore': missing=True
+        if missing and r['trigger_event_types'] and not matched-set(r.get('trigger_event_types_needing_facts',[])): ok=False
         if ok: out.append(rid)
     return set(out)
 

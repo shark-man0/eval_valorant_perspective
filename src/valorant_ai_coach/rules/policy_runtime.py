@@ -53,6 +53,7 @@ ROUND_CONTEXT_FACT_KEYS: frozenset[str] = frozenset(
     {
         "side",
         "numbers_state",
+        "numbers_imbalance_only_brief",
         "clutch_state",
         "round_time_remaining_sec",
         "spike_planted",
@@ -70,6 +71,7 @@ ROUND_CONTEXT_FACT_KEYS: frozenset[str] = frozenset(
         "lurk_context_observed",
         "enemy_spotted_count",
         "ultimate_available",
+        "ultimate_used",
     }
 )
 # Trigger events that are themselves Round phases or Round-scoped states.

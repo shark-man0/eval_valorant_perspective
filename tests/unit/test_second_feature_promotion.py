@@ -865,6 +865,60 @@ def test_a_held_spent_slot_in_own_combat_is_a_utility_use_with_ultimate_state():
     assert report.counts["utility_used_ability"] == 1
 
 
+def _ultimate_records(ready_from: int) -> list[SecondRecord]:
+    return [
+        observation(s, charges=(1.0, 1.0, 0.0, 0.97 if ready_from <= s < 100 else 0.0))
+        for s in range(140)
+    ]
+
+
+def test_an_ultimate_read_ready_only_for_a_moment_is_no_use():
+    result, report = augment(_ammo_bundle({}), _ultimate_records(98))
+    assert _uses(result) == []
+    assert report.rejected["ultimate_use_not_ready_before"] == 1
+    (use,) = _uses(augment(_ammo_bundle({}), _ultimate_records(95))[0])
+    assert use["attributes"]["semantic_role"] == "ultimate" and use["time_sec"] == 100.0
+    # Ready since before the Round, used at once: nothing speaks against it.
+    early = [observation(s, charges=(1.0, 1.0, 0.0, 0.97 if s < 88 else 0.0)) for s in range(140)]
+    assert [u["time_sec"] for u in _uses(augment(_ammo_bundle({}), early)[0])] == [88.0]
+
+
+def _smoke_records(values: dict[int, float], agent: str = "Astra") -> list[SecondRecord]:
+    return [
+        observation(s, agent=agent, charges=(1.0, 1.0, values.get(s, 0.94), 0.0))
+        for s in range(140)
+    ]
+
+
+def test_one_of_two_smoke_charges_spent_is_a_use_of_a_checked_agent():
+    fallen = {s: 0.48 for s in range(100, 140)}
+    result, report = augment(_ammo_bundle({}), _smoke_records(fallen))
+    (use,) = _uses(result)
+    attributes = use["attributes"]
+    assert use["time_sec"] == 100.0 and use["event_id"].endswith("-E")
+    assert attributes["ability"] == "Nebula" and attributes["semantic_role"] == "ability"
+    assert attributes["reading_interval_sec"] == [99.4, 100.4]
+    assert report.counts["utility_used_smoke_charge"] == 1
+    # The second charge follows at once: the first use is still seen.
+    quick = {100: 0.48, **{s: 0.0 for s in range(101, 140)}}
+    assert len(_uses(augment(_ammo_bundle({}), _smoke_records(quick))[0])) == 1
+
+
+def test_a_smoke_right_after_the_round_start_is_seen_but_none_before_it():
+    # R2 starts at 86: only one full reading lies in the combat.
+    early = {s: 0.48 for s in range(87, 140)}
+    (use,) = _uses(augment(_ammo_bundle({}), _smoke_records(early))[0])
+    assert use["time_sec"] == 87.0
+    before = {s: 0.48 for s in range(80, 140)}
+    assert _uses(augment(_ammo_bundle({}), _smoke_records(before))[0]) == []
+
+
+def test_a_single_low_reading_or_an_unchecked_agent_is_no_smoke():
+    assert _uses(augment(_ammo_bundle({}), _smoke_records({100: 0.48}))[0]) == []
+    fallen = {s: 0.48 for s in range(100, 140)}
+    assert _uses(augment(_ammo_bundle({}), _smoke_records(fallen, agent="Omen"))[0]) == []
+
+
 def test_a_slot_that_comes_back_within_the_hold_is_not_a_use():
     flicker = {s: 0.0 for s in range(100, 104)}  # back at 104, inside the 8 s hold
     result, report = augment(_ammo_bundle({}), _utility_records(flicker))
