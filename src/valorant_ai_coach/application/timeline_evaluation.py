@@ -924,6 +924,11 @@ def persist_evaluation(
             "qualification": "development_only",
             "source_id": source.get("source_id"),
             "physical_match_id": source.get("physical_match_id"),
+            # The history list shows the length of the recording.
+            "duration_sec": max(
+                (float(item["source_video"]["duration_sec"]) for item in evaluation.packages),
+                default=0.0,
+            ),
         },
         status="analyzing",
     )
