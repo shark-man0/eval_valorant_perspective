@@ -50,6 +50,7 @@ from .view_model import (
     initial_label_filter,
     limit_per_round,
     local_time_text,
+    status_text,
     time_range_text,
 )
 from .workers import AnalysisWorker, VideoProbeWorker
@@ -575,7 +576,7 @@ class MainWindow(QMainWindow):
             label = (
                 f"{history_label(metadata)}{local_time_text(str(match['created_at']))}\n"
                 f"{Path(str(match['source_video_path'])).name}  "
-                f"{duration:.0f}秒  [{match['status']}]"
+                f"{duration:.0f}秒  [{status_text(str(match['status']))}]"
             )
             item = QListWidgetItem(label)
             item.setData(Qt.ItemDataRole.UserRole, str(match["match_id"]))

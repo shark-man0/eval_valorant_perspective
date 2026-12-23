@@ -91,7 +91,10 @@ def build_services(
     repository = SQLiteRepository(data_dir / "app.db", clips_dir=data_dir / "clips")
     ffmpeg_path = executable_path(selected.ffmpeg_path, "ffmpeg")
     ffprobe_path = executable_path(selected.ffprobe_path, "ffprobe")
-    video = VideoService(ffprobe_path, ffmpeg_path=ffmpeg_path)
+    # The timeline compares decoded frames of every second with their packets and stops on
+    # a difference, so its evidence frames can be found without decoding it all again.
+    video = VideoService(ffprobe_path, ffmpeg_path=ffmpeg_path,
+                         times_from_packets=selected.hud_mode == "timeline")
     clips = ClipService(
         ffmpeg_path,
         ffprobe_path,

@@ -189,6 +189,13 @@ def history_label(metadata: Mapping[str, Any] | None) -> str:
     return "[試験中] " if is_experimental(metadata) else ""
 
 
+def status_text(status: str) -> str:
+    return {
+        "analyzing": "解析中", "generating_clips": "クリップ作成中", "completed": "完了",
+        "partial": "一部失敗", "failed": "失敗", "cancelled": "中断",
+    }.get(status, status)
+
+
 def initial_label_filter(evaluations: Iterable[EvaluationView]) -> str:
     """GOOD and improvements first; the unscored ones when a match has nothing else."""
     counts = label_counts(evaluations)

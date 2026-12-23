@@ -28,6 +28,28 @@ def test_pts_preserves_stream_offset_vfr_and_invalidates_cache(tmp_path, monkeyp
     assert len(calls) == 2
 
 
+def test_packet_times_are_sorted_and_skip_what_is_not_shown(tmp_path, monkeypatch):
+    path = tmp_path / "sample.mp4"
+    path.write_bytes(b"sample")
+    packets = [("0", "0.000000", "KD_"), ("256", "0.016667", "K__"), ("768", "0.050000", "___"),
+               ("512", "0.033333", "___")]
+    monkeypatch.setattr(
+        "valorant_ai_coach.video.service._run_cancellable_process",
+        lambda *_: SimpleNamespace(returncode=0, stdout=json.dumps({
+            "packets": [{"pts": int(tick), "pts_time": time, "flags": flags}
+                        for tick, time, flags in packets],
+            "streams": [{"time_base": "1/15360"}],
+        })),
+    )
+    service = VideoService(times_from_packets=True)
+    assert service.presentation_times(path) == (0.016667, 0.033333, 0.05)
+    assert service._tick_cache[1:3] == ((256, 512, 768), "1/15360")
+    packets.append(("1024", None, "___"))
+    path.write_bytes(b"without a time")
+    with pytest.raises(VideoProbeError):
+        service.presentation_times(path)
+
+
 @pytest.mark.parametrize("points", [[], ["nan"], ["-0.1"], ["1", "0"], ["1", "1"]])
 def test_pts_rejects_invalid_timeline(tmp_path: Path, monkeypatch, points):
     path = tmp_path / "sample.mp4"

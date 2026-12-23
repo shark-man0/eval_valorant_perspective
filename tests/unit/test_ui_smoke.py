@@ -115,6 +115,7 @@ def test_timeline_analysis_is_chosen_in_settings_and_its_results_open_visibly(
     window = MainWindow(backend)
     try:
         dialog.hud_mode.setCurrentIndex(dialog.hud_mode.findData('timeline'))
+        assert not dialog.mock_ai.isEnabled()
         dialog.timeline_assets_path.setText(str(assets))
         dialog._save()
         assert store.load().hud_mode == 'timeline'
