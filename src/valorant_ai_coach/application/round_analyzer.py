@@ -83,8 +83,9 @@ ADMISSION_PROVISIONAL_WITHHELD = "provisional_withheld"
 ADMISSION_PROVISIONAL_PARTIAL = "provisional_partial"
 
 
-# The coach contract (ai/coach.py): at most this many candidate rules per call.
-COACH_RULES_PER_CALL = 12
+# The coach contract (``MAX_RULES_PER_CALL`` in ai/coach.py): at most this many candidate
+# rules per call.
+COACH_RULES_PER_CALL = 16
 
 
 class RoundAnalyzer:

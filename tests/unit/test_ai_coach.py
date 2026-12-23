@@ -15,6 +15,7 @@ from valorant_ai_coach.ai import (
     OpenAICoach,
     OpenAIResponseError,
 )
+from valorant_ai_coach.ai.payload import PAYLOAD_NOTES
 from valorant_ai_coach.schema_validation import AI_OUTPUT_RULES, SchemaValidator
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -110,7 +111,9 @@ def test_only_selected_rules_are_sent_and_result_is_validated() -> None:
     call = client.responses.calls[0]
     prompt = json.loads(call["input"][0]["content"][0]["text"])
     assert [rule["id"] for rule in prompt["candidate_rules"]] == ["AIM-02"]
-    assert prompt["round_package"]["source_video"]["path"] == "TC-006.mp4"
+    assert "source_video" not in prompt["round_package"]
+    assert "mock/" not in json.dumps(prompt)
+    assert prompt["requirements"]["input_notes"] == list(PAYLOAD_NOTES)
     assert call["text"]["format"]["schema"]["$id"] == "ai_coach_output_schema_v3.json"
     assert call["store"] is False
 
@@ -129,7 +132,6 @@ def test_schema_failure_is_repaired_at_most_twice() -> None:
     ]
     assert repair_payload["selected_rule_policies"][0]["id"] == "AIM-02"
     assert "human_policy" in repair_payload["selected_rule_policies"][0]
-    assert "human_exceptions" in repair_payload["selected_rule_policies"][0]
 
 
 def test_invalid_output_after_repairs_raises() -> None:
@@ -146,10 +148,10 @@ def test_no_candidates_returns_no_evaluations_without_api_call() -> None:
     assert client.responses.calls == []
 
 
-def test_more_than_twelve_candidates_are_rejected() -> None:
+def test_more_candidates_than_one_call_takes_are_rejected() -> None:
     client = FakeClient([])
-    with pytest.raises(ValueError, match="最大12件"):
-        coach(client).evaluate(package(), [f"R-{index:02d}" for index in range(13)])
+    with pytest.raises(ValueError, match="最大16件"):
+        coach(client).evaluate(package(), [f"R-{index:02d}" for index in range(17)])
 
 
 def test_binding_deterministic_decision_is_sent_and_enforced() -> None:

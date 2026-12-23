@@ -13,6 +13,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Protocol, cast
 
+from valorant_ai_coach.ai.payload import PAYLOAD_NOTES, remote_package, remote_rule
 from valorant_ai_coach.rules.temporal_scope import validate_output_scope_payload
 from valorant_ai_coach.schema_validation import (
     AI_OUTPUT_RULES,
@@ -21,6 +22,10 @@ from valorant_ai_coach.schema_validation import (
 )
 
 LOGGER = logging.getLogger(__name__)
+
+# Every further call sends the Round and its images again, so the limit lies above what a
+# Round usually has (at most 13 in the recording that was checked).
+MAX_RULES_PER_CALL = 16
 
 SYSTEM_INSTRUCTIONS = """あなたはVALORANTのプレイレビューAIです。
 入力されたRound Packageは観測事実であり、候補ルールだけを評価してください。
@@ -96,17 +101,6 @@ def _response_text(response: Any) -> str:
     if texts:
         return "".join(texts)
     raise OpenAIResponseError("OpenAI応答にJSONテキストがありません")
-
-
-def _stable_package_for_remote(round_package: dict[str, Any]) -> dict[str, Any]:
-    """Remove local absolute paths while retaining the canonical object shape."""
-
-    package = copy.deepcopy(round_package)
-    package["source_video"]["path"] = Path(package["source_video"]["path"]).name
-    for index, frame in enumerate(package["frames"]):
-        suffix = Path(frame["path"]).suffix or ".jpg"
-        frame["path"] = f"frame-{index:03d}{suffix}"
-    return package
 
 
 class OpenAICoach:
@@ -191,8 +185,8 @@ class OpenAICoach:
         self._check_cancel(cancel_event)
         self.validator.validate_round_package(round_package)
         selected_ids = list(dict.fromkeys(str(rule_id) for rule_id in candidate_rule_ids))
-        if len(selected_ids) > 12:
-            raise ValueError("AIへ渡せる候補ルールは最大12件です")
+        if len(selected_ids) > MAX_RULES_PER_CALL:
+            raise ValueError(f"AIへ渡せる候補ルールは最大{MAX_RULES_PER_CALL}件です")
         unknown = [rule_id for rule_id in selected_ids if rule_id not in self.rules_by_id]
         if unknown:
             raise ValueError(f"未知の候補ルールです: {unknown}")
@@ -205,11 +199,22 @@ class OpenAICoach:
                 "evaluations": [],
             }
 
-        paths = self._resolve_frame_paths(round_package, frame_paths)
+        images = self._resolve_frames(round_package, frame_paths)
+        paths = [path for _, path in images]
         self._check_cancel(cancel_event)
+        sent_package = remote_package(
+            round_package,
+            image_indexes=[index for index, _ in images],
+            keep_fact_ids={
+                str(fact_id)
+                for decision in (deterministic_decisions or {}).values()
+                for fact_id in decision.get("fact_refs", [])
+            },
+        )
+        sent_rules = [remote_rule(self.rules_by_id[rule_id]) for rule_id in selected_ids]
         prompt_payload = {
-            "round_package": _stable_package_for_remote(round_package),
-            "candidate_rules": [self.rules_by_id[rule_id] for rule_id in selected_ids],
+            "round_package": sent_package,
+            "candidate_rules": sent_rules,
             "binding_deterministic_decisions": dict(deterministic_decisions or {}),
             "analysis_scopes": dict(analysis_scopes or {}),
             "requirements": {
@@ -220,6 +225,7 @@ class OpenAICoach:
                 "fact_backed_confidence_not_above_weakest_fact": True,
                 "scored_output_must_respect_analysis_scopes": True,
                 "missing_required_context_must_be_unscored": True,
+                "input_notes": list(PAYLOAD_NOTES),
                 "output_rules": list(AI_OUTPUT_RULES),
             },
         }
@@ -231,8 +237,8 @@ class OpenAICoach:
         ]
         content.extend(_image_part(path) for path in paths)
         cache_key = self._cache_key(
-            round_package,
-            selected_ids,
+            sent_package,
+            sent_rules,
             paths,
             deterministic_decisions or {},
             analysis_scopes or {},
@@ -286,24 +292,10 @@ class OpenAICoach:
                                 "round_window": round_package["round_window"],
                                 "allowed_fact_ids": [
                                     str(fact["fact_id"])
-                                    for fact in round_package["deterministic_facts"]
+                                    for fact in sent_package["deterministic_facts"]
                                 ],
                                 "candidate_rule_ids": selected_ids,
-                                "selected_rule_policies": [
-                                    {
-                                        "id": rule_id,
-                                        "human_policy": self.rules_by_id[rule_id].get(
-                                            "human_policy"
-                                        ),
-                                        "human_exceptions": self.rules_by_id[rule_id].get(
-                                            "human_exceptions"
-                                        ),
-                                        "evaluation_instruction": self.rules_by_id[
-                                            rule_id
-                                        ].get("evaluation_instruction"),
-                                    }
-                                    for rule_id in selected_ids
-                                ],
+                                "selected_rule_policies": sent_rules,
                                 "binding_deterministic_decisions": dict(
                                     deterministic_decisions or {}
                                 ),
@@ -474,8 +466,8 @@ class OpenAICoach:
 
     def _cache_key(
         self,
-        round_package: dict[str, Any],
-        selected_ids: list[str],
+        sent_package: dict[str, Any],
+        sent_rules: list[dict[str, Any]],
         paths: list[Path],
         deterministic_decisions: Mapping[str, Mapping[str, Any]],
         analysis_scopes: Mapping[str, Mapping[str, Any]],
@@ -483,12 +475,13 @@ class OpenAICoach:
     ) -> str:
         digest = hashlib.sha256()
         payload = {
-            "cache_contract": 4,
+            "cache_contract": 5,
+            "input_notes": PAYLOAD_NOTES,
             "output_rules": AI_OUTPUT_RULES,
             "model": self.model,
             "system_instructions": SYSTEM_INSTRUCTIONS,
-            "round_package": _stable_package_for_remote(round_package),
-            "candidate_rules": [self.rules_by_id[rule_id] for rule_id in selected_ids],
+            "round_package": sent_package,
+            "candidate_rules": sent_rules,
             "deterministic_decisions": deterministic_decisions,
             "analysis_scopes": analysis_scopes,
             "output_schema": self.validator.schemas.ai_output,
@@ -827,18 +820,19 @@ class OpenAICoach:
                 existing_improvement or fallback or "次回の行動を修正する"
             )
 
-    def _resolve_frame_paths(
+    def _resolve_frames(
         self,
         round_package: dict[str, Any],
         explicit: Sequence[Path] | None,
-    ) -> list[Path]:
+    ) -> list[tuple[int, Path]]:
+        """The images that can be sent, each with its place in ``frames``."""
         paths = (
             list(explicit)
             if explicit is not None
             else [Path(frame["path"]) for frame in round_package["frames"]]
         )
-        resolved: list[Path] = []
-        for path in paths:
+        resolved: list[tuple[int, Path]] = []
+        for index, path in enumerate(paths):
             candidate = Path(path)
             if not candidate.is_file():
                 LOGGER.warning("AI証拠フレームが存在しないため除外します: %s", candidate)
@@ -846,7 +840,7 @@ class OpenAICoach:
             if candidate.suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp"}:
                 LOGGER.warning("未対応の画像形式を除外します: %s", candidate)
                 continue
-            resolved.append(candidate)
+            resolved.append((index, candidate))
             if len(resolved) >= self.max_images:
                 break
         return resolved
