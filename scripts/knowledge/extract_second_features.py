@@ -26,7 +26,9 @@ identities.
 
 The run is resumable: it appends to ``<out>/<video_id>.jsonl`` and starts after
 the last written keyframe, stopping before ``--budget`` seconds so it fits a
-time-limited shell. PyAV is a development-time dependency of this script only.
+time-limited shell. PyAV is a development-time dependency of this script only; the
+readers live in ``valorant_ai_coach.knowledge.second_features``, whose ``extract``
+writes the same rows with FFmpeg for the application.
 """
 
 from __future__ import annotations
@@ -39,164 +41,14 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-import cv2
 import numpy as np
 
-from valorant_ai_coach.knowledge import load_game_knowledge
-from valorant_ai_coach.knowledge.ammo_reader import AMMO_ROI, AmmoReader
-from valorant_ai_coach.knowledge.assets import ReferenceAssets
-from valorant_ai_coach.knowledge.hud_abilities import AbilityHudReader
-from valorant_ai_coach.knowledge.kill_feed import FEED_BOX, READER_VERSION, KillFeedReader
-from valorant_ai_coach.knowledge.score_reader import ScoreReader
-from valorant_ai_coach.knowledge.spike_carrier import TALL_INVENTORY_ROI, SpikeCarrierReader
-from valorant_ai_coach.knowledge.top_bar import read_top_bar, spike_planted_indicator
-
-TOP_BAR_ROI = (385, 0, 1540, 100)
-ABILITY_ROI = (745, 975, 1175, 1062)
-KILL_FEED_ROI = FEED_BOX
-KILL_FEED_SCALE = 1.0  # the local-player frame lines are 2 px thick
-MOTION_SIZE = (480, 270)
-# Playfield mask at MOTION_SIZE: drop top bar, minimap, kill feed, bottom HUD,
-# the weapon model and the centre crosshair.
-MOTION_MASK_BOXES = ((0, 0, 480, 30), (0, 0, 110, 110), (350, 0, 480, 60),
-                     (0, 225, 480, 270), (300, 160, 480, 270), (225, 120, 255, 150))
-EXTRACTOR_VERSION = "second_features_v1"
-
-
-def crop(frame: np.ndarray, roi: tuple[int, int, int, int], scale: float = 1.0) -> np.ndarray:
-    height, width = frame.shape[:2]
-    sx, sy = width / 1920.0, height / 1080.0
-    x0, y0, x1, y1 = roi
-    part = frame[round(y0 * sy):round(y1 * sy), round(x0 * sx):round(x1 * sx)]
-    size = (round((x1 - x0) * scale), round((y1 - y0) * scale))
-    if part.shape[1] != size[0] or part.shape[0] != size[1]:
-        part = cv2.resize(part, size, interpolation=cv2.INTER_AREA)
-    return part
-
-
-def motion_mask() -> np.ndarray:
-    mask = np.full((MOTION_SIZE[1], MOTION_SIZE[0]), 255, np.uint8)
-    for x0, y0, x1, y1 in MOTION_MASK_BOXES:
-        mask[y0:y1, x0:x1] = 0
-    return mask
-
-
-def motion_features(a: np.ndarray, b: np.ndarray, mask: np.ndarray) -> dict[str, Any]:
-    ga = cv2.cvtColor(cv2.resize(a, MOTION_SIZE, interpolation=cv2.INTER_AREA),
-                      cv2.COLOR_BGR2GRAY)
-    gb = cv2.cvtColor(cv2.resize(b, MOTION_SIZE, interpolation=cv2.INTER_AREA),
-                      cv2.COLOR_BGR2GRAY)
-    points = cv2.goodFeaturesToTrack(ga, maxCorners=300, qualityLevel=0.01, minDistance=6,
-                                     mask=mask)
-    if points is None or len(points) < 12:
-        return {"tracked": 0}
-    moved, status, _ = cv2.calcOpticalFlowPyrLK(ga, gb, points, None, winSize=(15, 15),
-                                                maxLevel=3)
-    ok = status.reshape(-1) == 1
-    p0, p1 = points.reshape(-1, 2)[ok], moved.reshape(-1, 2)[ok]
-    if len(p0) < 12:
-        return {"tracked": int(len(p0))}
-    flow = np.linalg.norm(p1 - p0, axis=1)
-    homography, inliers = cv2.findHomography(p0, p1, cv2.RANSAC, 1.5)
-    if homography is None:
-        return {"tracked": int(len(p0)), "flow_median": float(np.median(flow))}
-    projected = cv2.perspectiveTransform(p0.reshape(-1, 1, 2), homography).reshape(-1, 2)
-    residual = np.linalg.norm(projected - p1, axis=1)
-    return {
-        "tracked": int(len(p0)),
-        "flow_median": round(float(np.median(flow)), 3),
-        "flow_p90": round(float(np.percentile(flow, 90)), 3),
-        "inlier_ratio": round(float(inliers.mean()), 3),
-        "residual_p50": round(float(np.median(residual)), 3),
-        "residual_p90": round(float(np.percentile(residual, 90)), 3),
-        "translation": [round(float(homography[0, 2]), 2), round(float(homography[1, 2]), 2)],
-        "scale": round(float(np.sqrt(abs(np.linalg.det(homography[:2, :2])))), 4),
-    }
-
-
-class AmmoReaders:
-    """``--ammo-only``: magazine and reserve counts, no followers needed."""
-
-    followers = 0
-
-    def __init__(self, cache: Path) -> None:
-        self.ammo = AmmoReader.load(cache)
-
-    def read(self, frame: np.ndarray, after: list[np.ndarray]) -> dict[str, Any]:
-        ammo = crop(frame, AMMO_ROI)
-        return {"magazine": self.ammo.read(ammo).value,
-                "reserve": self.ammo.read_reserve(ammo).value}
-
-
-def feed_record(reader: KillFeedReader, part: np.ndarray) -> list[dict[str, Any]] | None:
-    """The feed's entries, or None when the feed region is unreadable."""
-    entries = reader.read_or_none(part)
-    if entries is None:
-        return None
-    return [{"killer_team": e.killer_team, "victim_team": e.victim_team,
-             "killer": e.killer, "victim": e.victim,
-             "victim_score": round(e.victim_score, 3),
-             "recorder_victim": e.recorder_victim,
-             "recorder_killer": e.recorder_killer,
-             "weapon_px": e.weapon_width}
-            for e in entries]
-
-
-class FeedReaders:
-    """``--feed-only``: the kill feed at full resolution, no followers needed."""
-
-    followers = 0
-
-    def __init__(self, cache: Path | None) -> None:
-        assets = None
-        if cache is not None and cache.exists():
-            assets = ReferenceAssets.load(cache)
-        self.feed = KillFeedReader(load_game_knowledge() if assets else None, assets)
-
-    def read(self, frame: np.ndarray, after: list[np.ndarray]) -> dict[str, Any]:
-        return {"feed": feed_record(self.feed, crop(frame, KILL_FEED_ROI)),
-                "feed_reader": READER_VERSION}
-
-
-class Readers:
-    followers = 2
-
-    def __init__(self, cache: Path) -> None:
-        knowledge = load_game_knowledge()
-        assets = ReferenceAssets.load(cache)
-        self.names = {a.uuid: a.name for a in knowledge.agents}
-        self.hud = AbilityHudReader(knowledge, assets)
-        self.feed = KillFeedReader(knowledge, assets)
-        self.score = ScoreReader.load(cache)
-        self.spike = SpikeCarrierReader.load(cache)
-        self.ammo = AmmoReader.load(cache)
-        self.mask = motion_mask()
-
-    def read(self, frame: np.ndarray, after: list[np.ndarray]) -> dict[str, Any]:
-        bar = crop(frame, TOP_BAR_ROI, 0.5)
-        top = read_top_bar(bar)
-        score = self.score.read(bar)
-        hud = self.hud.read(crop(frame, ABILITY_ROI))
-        best = int(np.argmax(hud.agent_scores))
-        spike = self.spike.read(crop(frame, TALL_INVENTORY_ROI, 0.5),
-                                roi=TALL_INVENTORY_ROI)
-        record: dict[str, Any] = {
-            "alive": ([top.ally.alive, top.enemy.alive] if top.consistent else [None, None]),
-            "score": [score.ally, score.enemy],
-            "timer": self.score.read_timer(bar),
-            "planted": spike_planted_indicator(bar)[0],
-            "hud": {"present": hud.hud_present, "agent": self.names.get(hud.agent_uuids[best]),
-                    "agent_score": round(float(hud.agent_scores[best]), 3),
-                    "charges": [round(s.charge_fraction, 3) for s in hud.slots]},
-            "feed": feed_record(self.feed, crop(frame, KILL_FEED_ROI, KILL_FEED_SCALE)),
-            "feed_reader": READER_VERSION,
-            "spike_score": round(spike.score, 3),
-            "spike_carried": spike.carried,
-            "magazine": self.ammo.read(crop(frame, AMMO_ROI)).value,
-            "reserve": self.ammo.read_reserve(crop(frame, AMMO_ROI)).value,
-        }
-        record["motion"] = [motion_features(frame, later, self.mask) for later in after]
-        return record
+from valorant_ai_coach.knowledge.second_features import (
+    EXTRACTOR_VERSION,
+    AmmoReaders,
+    FeedReaders,
+    Readers,
+)
 
 
 def run(video: Path, video_id: str, source_sha256: str, out: Path,

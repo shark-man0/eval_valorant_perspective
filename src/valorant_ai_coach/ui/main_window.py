@@ -46,7 +46,11 @@ from .view_model import (
     clip_status,
     filter_evaluations,
     format_match_summary,
+    history_label,
+    initial_label_filter,
     limit_per_round,
+    local_time_text,
+    status_text,
     time_range_text,
 )
 from .workers import AnalysisWorker, VideoProbeWorker
@@ -472,7 +476,8 @@ class MainWindow(QMainWindow):
         if self.probe_worker is not None:
             return
         settings = self.backend.get_settings()
-        if not settings.mock_ai and not self.backend.has_api_key():
+        if (settings.hud_mode != "timeline" and not settings.mock_ai
+                and not self.backend.has_api_key()):
             QMessageBox.warning(
                 self,
                 "APIキーが必要です",
@@ -568,12 +573,10 @@ class MainWindow(QMainWindow):
         for match in self.backend.list_matches():
             metadata = match.get("metadata", {})
             duration = float(metadata.get("duration_sec", 0.0))
-            development = metadata.get("qualification") == "development_only"
             label = (
-                f"{'[開発用] ' if development else ''}"
-                f"{str(match['created_at']).replace('T', ' ')[:19]}\n"
+                f"{history_label(metadata)}{local_time_text(str(match['created_at']))}\n"
                 f"{Path(str(match['source_video_path'])).name}  "
-                f"{duration:.0f}秒  [{match['status']}]"
+                f"{duration:.0f}秒  [{status_text(str(match['status']))}]"
             )
             item = QListWidgetItem(label)
             item.setData(Qt.ItemDataRole.UserRole, str(match["match_id"]))
@@ -651,8 +654,11 @@ class MainWindow(QMainWindow):
         context = [
             value
             for value in (
-                f"Map: {result.map_name}" if result.map_name else None,
-                f"Agent: {result.player_agent}" if result.player_agent else None,
+                "試験中の解析" if getattr(result, "experimental", False) else None,
+                f"Map: {result.map_name}"
+                if result.map_name not in {None, "", "unknown"} else None,
+                f"Agent: {result.player_agent}"
+                if result.player_agent not in {None, "", "unknown"} else None,
                 "一部のラウンドまたはクリップで失敗"
                 if result.status == "partial"
                 else None,
@@ -696,7 +702,9 @@ class MainWindow(QMainWindow):
             self.round_filter.addItem(f"{label} {round_no}", round_no)
         self.category_filter.blockSignals(False)
         self.round_filter.blockSignals(False)
-        self.label_filter.setCurrentIndex(0)
+        self.label_filter.setCurrentIndex(max(0, self.label_filter.findData(
+            initial_label_filter(self.current_evaluations)
+        )))
         self._render_cards()
         self._show_page(self.results_page)
 
@@ -725,6 +733,8 @@ class MainWindow(QMainWindow):
                     "—" if observation.score_enemy is None else str(observation.score_enemy),
                 ]))
             self.round_observations.addTopLevelItem(item)
+        for column in (0, 1):
+            self.round_observations.resizeColumnToContents(column)
         self.round_observations.setVisible(self.round_observations.topLevelItemCount() > 0)
 
     def _render_cards(self) -> None:
@@ -1236,6 +1246,9 @@ class MainWindow(QMainWindow):
 
     def _refresh_mode_label(self) -> None:
         settings = self.backend.get_settings()
+        if settings.hud_mode == "timeline":
+            self.mode_label.setText("共通タイムライン（試験中）/ AI採点なし")
+            return
         ai_mode = "Mock AI" if settings.mock_ai else f"OpenAI: {settings.model_id}"
         hud_mode = "Mock HUD" if settings.hud_mode == "mock" else "実HUD"
         self.mode_label.setText(f"{ai_mode} / {hud_mode}")

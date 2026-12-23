@@ -184,3 +184,16 @@ Match集計に `occurrence_summaries` を追加した。対象は `aggregate_rep
 | 部分評価・時間軸ゲート・総合スコア | 現状維持 | 変更なし |
 
 実動画（C003・DEV2）の再実行では、Round数、Roundに属さない秒、区間の衝突、Roundの扱い、評価件数、候補ルール数がすべて前回と一致した。保存されたRound Package 45件に、開発用候補は0件だった（レポート上の開発用候補はC003でEvent 706・Fact 1,682、DEV2でEvent 627・Fact 1,556）。
+
+## 7. 2026-12-23 アプリの本解析への接続（試験機能）
+
+設定の `hud_mode` に `timeline` を追加した。既定は変えていない。
+
+- `application/timeline_video_processor.py` は `HudVideoProcessor` と同じ形で、`MatchAnalysisPipeline` に入る。根拠フレーム、保存、クリップ、画面は今のものを使う。
+- 処理は別プロセスの `application/timeline_worker.py` が行う。`build_timeline` でタイムラインを作り、`prepare_timeline` でRoundごとの正式な記録にまとめる。どちらも開発用コマンドと同じ関数を使う。
+- 途中のファイルは `<data_dir>/timeline-work/<match_id>/` に置く。録画のSHA-256か素材が前回と違えば再開を断る。アプリの版が違うときは、ほかの解析と同じ規則で断る。
+- 個人の録画は用途 `personal_analysis` で受け付ける。録画カタログには書かず、開発用・評価用のコマンドには通らない。
+- AIは呼ばない。`MissingFactAbstentionCoach` を通すので、MockのIMPROVEは保存されない。
+- 保存した試合には `analysis_origin: timeline_experimental_v1` を付け、統計から除く。
+- 秒ごとの特徴量は、アプリではFFmpegで読む（`knowledge/second_features.py`）。PyAVのwheelにはGPLのx264とx265が入るため、同梱しない。合成動画では、PyAVで読んだ結果と行が一致した。
+- `--timeline-smoke-test` は、パッケージ版で合成動画を最後の集計の手前まで処理し、子プロセスと取り消しが動くことを確かめる。認識の正しさは確かめない。

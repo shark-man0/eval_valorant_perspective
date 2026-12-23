@@ -1,0 +1,314 @@
+"""The shared-timeline analysis inside the application's own pipeline."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from tests.unit.test_bootstrap_backend import make_store
+from tests.unit.test_timeline_formal_promotion import two_rounds
+from valorant_ai_coach.application import AnalysisCancelled, timeline_worker
+from valorant_ai_coach.application.hud_video_processor import HudVideoProcessingError
+from valorant_ai_coach.application.timeline_evaluation import (
+    evaluate_timeline,
+    prepare_timeline,
+)
+from valorant_ai_coach.application.timeline_smoke import run_timeline_smoke
+from valorant_ai_coach.application.timeline_video_processor import (
+    EXPERIMENTAL_NOTICE,
+    FILES,
+    TIMELINE_WORK,
+    TimelineAssets,
+)
+from valorant_ai_coach.facts.timeline_promotion import PromotionPolicy, TimelinePromoter
+from valorant_ai_coach.recordings import RecordingCatalog
+from valorant_ai_coach.settings import AppSettings
+from valorant_ai_coach.temporal import independent_evaluation, media_tools
+from valorant_ai_coach.temporal.replay import SourcePolicy, file_sha, personal_source_id
+from valorant_ai_coach.ui.backend import BackendFacade
+
+
+def fake_worker(request, sender, cancel):
+    """A finished timeline of two confirmed Rounds instead of the real work."""
+    work = Path(request["work"])
+    (work / "attempts").open("a", encoding="utf-8").write("x")
+    sender.send(("progress", "acquisition", 0.5))
+    if (work.parent.parent / "wait").exists():
+        cancel.wait()
+        os._exit(3)
+    if (work.parent.parent / "fail").exists():
+        sender.send(("error", "素材を読めません"))
+        return
+    if (work.parent.parent / "crash").exists():
+        os._exit(9)
+    prepared = prepare_timeline(
+        two_rounds(), match_id=request["match_id"],
+        source_video={"path": request["video"], **request["metadata"]},
+        promoter=TimelinePromoter(PromotionPolicy.load(None)))
+    (work / timeline_worker.RESULT_NAME).write_text(json.dumps({
+        "source_sha256": "0" * 64, "packages": prepared.packages, "seconds": 140,
+        "rounds_confirmed": 2, "conflicts": [],
+    }), encoding="utf-8")
+    sender.send(("done",))
+
+
+def write_assets(folder: Path, **changes) -> Path:
+    folder.mkdir(exist_ok=True)
+    for name in FILES:
+        (folder / f"{name}.bin").write_bytes(name.encode("ascii"))
+    (folder / "cache").mkdir(exist_ok=True)
+    (folder / "cache" / "digits.bin").write_bytes(b"digits")
+    path = folder / "assets.json"
+    path.write_text(json.dumps({
+        "schema": "timeline_assets_v1", "knowledge_cache": "cache",
+        **{name: f"{name}.bin" for name in FILES}, **changes}), encoding="utf-8")
+    return path
+
+
+@pytest.fixture(scope="module")
+def video(tmp_path_factory) -> Path:
+    path = tmp_path_factory.mktemp("video") / "match.mp4"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=5:duration=150",
+         "-c:v", "mpeg4", str(path)], check=True)
+    return path
+
+
+@pytest.fixture()
+def app(tmp_path):
+    store = make_store(tmp_path / "data")
+    store.save(AppSettings(data_dir=tmp_path / "data", hud_mode="timeline",
+                           timeline_assets_path=str(write_assets(tmp_path / "assets"))))
+    backend = BackendFacade(store)
+    assert backend.startup_warning is None
+    pipeline = backend.services.pipeline
+    pipeline.timeline_processor._worker = fake_worker
+    return SimpleNamespace(backend=backend, pipeline=pipeline, data=tmp_path / "data",
+                           work=tmp_path / "data" / TIMELINE_WORK, store=store)
+
+
+def test_the_pipeline_stores_the_rounds_of_the_timeline_without_ai_scores(app, video):
+    steps: list[tuple[float, str]] = []
+    result = app.pipeline.analyze_video(video, progress_cb=lambda *step: steps.append(step))
+    assert result.status == "completed" and len(result.rounds) == 2
+    assert [value for value, _ in steps] == sorted(value for value, _ in steps)
+    assert any("読み取っています（50%）" in text for _, text in steps)
+
+    view = app.backend.get_match_result(result.match_id)
+    assert view.experimental and view.diagnostics[0] == EXPERIMENTAL_NOTICE
+    assert view.good_count == view.improve_count == 0 and view.unscored_count > 0
+    assert {item.start_status for item in view.round_partitions} == {"confirmed"}
+    # The same rules and labels as the development command stores for this timeline.
+    expected = evaluate_timeline(
+        two_rounds(), match_id=result.match_id, source_video={
+            "path": str(video), "fps": 5.0, "width": 320, "height": 180, "duration_sec": 150.0},
+        promoter=TimelinePromoter(PromotionPolicy.load(None)))
+    assert sorted((item.round_no, item.rule_id, item.label) for item in view.evaluations) == sorted(
+        (analysis.output["round_no"], item["primary_rule_id"], item["label"])
+        for analysis in expected.analyses for item in analysis.output["evaluations"])
+    # The user's frames are attached, and no intermediate file is left.
+    assert all(item.round_package["frames"] for item in result.rounds)
+    assert not (app.work / result.match_id).exists()
+    # Unconfirmed results stay out of the statistics.
+    assert app.backend.get_statistics()["match_count"] == 0
+
+
+def test_a_cancelled_timeline_stays_and_the_resumed_match_uses_it(app, video):
+    (app.data / "wait").touch()
+    cancel = threading.Event()
+    started = time.monotonic()
+    with pytest.raises(AnalysisCancelled):
+        app.pipeline.analyze_video(video, match_id="M-1", cancel_event=cancel,
+                                   progress_cb=lambda value, _t: value > 0.05 and cancel.set())
+    assert time.monotonic() - started < 30
+    assert app.backend.can_resume("M-1") and (app.work / "M-1").is_dir()
+    (app.data / "wait").unlink()
+    assert app.pipeline.resume_analysis("M-1").status == "completed"
+    assert not (app.work / "M-1").exists()
+
+
+def test_a_failed_round_is_repeated_without_building_the_timeline_again(app, video, monkeypatch):
+    analyze = app.pipeline.round_analyzer.analyze
+
+    def failing(package, **kwargs):
+        if package["round_no"] == 2:
+            raise RuntimeError("no disk")
+        return analyze(package, **kwargs)
+
+    monkeypatch.setattr(app.pipeline.round_analyzer, "analyze", failing)
+    assert app.pipeline.analyze_video(video, match_id="M-2").status == "partial"
+    monkeypatch.setattr(app.pipeline.round_analyzer, "analyze", analyze)
+    assert (app.work / "M-2" / "attempts").read_text(encoding="utf-8") == "x"
+    attempts = []
+    monkeypatch.setattr(app.pipeline.timeline_processor, "_run",
+                        lambda *args: attempts.append(args))
+    assert app.pipeline.resume_analysis("M-2").status == "completed" and attempts == []
+
+
+@pytest.mark.parametrize(("trouble", "message"), [
+    ("fail", "素材を読めません"), ("crash", "途中で終了しました")])
+def test_a_failed_process_is_reported_and_deleting_the_match_removes_its_files(
+    app, video, trouble, message,
+):
+    (app.data / trouble).touch()
+    with pytest.raises(HudVideoProcessingError, match=message):
+        app.pipeline.analyze_video(video, match_id="M-3")
+    assert (app.work / "M-3").is_dir()
+    app.backend.delete_match("M-3")
+    assert not (app.work / "M-3").exists()
+
+
+def test_changed_material_is_not_resumed(app, video):
+    (app.data / "crash").touch()
+    with pytest.raises(HudVideoProcessingError):
+        app.pipeline.analyze_video(video, match_id="M-4")
+    (app.data.parent / "assets" / "cache" / "digits.bin").write_bytes(b"other")
+    with pytest.raises(RuntimeError, match="再開できません"):
+        app.pipeline.resume_analysis("M-4")
+
+
+def test_assets_name_every_file_and_are_checked_when_settings_are_saved(app, tmp_path):
+    folder = tmp_path / "other"
+    assets = TimelineAssets.load(write_assets(folder))
+    assert assets.files["camera_hint"] == folder / "camera_hint.bin"
+    before = assets.fingerprint()
+    (folder / "remote_hint.bin").write_bytes(b"changed")
+    assert assets.fingerprint() != before
+    for changes, message in (({"camera_hint": "gone.png"}, "gone.png"),
+                             ({"unknown": "x"}, "形式"), ({"schema": "v0"}, "形式")):
+        with pytest.raises(ValueError, match=message):
+            TimelineAssets.load(write_assets(folder, **changes))
+    with pytest.raises(ValueError, match="素材設定"):
+        app.backend.update_settings({"timeline_assets_path": ""})
+    with pytest.raises(ValueError, match="読み込めません"):
+        app.backend.update_settings({"timeline_assets_path": str(tmp_path / "none.json")})
+    assert app.backend.get_settings().hud_mode == "timeline"
+
+
+def test_a_personal_recording_enters_no_development_or_evaluation_command(tmp_path):
+    sha = "a" * 64
+    recording = {"path": "match.mp4", "source_id": personal_source_id(sha), "source_sha256": sha}
+    policy = {"purpose": "personal_analysis", "recording": recording}
+    admitted = SourcePolicy(policy, purpose="personal_analysis").allowed[sha]
+    assert admitted["split"] == admitted["exposure"] == "PERSONAL"
+    for purpose in ("development_analysis", "qualification", "final_evaluation"):
+        with pytest.raises(ValueError, match="purpose"):
+            SourcePolicy(policy, purpose=purpose)
+    for changes in ({"recording": {**recording, "source_id": "rec_1"}}, {"catalog": "c"}):
+        with pytest.raises(ValueError, match="(?i)personal"):
+            SourcePolicy({**policy, **changes}, purpose="personal_analysis")
+
+
+def test_a_recording_kept_for_evaluation_is_refused_before_the_timeline(tmp_path, monkeypatch):
+    catalog = RecordingCatalog.create(tmp_path / "private" / "catalog", seed="seed")
+    video = tmp_path / "held.mp4"
+    video.write_bytes(b"held" * 10)
+    catalog.register(video, physical_match_id="m", split="QUALIFICATION")
+    head = catalog.head_anchor()
+    assets = TimelineAssets.load(write_assets(
+        tmp_path / "assets", recording_catalog=str(catalog.root)))
+    monkeypatch.setattr(timeline_worker, "_check_stream", lambda *_: None)
+    monkeypatch.setattr(independent_evaluation, "build_timeline",
+                        lambda *_, **__: pytest.fail("must not start"))
+    work = tmp_path / "work"
+    work.mkdir()
+    with pytest.raises(timeline_worker.TimelineRequestError, match="評価用"):
+        timeline_worker.run_request({
+            "work": str(work), "video": str(video), "assets": assets.to_request(),
+            "ffmpeg": "ffmpeg", "ffprobe": "ffprobe", "match_id": "M",
+            "metadata": {"duration_sec": 10.0}}, lambda *_: None)
+    assert RecordingCatalog(catalog.root).head_anchor() == head
+
+
+def test_the_worker_builds_packages_resumes_and_removes_large_files(tmp_path, monkeypatch):
+    from valorant_ai_coach.knowledge import second_features
+    from valorant_ai_coach.temporal import screen_cues
+
+    video = tmp_path / "match.mp4"
+    video.write_bytes(b"match" * 10)
+    sha = file_sha(video)
+    calls: list[str] = []
+
+    def build(work, **kwargs):
+        calls.append("timeline")
+        assert kwargs["purpose"] == "personal_analysis"
+        SourcePolicy(kwargs["policy"], purpose=kwargs["purpose"])
+        bundle = two_rounds()
+        bundle["source"]["source_sha256"] = sha
+        (work / "timeline").mkdir()
+        (work / "timeline" / "timeline_PRIVATE.json").write_text(
+            json.dumps(bundle), encoding="utf-8")
+        (work / "timeline" / "timeline_1s_PRIVATE.csv").write_text("second\n", encoding="utf-8")
+        return {}
+
+    def extract(_video, _id, source_sha256, output, **_kwargs):
+        calls.append("features")
+        if calls.count("features") == 1:
+            raise RuntimeError("interrupted")
+        output.write_text("".join(json.dumps({
+            "sample": {"source_sha256": source_sha256, "acquired_frame_sha256": f"{s:064x}"},
+            "sec": s + 0.4, "alive": [5, 5], "score": [None, None], "timer": None,
+            "planted": False, "hud": {"present": True, "agent": "Sova", "agent_score": 0.9,
+                                      "charges": [1.0, 1.0, 0.0, 0.0]},
+            "feed": [], "spike_score": 0.0, "spike_carried": False, "magazine": None,
+            "reserve": None, "motion": []}) + "\n" for s in range(140)), encoding="utf-8")
+
+    monkeypatch.setattr(timeline_worker, "_check_stream", lambda *_: None)
+    monkeypatch.setattr(independent_evaluation, "build_timeline", build)
+    monkeypatch.setattr(second_features, "Readers", lambda _cache: None)
+    monkeypatch.setattr(second_features, "extract", extract)
+    monkeypatch.setattr(screen_cues, "ScreenCueObserver",
+                        lambda _config: SimpleNamespace(fingerprint="reader"))
+    work = tmp_path / "work"
+    work.mkdir()
+    request = {"work": str(work), "video": str(video), "match_id": "M-9",
+               "assets": TimelineAssets.load(write_assets(tmp_path / "assets")).to_request(),
+               "ffmpeg": "ffmpeg", "ffprobe": "ffprobe",
+               "metadata": {"fps": 60.0, "width": 1920, "height": 1080, "duration_sec": 140.0}}
+    with pytest.raises(timeline_worker.TimelineRequestError, match="空き容量"):
+        timeline_worker.run_request(
+            {**request, "metadata": {**request["metadata"], "duration_sec": 1e12}}, lambda *_: None)
+    assert calls == []
+    with pytest.raises(RuntimeError, match="interrupted"):
+        timeline_worker.run_request(request, lambda *_: None)
+    timeline_worker.run_request(request, lambda *_: None)
+    assert calls == ["timeline", "features", "features"]
+    result = json.loads((work / timeline_worker.RESULT_NAME).read_text(encoding="utf-8"))
+    assert result["rounds_confirmed"] == 2 and result["source_sha256"] == sha
+    assert {package["match_id"] for package in result["packages"]} == {"M-9"}
+    assert not (work / "timeline_run").exists() and not list(work.glob("features*"))
+    assert (work / "timeline_1s_PRIVATE.csv").exists()
+    monkeypatch.setattr(screen_cues, "ScreenCueObserver",
+                        lambda _config: SimpleNamespace(fingerprint="other reader"))
+    with pytest.raises(timeline_worker.TimelineRequestError, match="再開できません"):
+        timeline_worker.run_request(request, lambda *_: None)
+
+
+def test_only_the_supported_picture_format_is_accepted(video):
+    with pytest.raises(timeline_worker.TimelineRequestError, match="320×180"):
+        timeline_worker._check_stream(video, "ffprobe")
+
+
+def test_a_cancel_ends_every_decoder_before_the_process_exits(monkeypatch):
+    monkeypatch.setattr(media_tools, "_stopped", False)
+    command = [sys.executable, "-c", "import time; time.sleep(60)"]
+    running, late = subprocess.Popen(command), subprocess.Popen(command)
+    media_tools.track_decoder(running)
+    media_tools.stop_decoders()
+    assert running.returncode is not None
+    media_tools.track_decoder(late)  # started by another thread during the cancel
+    assert late.wait(timeout=10) != 0
+
+
+def test_the_real_processes_build_and_cancel_a_timeline(tmp_path):
+    folder = tmp_path / "smoke"
+    assert run_timeline_smoke(folder).sampled_frame_count == 4
+    assert not folder.exists()

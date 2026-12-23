@@ -188,7 +188,8 @@ indexは設定へ保存されます。
 - OpenAI APIキー
 - OpenAIモデル
 - Mock AI
-- HUD解析（Mock Round Package / 実HUD）
+- HUD解析（Mock Round Package / 実HUD / 共通タイムライン（試験中））
+- 共通タイムラインの素材設定
 - Mockケース
 - Visualプロファイル
 - Visual Semantic
@@ -213,6 +214,38 @@ unknownとして扱う設計です。
 
 詳細な校正作業は一般ユーザー向け必須手順ではありません。必要な場合のみ
 [HUD integration](../HUD_INTEGRATION.md) を参照してください。
+
+### 共通タイムライン（試験中）
+
+録画全体から時計、生死、視点、スパイクなどを読み、Roundごとの正式な記録にまとめる解析です。
+結果の正しさは独立した録画で確認できていません。既定の解析は変わりません。
+
+- **素材が必要です。** 学習済みモデルや見本画像はアプリに含まれません。場所を書いたJSONを
+  「共通タイムラインの素材設定」で指定します。ない場合、この解析は使えません。
+- **AIは呼びません。** Mock AIの設定にかかわらず、AIが必要なルールは採点保留になります。
+  そのため、ほとんどのルールが採点保留です。
+- **対応する録画** は、1920×1080で時刻の単位が1/15360秒のもの（60fpsのMP4など）です。
+  それ以外は理由を表示して断ります。
+- **時間と空き容量:** 38分の録画で、Macでは約33分かかりました。同じ長さの録画に約12GBの空きが
+  必要です。
+- 途中で止めた解析は、履歴から続きを再開できます。録画か素材が変わっているときは再開を断ります。
+- 履歴では「[試験中]」と付き、統計には含めません。
+
+素材設定のJSONは次の形です。相対パスは、このJSONがあるフォルダから数えます。
+`recording_catalog` は省略できます。指定すると、評価用に登録された録画の解析を断ります。
+
+```json
+{
+  "schema": "timeline_assets_v1",
+  "reader_config": "reader_config.json",
+  "label_reference": "label_reference.png",
+  "remote_hint": "remote_hint.png",
+  "remote_duration": "remote_duration.png",
+  "camera_hint": "camera_hint.png",
+  "knowledge_cache": "knowledge_cache",
+  "recording_catalog": "recording_catalog"
+}
+```
 
 ### Visual Semantic
 

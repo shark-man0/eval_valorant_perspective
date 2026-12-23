@@ -50,10 +50,13 @@ class AppSettings:
     unedited_input_contract_path: str = ""
     native_png_budget_mb: int = 8192
     hud_template_profile_path: str = ""
+    timeline_assets_path: str = ""
 
     def __post_init__(self) -> None:
         if not isinstance(self.hud_template_profile_path, str):
             raise ValueError("hud_template_profile_path must be a path string")
+        if not isinstance(self.timeline_assets_path, str):
+            raise ValueError("timeline_assets_path must be a path string")
         if self.round_boundary_mode not in {"strict", "practical"}:
             raise ValueError("round_boundary_mode must be strict or practical")
         if (type(self.native_png_budget_mb) is not int
@@ -168,8 +171,10 @@ class SettingsStore:
         updated = replace(current, **changes)
         if not updated.model_id.strip():
             raise ValueError("OpenAIモデルIDが空です")
-        if updated.hud_mode not in {"mock", "real"}:
-            raise ValueError("hud_modeはmockまたはrealで指定してください")
+        if updated.hud_mode not in {"mock", "real", "timeline"}:
+            raise ValueError("hud_modeはmock、real、timelineのどれかで指定してください")
+        if updated.hud_mode == "timeline" and not updated.timeline_assets_path.strip():
+            raise ValueError("共通タイムラインの解析には素材設定のJSONが必要です")
         if not updated.mock_case_id.startswith("TC-"):
             raise ValueError("mock_case_idはTC-から始まるケースIDで指定してください")
 

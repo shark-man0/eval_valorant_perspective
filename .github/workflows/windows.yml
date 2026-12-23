@@ -78,6 +78,24 @@ jobs:
             }
             throw "Packaged Map smoke test failed with exit code $($Process.ExitCode)."
           }
+      - name: Smoke-test packaged timeline processes
+        shell: pwsh
+        run: |
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP "valorant-ai-coach-timeline-smoke"
+          New-Item -ItemType Directory -Force -Path $env:LOCALAPPDATA | Out-Null
+          $Process = Start-Process -FilePath "dist\VALORANT-AI-Coach\VALORANT-AI-Coach.exe" -ArgumentList "--timeline-smoke-test" -PassThru
+          if (-not $Process.WaitForExit(300000)) {
+            $Process.Kill()
+            Write-Warning "Packaged timeline smoke test did not finish in 5 minutes."
+          }
+          Get-ChildItem -Path $env:LOCALAPPDATA -Recurse -Include "valorant-ai-coach.log", "worker.log" | ForEach-Object {
+            Write-Host "----- $($_.Name) -----"
+            Get-Content -Raw -Encoding UTF8 $_.FullName
+          }
+          if ($Process.ExitCode -ne 0) {
+            throw "Packaged timeline smoke test failed with exit code $($Process.ExitCode)."
+          }
       - run: python tests/validate_dataset.py
       - run: python -m pytest --durations=25 --cov=valorant_ai_coach --cov-report=term-missing --cov-fail-under=75
       - name: Verify UTF-8 contracts with Windows UTF-8 mode disabled

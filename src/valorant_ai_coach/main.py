@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import multiprocessing
 import sys
 
 from PySide6.QtWidgets import QApplication, QMessageBox
@@ -15,10 +16,14 @@ LOGGER = logging.getLogger(__name__)
 
 
 def main() -> int:
+    # In the packaged application the timeline processes start this program again.
+    multiprocessing.freeze_support()
     smoke_test = "--smoke-test" in sys.argv
     map_smoke_test = "--map-smoke-test" in sys.argv
+    timeline_smoke_test = "--timeline-smoke-test" in sys.argv
     qt_arguments = [argument for argument in sys.argv
-                    if argument not in {"--smoke-test", "--map-smoke-test"}]
+                    if argument not in {"--smoke-test", "--map-smoke-test",
+                                        "--timeline-smoke-test"}]
     app = QApplication(qt_arguments)
     app.setApplicationName("VALORANT AI Coach")
     app.setOrganizationName("ValorantAICoach")
@@ -37,6 +42,13 @@ def main() -> int:
                 from valorant_ai_coach.ui.map_desktop_smoke import run_map_desktop_smoke
 
                 run_map_desktop_smoke(app)
+                window.close()
+                app.processEvents()
+                return 0
+            if timeline_smoke_test:
+                from valorant_ai_coach.application.timeline_smoke import run_timeline_smoke
+
+                run_timeline_smoke(settings.data_dir / "timeline-smoke")
                 window.close()
                 app.processEvents()
                 return 0
@@ -64,7 +76,7 @@ def main() -> int:
             window.show()
         except Exception as exc:
             LOGGER.exception("Application startup failed")
-            if smoke_test or map_smoke_test:
+            if smoke_test or map_smoke_test or timeline_smoke_test:
                 return 1
             QMessageBox.critical(
                 None,

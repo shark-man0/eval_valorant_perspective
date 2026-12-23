@@ -24,7 +24,7 @@ from .contracts import (
     UiSettings,
     VideoMetadataView,
 )
-from .view_model import parse_time_range
+from .view_model import is_experimental, parse_time_range
 
 LOGGER = logging.getLogger(__name__)
 
@@ -93,6 +93,7 @@ class BackendFacade:
             round_boundary_mode=value.round_boundary_mode,
             unedited_input_contract_path=value.unedited_input_contract_path,
             native_png_budget_mb=value.native_png_budget_mb,
+            timeline_assets_path=value.timeline_assets_path,
         )
 
     def update_settings(self, values: dict[str, Any], api_key: str | None = None) -> None:
@@ -200,6 +201,7 @@ class BackendFacade:
         if stored is None:
             raise KeyError(f"解析結果がありません: {match_id}")
         match = stored["match"]
+        experimental = is_experimental(match.get("metadata"))
         packages = self.services.repository.list_round_packages(match_id)
         round_meta = packages[0].get("round_meta", {}) if packages else {}
         evaluations = tuple(self._evaluation_view(item) for item in stored["evaluations"])
@@ -228,15 +230,22 @@ class BackendFacade:
             improve_count=int(stored["improve_count"]),
             unscored_count=int(stored["unscored_count"]),
             map_name=round_meta.get("map"),
+            experimental=experimental,
             player_agent=round_meta.get("player_agent"),
             diagnostics=tuple(str(item) for item in diagnostics),
-            round_partitions=tuple(self._round_partition_view(package) for package in packages),
+            round_partitions=tuple(
+                self._round_partition_view(package, game_rounds=experimental)
+                for package in packages
+            ),
             match_aggregation=match_aggregation,
             match_aggregation_error=match_aggregation_error,
         )
 
     @staticmethod
-    def _round_partition_view(package: dict[str, Any]) -> RoundPartitionView:
+    def _round_partition_view(
+        package: dict[str, Any], *, game_rounds: bool = False
+    ) -> RoundPartitionView:
+        """``game_rounds``: the numbers were read on screen, not only counted."""
         lifecycle = package.get("round_lifecycle", {})
         statuses = {}
         for name, kind in (("start", "round_start"), ("end", "round_end")):
@@ -248,7 +257,7 @@ class BackendFacade:
             start_sec=float(package["round_window"]["start_sec"]),
             end_sec=float(package["round_window"]["end_sec"]),
             start_status=statuses["start"], end_status=statuses["end"],
-            is_practical=lifecycle.get("mode") == "practical",
+            is_practical=lifecycle.get("mode") == "practical" and not game_rounds,
             observations=tuple(RoundObservationView(
                 time_sec=float(row["time_sec"]),
                 timer_display=row.get("round_time_remaining_display"), hp=row.get("hp"),

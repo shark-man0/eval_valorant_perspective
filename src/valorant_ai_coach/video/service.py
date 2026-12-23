@@ -195,6 +195,14 @@ def _audio_track(stream: dict[str, Any], fallback_index: int) -> AudioTrackMetad
     )
 
 
+def _shown_packets(packets: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The packets that are shown, in display order, in the form of decoded frames."""
+    shown = [packet for packet in packets if "D" not in packet["flags"]]
+    return [{"best_effort_timestamp": packet["pts"],
+             "best_effort_timestamp_time": packet["pts_time"]}
+            for packet in sorted(shown, key=lambda packet: int(packet["pts"]))]
+
+
 class VideoService:
     """Read media metadata with ffprobe and extract requested OpenCV frames."""
 
@@ -205,6 +213,7 @@ class VideoService:
         ffmpeg_path: str | None = None,
         timeout_sec: float = 45.0,
         pts_timeout_sec: float = 1800.0,
+        times_from_packets: bool = False,
         capture_factory: Callable[[str], Any] | None = None,
         cv2_module: Any | None = None,
     ) -> None:
@@ -214,6 +223,9 @@ class VideoService:
         # PTS scanning decodes the entire recording, unlike the metadata probe.
         # Keep a separate bounded budget for slower hosts, with the same cancellation.
         self.pts_timeout_sec = max(1.0, float(pts_timeout_sec))
+        # Reading the packets takes seconds where decoding takes minutes. It returns the
+        # same times only for a recording whose every packet decodes to one frame.
+        self.times_from_packets = times_from_packets
         self._capture_factory = capture_factory
         self._cv2 = cv2_module
         self._pts_cache: tuple[tuple[str, int, int], tuple[float, ...]] | None = None
@@ -224,23 +236,35 @@ class VideoService:
     def presentation_times(
         self, path: Path, *, cancel_event: Event | None = None
     ) -> tuple[float, ...]:
-        """Decoded display-order timestamps in container time, not frame_index/fps."""
+        """Display-order frame timestamps in container time, not frame_index/fps.
+
+        They come from decoding every frame, or with ``times_from_packets`` from the
+        packets alone.
+        """
         path = self._require_video(path)
         stat = path.stat()
         key = (str(path), stat.st_size, stat.st_mtime_ns)
         if self._pts_cache is not None and self._pts_cache[0] == key:
             return self._pts_cache[1]
+        if self.times_from_packets:
+            selection = ["-show_packets", "-show_streams", "-show_entries",
+                         "packet=pts_time,pts,flags:stream=time_base"]
+        else:
+            selection = [
+                "-show_frames", "-show_streams", "-show_entries",
+                "frame=best_effort_timestamp_time,best_effort_timestamp:stream=time_base",
+            ]
         try:
             result = _run_cancellable_process(
-                [self.ffprobe_path, "-v", "error", "-select_streams", "v:0",
-                 "-show_frames", "-show_streams", "-show_entries",
-                 "frame=best_effort_timestamp_time,best_effort_timestamp:stream=time_base",
+                [self.ffprobe_path, "-v", "error", "-select_streams", "v:0", *selection,
                  "-of", "json", str(path)],
                 max(self.timeout_sec, self.pts_timeout_sec), cancel_event,
             )
             if result.returncode:
                 raise VideoProbeError("動画のpresentation timestampを取得できません")
             payload = json.loads(result.stdout)
+            if self.times_from_packets:
+                payload["frames"] = _shown_packets(payload["packets"])
             points = tuple(float(frame["best_effort_timestamp_time"])
                            for frame in payload["frames"])
             if (not points or any(not math.isfinite(t) or t < 0 for t in points)
