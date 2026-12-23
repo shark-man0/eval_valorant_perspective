@@ -82,7 +82,7 @@ def test_admission_table_covers_all_44_rules_with_reasons():
     for row in rows:
         assert row.admissible == (not row.reasons)
     by_id = {row.rule_id: row for row in rows}
-    assert "requires_previous_round_context" in by_id["ECO-01"].reasons
+    assert "requires_previous_round_context" in by_id["ECO-02"].reasons
     assert "requires_match_context" in by_id["AIM-01"].reasons
     assert by_id["ROLE-02"].reasons == ("round_context_trigger:site_state",)
     assert by_id["AIM-02"].match_aggregated and by_id["AIM-02"].admissible

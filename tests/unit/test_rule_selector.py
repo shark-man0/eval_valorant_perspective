@@ -93,3 +93,30 @@ def test_unmatched_action_does_not_receive_arbitrary_mvp_fallback() -> None:
     assert selector.select_ids(
         {"events": [{"type": "movement_state"}], "deterministic_facts": []}
     ) == []
+
+
+def _candidates(events: list[str], facts: dict[str, object]) -> dict:
+    value = {
+        "events": [{"type": kind} for kind in events],
+        "deterministic_facts": [{"key": key, "value": item} for key, item in facts.items()],
+    }
+    return {item.rule_id: item for item in RuleSelector(REGISTRY).select(value)}
+
+
+def test_anti_eco_needs_an_enemy_eco() -> None:
+    assert "ADV-06" not in _candidates(["buy_phase"], {})
+    assert "ADV-06" not in _candidates(["buy_phase"], {"enemy_eco_likely": False})
+    assert "ADV-06" in _candidates(["buy_phase"], {"enemy_eco_likely": True})
+
+
+def test_ultimate_rule_needs_a_used_ultimate() -> None:
+    assert "ADV-08" not in _candidates(["utility_used"], {"ultimate_available": True})
+    assert "ADV-08" in _candidates(["utility_used"], {"ultimate_used": True})
+
+
+def test_numbers_rule_skips_rounds_whose_differences_were_all_brief() -> None:
+    state = {"numbers_state": "disadvantage"}
+    assert "INFO-03" not in _candidates(["kill"], {**state, "numbers_imbalance_only_brief": True})
+    assert "INFO-03" in _candidates(["kill"], {**state, "numbers_imbalance_only_brief": False})
+    # The condition only rules a scene out: without the fact nothing counts as missing.
+    assert _candidates(["kill"], state)["INFO-03"].missing_fact_keys == ()

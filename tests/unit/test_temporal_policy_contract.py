@@ -119,10 +119,11 @@ def test_whole_match_aggregation_flag_is_not_the_same_fact_as_match_level() -> N
     assert {p.rule_id for p in table if p.needs_match_context} == whole
 
 
-def test_rules_needing_previous_round_context_are_exactly_the_economy_rules() -> None:
+def test_rules_needing_previous_round_context_are_exactly_the_save_rules() -> None:
+    # ECO-01 is decided by the buy phase of the Round itself, so it does not need it.
     table = TemporalPolicyTable.load()
     needing = {p.rule_id for p in table if p.requires_previous_round_context}
-    assert needing == {"ECO-01", "ECO-02", "ADV-07"}
+    assert needing == {"ECO-02", "ADV-07"}
     assert all(table.get(rule_id).level == "cross_round" for rule_id in needing)  # type: ignore[union-attr]
 
 
@@ -286,9 +287,9 @@ def test_previous_round_context_missing_is_one_definition_for_every_consumer(
         package["previous_round_context"] = value
     assert previous_round_context_missing(package) is missing
     resolver = TemporalScopeResolver()
-    scope = resolver.resolve(candidate("ECO-01", "cross_round"), package)
+    scope = resolver.resolve(candidate("ECO-02", "cross_round"), package)
     assert (scope.missing_context == ("previous_round_context",)) is missing
-    policy = TemporalPolicyTable.load().get("ECO-01")
+    policy = TemporalPolicyTable.load().get("ECO-02")
     assert policy is not None
     assessment = assess_context(policy, package, scope)
     assert assessment.missing_context == scope.missing_context

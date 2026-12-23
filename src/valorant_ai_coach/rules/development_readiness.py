@@ -464,6 +464,9 @@ def derive(series: Sequence[Observation], recorder_agent: str | None, recorder_r
                                                strict=True)]
                 if max(drops) >= CHARGE_DROP:
                     events.add("utility_used")
+                if previous_self.charges[3] >= 0.6 and obs.charges[3] <= 0.6 - CHARGE_DROP:
+                    events.add("utility_used")
+                    facts["ultimate_used"] = True
             previous_self = obs
         death = death_samples.get(obs.sec)
         if death is not None:
@@ -514,6 +517,8 @@ def derive(series: Sequence[Observation], recorder_agent: str | None, recorder_r
 def _predicate(value: Any, op: str, expected: Any) -> bool:
     if op == "eq":
         return bool(value == expected)
+    if op == "neq":
+        return bool(value != expected)
     if op == "in":
         return value in expected
     if op == "gt":
@@ -535,6 +540,8 @@ def rule_occurrences(rules: Sequence[dict[str, Any]], samples: Sequence[DerivedS
             ok = True
             for predicate in trigger["required_state_predicates"]:
                 key = predicate["fact_key"]
+                if key not in sample.facts and predicate.get("missing_policy") == "ignore":
+                    continue
                 if key not in sample.facts or not _predicate(
                         sample.facts[key], predicate["op"], predicate["value"]):
                     ok = False

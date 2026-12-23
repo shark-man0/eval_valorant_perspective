@@ -44,7 +44,12 @@ class RuleSelector:
                 values = facts.get(predicate["fact_key"], [])
                 result = self._compare(values, predicate["op"], predicate.get("value"))
                 if result is None:
-                    if predicate.get("missing_policy", "exclude") == "exclude":
+                    policy = predicate.get("missing_policy", "exclude")
+                    if policy == "ignore":
+                        # An extra condition that only rules a scene out: without the
+                        # fact it says nothing, so nothing is missing either.
+                        continue
+                    if policy == "exclude":
                         excluded = True
                         break
                     missing.append(predicate["fact_key"])

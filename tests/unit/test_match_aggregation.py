@@ -586,19 +586,19 @@ def test_display_limit_reached_warns_that_counts_may_be_a_lower_bound() -> None:
 
 
 def test_context_requirements_are_forwarded_per_round_without_new_judgement() -> None:
-    entries = [make_round("TC-012", round_no=1), make_round("TC-006", round_no=2)]
+    entries = [make_round("TC-013", round_no=1), make_round("TC-006", round_no=2)]
     result = aggregate(entries)
-    eco = result.rule("ECO-01")
+    eco = result.rule("ECO-02")
     assert eco is not None
     ((round_no, context),) = eco.context_by_round
     assert round_no == 1
     assert context.needs_previous_round_context
-    assert context.missing_context == ()  # TC-012 carries previous_round_context
+    assert context.missing_context == ()  # TC-013 carries previous_round_context
 
     stripped = deepcopy(dict(entries[0].round_package))
     stripped["previous_round_context"] = None
     missing = aggregate([replace(entries[0], round_package=stripped)])
-    ((_, lacking),) = missing.rule("ECO-01").context_by_round  # type: ignore[union-attr]
+    ((_, lacking),) = missing.rule("ECO-02").context_by_round  # type: ignore[union-attr]
     assert lacking.missing_context == ("previous_round_context",)
     # the evaluation itself is untouched: the gap is surfaced, nothing is re-judged
     assert missing.evaluations[0].label == result.evaluations[0].label

@@ -61,6 +61,10 @@ _EVENT_PRODUCERS: Mapping[str, Producer] = {
 }
 
 
+# How far before the Round window the last credits reading before a purchase may lie.
+CREDITS_LOOKBACK_SEC = 10
+
+
 class PromotionError(ValueError):
     """The timeline cannot be promoted without inventing data."""
 
@@ -843,9 +847,12 @@ class TimelinePromoter:
                 break
             if row.round_value not in {"BUY", "UNKNOWN"}:
                 break
-            if row.round_no not in {None, item.round_no} or any(
-                c != item.round_no for c in row.round_candidates
-            ):
+            others = {c for c in row.round_candidates if c != item.round_no}
+            if row.round_value == "BUY" and item.round_no in row.round_candidates:
+                # An ambiguous number between the last Round and this one: a buy phase
+                # always belongs to the Round that follows it.
+                others.discard(item.round_no - 1)
+            if row.round_no not in {None, item.round_no} or others:
                 break
             start -= 1
         end = item.end.time_sec + 1
@@ -896,6 +903,7 @@ class TimelinePromoter:
             item.abstentions["buy_phase_insufficient_observed_seconds"] += 1
             return
         first = rows[0]
+        displayed, purchases = self._displayed_credits(view, item)
         item.events.append(
             self._event(
                 "buy_phase",
@@ -906,11 +914,53 @@ class TimelinePromoter:
                 attributes={
                     "team_plan": None,
                     "observed_buy_seconds": len(rows),
+                    "last_buy_sec": float(rows[-1].index),
+                    # The credits the HUD showed, one entry per change. The reader does
+                    # not say whose HUD it is, so this is no Fact about the recorder.
+                    "displayed_credits": displayed,
+                    "displayed_credits_scope": "viewed_hud_unattributed",
+                    # The shown credits fell inside [from_sec, to_sec]: something was
+                    # bought there, so the shop was open.
+                    "purchase_intervals": purchases,
                     "promotion_rule": "shared_timeline_observed_buy_phase_before_round_start",
                 },
                 evidence_refs=tuple(dict.fromkeys(r for row in rows for r in row.evidence_refs)),
             )
         )
+
+    def _displayed_credits(
+        self, view: TimelineView, item: RoundPromotion
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Credits read on the HUD up to the Round start, and when they fell.
+
+        The credits display is hidden while the shop is open, so the last reading before
+        a purchase can lie just before the window.
+        """
+        assert item.window is not None and item.start is not None
+        low = item.window[0]
+        displayed: list[dict[str, Any]] = []
+        purchases: list[dict[str, Any]] = []
+        last: tuple[int, int] | None = None
+        for row in view.seconds[max(0, low - CREDITS_LOOKBACK_SEC):item.start.time_sec]:
+            values: set[int] = {
+                c["value"] for c in row.hud.get("credits", [])
+                if isinstance(c.get("value"), int) and not isinstance(c.get("value"), bool)
+                and isinstance(c.get("confidence"), int | float)
+                and float(c["confidence"]) >= self.policy.snapshot_min_field_confidence
+            }
+            if len(values) != 1:
+                continue
+            value = values.pop()
+            if row.index >= low:
+                if last is not None and value < last[1]:
+                    purchases.append({
+                        "from_sec": float(last[0]), "to_sec": float(row.index),
+                        "credits_before": last[1], "credits_after": value,
+                    })
+                if not displayed or displayed[-1]["credits"] != value:
+                    displayed.append({"time_sec": float(row.index), "credits": value})
+            last = (row.index, value)
+        return displayed, purchases
 
     # -- recorder death -----------------------------------------------------------
 

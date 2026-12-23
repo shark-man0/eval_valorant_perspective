@@ -150,6 +150,14 @@
       "source": "HUD",
       "type": "boolean"
     },
+    "ultimate_used": {
+      "source": "utility_used event of the ultimate slot",
+      "type": "boolean"
+    },
+    "numbers_imbalance_only_brief": {
+      "source": "alive counts over consecutive snapshots",
+      "type": "boolean"
+    },
     "audio_cue_observed": {
       "source": "audio_cue event",
       "type": "boolean"
@@ -169,7 +177,7 @@
   },
   "selection_semantics": {
     "event_match": "trigger_event_types のいずれかがラウンドに存在すること。",
-    "required_state_predicates": "predicateがfalseなら候補除外。fact欠落時はmissing_policy=excludeなら除外、allow_unscoredなら候補に残しAIへ不足として渡す。",
+    "required_state_predicates": "predicateがfalseなら候補除外。fact欠落時はmissing_policy=excludeなら除外、allow_unscoredなら候補に残しAIへ不足として渡す。ignoreなら条件がなかったものとして扱う。",
     "supporting_fact_keys": "候補順位付けとAI文脈に使うが候補除外には使わない。",
     "not_applicable": "候補にならないルールはAI出力を生成しない。UNSCOREDに変換しない。",
     "neutral": "明確なGOOD/IMPROVE根拠がない通常行動は出力しない。"

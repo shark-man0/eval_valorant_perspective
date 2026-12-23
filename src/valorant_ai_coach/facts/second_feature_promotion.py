@@ -74,6 +74,15 @@ from .timeline_promotion import (
 )
 
 PRODUCER = "second_feature_promotion_v1"
+
+# One smoke charge spent on the E slot, which holds two: two full readings, then two that
+# fell to a middle value. Only for agents whose falls were checked by eye (Astra, one
+# development recording: 8 of 8 were a Nebula, placed within 0.1 s of the fall).
+SMOKE_CHECKED_AGENTS = frozenset({"Astra"})
+SMOKE_FULL_CHARGE = 0.8
+SMOKE_FALLEN_CHARGE = 0.65
+SMOKE_MAX_READING_GAP_SEC = 2.5
+SMOKE_FALL_RULE = "own_hud_smoke_charge_fell"
 # Shared-timeline statuses that place a second (observed directly or inferred from
 # neighbouring observations); UNKNOWN places nothing.
 _KNOWN = frozenset({_OBSERVED, "INFERRED"})
@@ -471,6 +480,7 @@ class SecondFeaturePromoter:
             self._shots(view, by_second, item, agent, report, stats)
             self._engagements(item, report)
             self._utility_uses(view, by_second, item, agent, report, stats)
+            self._smoke_uses(view, by_second, item, agent, report)
             item.events.sort(key=_event_order)
             for event in item.events:
                 if event["type"] in {
@@ -589,6 +599,15 @@ class SecondFeaturePromoter:
         return row is not None and (row.camera_value, row.camera_status) == (
             "SELF", _OBSERVED
         ) and (row.life_value, row.life_status) == ("ALIVE", _OBSERVED)
+
+    @staticmethod
+    def _own_or_remote(row: SecondView | None) -> bool:
+        """The recorder alive, in their own view or steering something of their own."""
+        return (
+            row is not None
+            and (row.life_value, row.life_status) == ("ALIVE", _OBSERVED)
+            and row.camera_value in {"SELF", "REMOTE"} and row.camera_status == _OBSERVED
+        )
 
     @staticmethod
     def _left_own_view(row: SecondView | None) -> bool:
@@ -1589,6 +1608,56 @@ class SecondFeaturePromoter:
                     item.events.append(state)
                     report.counts["ability_state_events"] += 1
         stats["utility_used"] = uses
+
+    def _smoke_uses(
+        self, view: TimelineView, by_second: Mapping[int, Observation], item: RoundPromotion,
+        agent: str | None, report: SecondFeatureReport,
+    ) -> None:
+        """A ``utility_used`` where the full E charge of a checked agent fell to a middle value.
+
+        Spending one of two smoke charges leaves a middle value, which ``_utility_uses``
+        does not call a use. The use lies between the last full reading and the first
+        fallen one; where the smoke stands and whom it covers are not known.
+        """
+        assert item.start is not None and item.end is not None
+        if agent not in SMOKE_CHECKED_AGENTS:
+            return
+        known = self.knowledge.agent(agent)
+        ability = None if known is None else known.abilities.get("E")
+        reads = [
+            (second, obs) for second in range(item.start.time_sec, item.end.time_sec + 1)
+            if self._own_or_remote(view.row(second))
+            and self._own_hud(obs := by_second.get(second), agent)
+            and obs is not None
+        ]
+        full, low = SMOKE_FULL_CHARGE, SMOKE_FALLEN_CHARGE
+        for i in range(2, len(reads) - 1):
+            (_, a1), (_, a2), (second, b1), (_, b2) = reads[i - 2:i + 2]
+            if not (
+                a1.charges[2] >= full and a2.charges[2] >= full
+                and self.policy.utility_spent_charge < b1.charges[2] <= low
+                and b2.charges[2] <= low
+                and b1.sec - a2.sec <= SMOKE_MAX_READING_GAP_SEC
+            ):
+                continue
+            event = TimelinePromoter._event(
+                "utility_used", item.round_no, second, actor="player",
+                confidence=self.policy.utility_used_confidence,
+                attributes={
+                    "slot": 2, "keybind_role": "E", "semantic_role": "ability",
+                    "ability": None if ability is None else ability.name,
+                    "agent": agent,
+                    "charge_display": [round(a2.charges[2], 3), round(b1.charges[2], 3)],
+                    "reading_interval_sec": [float(a2.sec), float(b1.sec)],
+                    "producer": PRODUCER,
+                    "promotion_rule": SMOKE_FALL_RULE,
+                    "evidence_provenance": {"charge_source": "second_features_charges"},
+                },
+                evidence_refs=tuple(r for r in (self._refs.get(second),) if r),
+            )
+            event["event_id"] = f"{event['event_id']}-E"
+            item.events.append(event)
+            report.counts["utility_used_smoke_charge"] += 1
 
     def _hold_trace(
         self, view: TimelineView, by_second: Mapping[int, Observation], agent: str,

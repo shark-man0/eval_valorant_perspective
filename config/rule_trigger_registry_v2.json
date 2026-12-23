@@ -326,6 +326,12 @@
             "disadvantage"
           ],
           "missing_policy": "allow_unscored"
+        },
+        {
+          "fact_key": "numbers_imbalance_only_brief",
+          "op": "neq",
+          "value": true,
+          "missing_policy": "ignore"
         }
       ],
       "supporting_fact_keys": [],
@@ -698,7 +704,7 @@
           "fact_key": "enemy_eco_likely",
           "op": "eq",
           "value": true,
-          "missing_policy": "allow_unscored"
+          "missing_policy": "exclude"
         }
       ],
       "supporting_fact_keys": [],
@@ -732,10 +738,10 @@
       ],
       "required_state_predicates": [
         {
-          "fact_key": "ultimate_available",
+          "fact_key": "ultimate_used",
           "op": "eq",
           "value": true,
-          "missing_policy": "allow_unscored"
+          "missing_policy": "exclude"
         }
       ],
       "supporting_fact_keys": [],

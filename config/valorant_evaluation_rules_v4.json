@@ -1804,6 +1804,12 @@
               "disadvantage"
             ],
             "missing_policy": "allow_unscored"
+          },
+          {
+            "fact_key": "numbers_imbalance_only_brief",
+            "op": "neq",
+            "value": true,
+            "missing_policy": "ignore"
           }
         ],
         "supporting_fact_keys": [],
@@ -2894,10 +2900,10 @@
       "temporal_context": {
         "level_code": "cross_round",
         "level_label": "前後ラウンド",
-        "analysis_scope": "前ラウンド結果＋購入フェーズ＋対象ラウンド。将来の実結果ではなく、判断時点で予測可能な次ラウンド経済のみ使う。",
+        "analysis_scope": "購入フェーズ＋対象ラウンド。前ラウンドの結果は、あれば参考にする（必須ではない）。将来の実結果ではなく、判断時点で予測可能な次ラウンド経済のみ使う。",
         "event_window_seconds": null,
         "requires_round_timeline": true,
-        "requires_previous_round_context": true,
+        "requires_previous_round_context": false,
         "uses_whole_match_aggregation": false,
         "display_clip_strategy": "購入画面/判断場面10〜20秒＋経済状況テキスト",
         "display_clip_policy": {
@@ -2909,7 +2915,7 @@
           "supplement": "economy_text",
           "supplement_required": true
         },
-        "classification_reason": "チームBuyとの同期は前ラウンド結果と現在の所持金・味方Buyを合わせて判断するため。"
+        "classification_reason": "チームBuyとの同期は、購入フェーズの画面に出る自分と味方の所持金・装備で判断できるため。前ラウンドの結果は参考情報。"
       },
       "trigger": {
         "trigger_event_types": [
@@ -3615,7 +3621,7 @@
             "fact_key": "enemy_eco_likely",
             "op": "eq",
             "value": true,
-            "missing_policy": "allow_unscored"
+            "missing_policy": "exclude"
           }
         ],
         "supporting_fact_keys": [],
@@ -3808,10 +3814,10 @@
         ],
         "required_state_predicates": [
           {
-            "fact_key": "ultimate_available",
+            "fact_key": "ultimate_used",
             "op": "eq",
             "value": true,
-            "missing_policy": "allow_unscored"
+            "missing_policy": "exclude"
           }
         ],
         "supporting_fact_keys": [],

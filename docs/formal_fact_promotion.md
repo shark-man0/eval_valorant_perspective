@@ -17,7 +17,7 @@ PR #158 で、共通タイムライン（`development_application_timeline_v1`�
 |---|---|
 | `round_start` | BUY→ACTIVE の遷移候補で、境界幅6秒以内。直前の最初の観測が BUY、直後の最初の観測が ACTIVE。開始後10秒以内に BUY の観測がない。Round番号が矛盾しない。3秒を超えて離れた有効候補が複数あれば棄権する。遷移候補が1件もない場合に限り、両端とも観測済みの BUY→ACTIVE 状態ペア（6秒以内）を使う。 |
 | `round_end` | ENDED への遷移候補で、境界幅6秒以内。直後に ENDED を確認でき、それ以前にそのRoundの ACTIVE がある。探索上限は昇格済み開始から149秒（知識基盤 #96 の Round時間100秒＋スパイク45秒＋設置4秒）に境界幅を足した値。Round区切りの終わりから終了表示までの間に、別Roundの番号や BUY の観測がない。 |
-| `buy_phase` | 確定Round窓の開始前に、BUY の観測が3秒以上ある。 |
+| `buy_phase` | 確定Round窓の開始前に、BUY の観測が3秒以上ある。属性に、HUDに表示されたクレジットの変化（`displayed_credits`。誰のHUDかは確定しないので Fact にはしない）、クレジットが減った区間（`purchase_intervals`。購入画面が開いていた区間）、最後の BUY の秒（`last_buy_sec`）を持つ。 |
 | `player_death`（本人） | SELF→SPECTATOR の遷移候補。直前10秒以内に本人視点かつ生存の観測がある。さらに、DEAD の観測、共通タイムラインの死亡仮説、または観戦の観測が6秒中3秒以上続き途中で本人視点に戻らないこと、のいずれかで裏付けられる。同じRoundで復帰がなければ2件目は作らない。 |
 | `state_snapshot` | 本人視点かつ生存が観測された秒だけを使う。信頼度0.9以上で値が一致したHUD値だけを採用する。HP 0〜100、アーマー 0〜50、武器名は知識基盤 #96 で解決できたもの、タイマーは戦闘中のみ。スコアは合計が「Round番号−1」と一致する場合だけ採用する。 |
 
@@ -27,11 +27,17 @@ Round の勝敗（`round_meta.round_result`）は、開始前と終了後のス�
 
 ## 評価経路への接続
 
-- 両境界を昇格できたRoundだけ `round_lifecycle` を `confirmed` にし、`formal_event_id` を付ける。Round窓は購入フェーズから終了表示までの正式窓に置き換える。
+- 両境界を昇格できたRoundだけ `round_lifecycle` を `confirmed` にし、`formal_event_id` を付ける。Round窓は購入フェーズから終了表示までの正式窓に置き換える。BUY の秒の Round 番号が「直前の Round か、この Round か」で決まらないときは、この Round の購入フェーズとして窓に入れる。
 - 昇格できなかったRoundは従来どおり `provisional` のままで、採点を保留する。
 - 確定Roundの `observation_quality` は、タイムラインから測った観測率と、採用したHUD値の信頼度から求める。映像系の producer はないため `visual_confidence` は0とする。
 - 保存前に、動画パイプラインと同じ0.55下限（D-1b）をかける（`policy_runtime.enforce_confidence_floor` に共通化）。
 - オフラインのモックコーチでは、必要Factが欠けて選ばれたルール（`allow_unscored`）を、不足Factを明示した UNSCORED（`missing_required_fact`）として出力する。2026-10-07 の決定「評価0件ではなく unscored を明示する」に合わせた。APIコーチの前段には挟まない。
+- `previous_round_context` には、前の Round の結果と、直前最大3 Round の結果を入れる。結果は、昇格した `round_result` か、前後の Round の開始時のスコアの差から決める。食い違うときや分からないときは入れない。
+- 必要な場面がないルールは候補にしない。
+  - ADV-06：`enemy_eco_likely` が true のときだけ候補にする。
+  - INFO-03：人数差が一つ残らず8秒未満で終わった Round（`numbers_imbalance_only_brief`）では候補にしない。人数差の終わりは、次に違う人数を読んだ秒か、本人の死亡とする。8秒は開発用の1録画で決めた値で、候補から外れる Round では最長でも6秒、ほかの Round では最長の人数差が17秒以上だった。
+  - この条件のように、Fact がなければ何も言わない条件は `missing_policy: ignore` で書く。
+- 画像は `FramePlanner` が選ぶ。初弾のフレーム（`first_shot_frame_sec`）、最後の購入、スモークの使用、本人の死亡の前後を先に選び、残りを Event の秒から選ぶ。
 - `--coach openai` で本番のAIコーチを使える（OpenAI APIキーが必要）。
 
 ## 修正した潜在不具合
@@ -258,6 +264,8 @@ FactBuilder は、最初の撃破かどうかを次の順序で決める。
   - Event の根拠参照は、`hold_trace` のすべての根拠フレームです。
   - 8秒以内に戻るアイコン（強調表示、HUDの減光、誤読）は使用にしません（`utility_use_not_held`）。2回使えるスキルの2回目のように中間の値になるものは、推測せず見送ります。
   - 購入フェーズはRound開始より前なので、購入や売却は使用に数えません。
+- 2回使えるスモークの1回目は、例外として `utility_used`（`promotion_rule` は `own_hud_smoke_charge_fell`）にします。対象は、本人のHUDのE枠で、0.8以上の読みが2回続いたあと、0.65以下の読みが2回続いた場所です。使った時刻は、最後の高い読みと最初の低い読みの間（`reading_interval_sec`）です。画面で確かめたアストラだけに使います（開発用の1録画で、見た8か所すべてがネビュラ、低下との差は0.1秒以内）。
+- アルティメットの枠の `utility_used` から、FactBuilder が `ultimate_used` を作ります。ADV-08 は、これがある Round だけで候補になります。
 - スキル使用ごとに、直前のアルティメットの状態を `ability_state`（スロット3）として記録し、FactBuilder が `ultimate_available` を作ります。
 - Event Source Contract の `engagement_start` と `utility_used` を、上記のHUD由来でも作れるように `hud_or_visual_analyzer` に変えました。敵・味方のスキルとその効果範囲は対象外です。
 

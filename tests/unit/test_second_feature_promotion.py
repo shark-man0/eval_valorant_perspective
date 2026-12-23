@@ -865,6 +865,33 @@ def test_a_held_spent_slot_in_own_combat_is_a_utility_use_with_ultimate_state():
     assert report.counts["utility_used_ability"] == 1
 
 
+def _smoke_records(values: dict[int, float], agent: str = "Astra") -> list[SecondRecord]:
+    return [
+        observation(s, agent=agent, charges=(1.0, 1.0, values.get(s, 0.94), 0.0))
+        for s in range(140)
+    ]
+
+
+def test_one_of_two_smoke_charges_spent_is_a_use_of_a_checked_agent():
+    fallen = {s: 0.48 for s in range(100, 140)}
+    result, report = augment(_ammo_bundle({}), _smoke_records(fallen))
+    (use,) = _uses(result)
+    attributes = use["attributes"]
+    assert use["time_sec"] == 100.0 and use["event_id"].endswith("-E")
+    assert attributes["ability"] == "Nebula" and attributes["semantic_role"] == "ability"
+    assert attributes["reading_interval_sec"] == [99.4, 100.4]
+    assert report.counts["utility_used_smoke_charge"] == 1
+    # The second charge follows at once: the first use is still seen.
+    quick = {100: 0.48, **{s: 0.0 for s in range(101, 140)}}
+    assert len(_uses(augment(_ammo_bundle({}), _smoke_records(quick))[0])) == 1
+
+
+def test_a_single_low_reading_or_an_unchecked_agent_is_no_smoke():
+    assert _uses(augment(_ammo_bundle({}), _smoke_records({100: 0.48}))[0]) == []
+    fallen = {s: 0.48 for s in range(100, 140)}
+    assert _uses(augment(_ammo_bundle({}), _smoke_records(fallen, agent="Omen"))[0]) == []
+
+
 def test_a_slot_that_comes_back_within_the_hold_is_not_a_use():
     flicker = {s: 0.0 for s in range(100, 104)}  # back at 104, inside the 8 s hold
     result, report = augment(_ammo_bundle({}), _utility_records(flicker))

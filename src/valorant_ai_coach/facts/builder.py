@@ -10,6 +10,10 @@ from valorant_ai_coach.models import DeterministicFact
 
 type FactSource = Literal["hud", "visual", "event_normalization", "derived_code", "config", "audio"]
 
+# A numbers difference that is over sooner than this leaves no time to change how the
+# player acts, so it is not a scene for judging awareness of it (INFO-03).
+BRIEF_NUMBERS_SEC = 8.0
+
 
 class FactBuilder:
     """Build only normalized, provenance-backed observations; never evaluation conclusions."""
@@ -396,12 +400,7 @@ class FactBuilder:
                     timestamp,
                     provenance,
                 )
-                is_ultimate = (
-                    attributes.get("semantic_role") == "ultimate"
-                    or attributes.get("keybind_role") == "X"
-                    or attributes.get("slot") == 3
-                )
-                if is_ultimate and isinstance(attributes.get("available"), bool):
+                if self._is_ultimate(attributes) and isinstance(attributes.get("available"), bool):
                     add(
                         "ultimate_available",
                         attributes["available"],
@@ -534,6 +533,15 @@ class FactBuilder:
                         provenance,
                     )
             elif event_type == "utility_used":
+                if str(event.get("actor", "")) == "player" and self._is_ultimate(attributes):
+                    add(
+                        "ultimate_used",
+                        True,
+                        confidence,
+                        "event_normalization",
+                        timestamp,
+                        provenance,
+                    )
                 effect = str(attributes.get("ability_effect", "")).lower()
                 if attributes.get("affects_player_area") is True and any(
                     token in effect for token in ("flash", "slow", "delay", "suppress")
@@ -555,6 +563,11 @@ class FactBuilder:
                     timestamp,
                     provenance,
                 )
+
+        # Appended after the facts above so their IDs stay as they were.
+        brief = self._numbers_imbalance_only_brief(round_package)
+        if brief is not None:
+            add("numbers_imbalance_only_brief", *brief)
 
         # Append global score facts after existing facts to preserve legacy IDs.
         # Team scores never imply player identity, alive status or a transition.
@@ -585,6 +598,56 @@ class FactBuilder:
             fact.to_dict() for fact in self.build(round_package)
         )
         return result
+
+    @staticmethod
+    def _is_ultimate(attributes: Mapping[str, Any]) -> bool:
+        return bool(
+            attributes.get("semantic_role") == "ultimate"
+            or attributes.get("keybind_role") == "X"
+            or attributes.get("slot") == 3
+        )
+
+    @classmethod
+    def _numbers_imbalance_only_brief(
+        cls, round_package: Mapping[str, Any]
+    ) -> tuple[bool, float, FactSource] | None:
+        """Whether every numbers difference of the Round was over within a few seconds.
+
+        A difference lasts at most from its first reading to the next different reading,
+        or to the player's own death. One that is never seen to end is not brief. None
+        when no snapshot showed a difference.
+        """
+        readings: list[tuple[float, str, float]] = []
+        for snapshot in round_package.get("state_snapshots", []):
+            ally, enemy = snapshot.get("ally_alive"), snapshot.get("enemy_alive")
+            if ally is None or enemy is None:
+                continue
+            state = "advantage" if ally > enemy else "disadvantage" if ally < enemy else "even"
+            readings.append((
+                float(snapshot["time_sec"]), state,
+                min(cls._source_confidence(snapshot, "ally_alive"),
+                    cls._source_confidence(snapshot, "enemy_alive")),
+            ))
+        readings.sort(key=lambda item: item[0])
+        deaths = [
+            float(event["time_sec"]) for event in round_package.get("events", [])
+            if event.get("type") == "player_death"
+        ]
+        lengths: list[float] = []
+        previous = "even"
+        for index, (time_sec, state, _) in enumerate(readings):
+            if state != "even" and state != previous:
+                ends = [t for t, other, _ in readings[index + 1:] if other != state][:1]
+                ends += [t for t in deaths if t >= time_sec]
+                lengths.append(min(ends) - time_sec if ends else math.inf)
+            previous = state
+        if not lengths:
+            return None
+        return (
+            max(lengths) < BRIEF_NUMBERS_SEC,
+            min(confidence for _, _, confidence in readings),
+            "derived_code",
+        )
 
     @staticmethod
     def _source_confidence(snapshot: dict[str, Any], field: str) -> float:
