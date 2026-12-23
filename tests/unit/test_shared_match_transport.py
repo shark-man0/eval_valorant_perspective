@@ -3,11 +3,14 @@
 import csv
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 from fractions import Fraction
 from pathlib import Path
 
+import cv2
+import numpy as np
 import pytest
 
 from valorant_ai_coach.temporal import match as module
@@ -896,3 +899,49 @@ def test_video_ranges_do_not_hash_the_recording_again(tmp_path, native_case, mon
         server.shutdown()
         server.server_close()
         worker.join(timeout=5)
+
+
+class RandomPixels:
+    """Uses OpenCV's random numbers, as the map matcher does."""
+
+    def __init__(self, config_path):
+        self.fingerprint, self.bindings = "a" * 64, {}
+        self.fail = json.loads(config_path.read_text(encoding="utf-8")).get("fail", False)
+
+    def inspect(self, image):
+        if self.fail:
+            raise RuntimeError("reader stopped")
+        drawn = cv2.randu(np.zeros((1, 4), np.uint8), 0, 256)
+        return {"signals": [], "context": {}, "map_candidates": [],
+                "raw": {"random": drawn.tolist(), "process": os.getpid()}}
+
+
+def test_reader_processes_give_the_result_of_one_process(tmp_path, native_case):
+    policy, config = native_case
+    kwargs = dict(policy_path=policy, source_id="registered-synthetic", reader_config=config,
+                  max_refinement_windows=0, observer_factory=RandomPixels,
+                  coarse_seconds=Fraction(1, 2), dense_seconds=Fraction(1, 5))
+    measured = {}
+    for workers in (1, 3):
+        output = tmp_path / f"workers_{workers}"
+        receipt = module.run_match(**kwargs, output=output, workers=workers)
+        assert receipt["reader_processes"] == workers and receipt["failed_ocr_calls"] == 0
+        records = json.loads((output / "observations_PRIVATE.json").read_text(
+            encoding="utf-8"))["records"]
+        measured[workers] = [
+            (r["sample"]["native_pts_tick"], r["sample"]["native_pixel_sha256"],
+             r["sample"]["acquired_frame_sha256"], r["measurement"]["raw"]["random"])
+            for r in records]
+        in_this_process = {r["measurement"]["raw"]["process"] == os.getpid() for r in records}
+        assert in_this_process == {workers == 1}
+    assert len(measured[1]) == 4 and measured[1] == measured[3]
+
+
+def test_an_error_in_a_reader_process_stops_the_run(tmp_path, native_case):
+    policy, config = native_case
+    config.write_text(json.dumps({"fail": True}), encoding="utf-8")
+    with pytest.raises(RuntimeError, match="reader stopped"):
+        module.run_match(policy_path=policy, source_id="registered-synthetic",
+                         reader_config=config, max_refinement_windows=0,
+                         observer_factory=RandomPixels, output=tmp_path / "out", workers=2)
+    assert not (tmp_path / "out" / "completion_PRIVATE.json").exists()
