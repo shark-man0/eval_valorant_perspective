@@ -568,7 +568,7 @@ def test_export_scratch_is_removed_even_when_the_export_fails(tmp_path: Path,
 
     acquisition = tmp_path / "runs" / "rec_a" / "acquisition"
     acquisition.mkdir(parents=True)
-    with gzip.open(acquisition / "timeline_PRIVATE.json.gz", "wb") as handle:
+    with gzip.open(acquisition / "timeline_PRIVATE.json.gz", mode="wb") as handle:
         handle.write(b"{}")
     (acquisition / "completion_PRIVATE.json").write_text("{}", encoding="utf-8")
     output = tmp_path / "cache" / "rec_a" / "key.work"
