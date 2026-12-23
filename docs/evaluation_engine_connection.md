@@ -16,7 +16,7 @@
 | 8 | `display_clip_strategy` | 参照なし | 変更なし | 承認待ち（§3-3） |
 | 9 | `temporal_tolerance_policy` / `test_tolerance_seconds` | テストの整合確認のみ | 変更なし | 現状維持を推奨（§3-4） |
 | 10 | `automation_policy` | registryの `label_mode` が実際の決定元 | 変更なし | 現状維持を推奨（§3-5） |
-| 11 | Match全体のGOOD/IMPROVE・総合スコア（#26） | なし | 変更なし | 見送りを推奨（§3-6） |
+| 11 | Match全体のGOOD/IMPROVE・総合スコア（#26） | なし | AIM-01 だけ、試合全体の判定を追加（`docs/temporal_policy_contract_audit.md` §2.2）。総合スコアはなし | AIM-01 以外は見送りを推奨（§3-6） |
 
 未接続だった11項目のうち、7項目を接続または修正した（うち2項目は有効化に承認が必要）。ポリシー15項目のうち、実行時に誰も読まない項目は9から6に減った（`tests/unit/test_temporal_policy_contract.py` の `RUNTIME_USERS` で固定）。
 

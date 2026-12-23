@@ -96,6 +96,14 @@ def format_match_summary(
     refs = value.get("evaluations") or []
     counts = {label: sum(int(r["label_counts"][label]) for r in rounds
                          if r.get("status") == "included") for label in _LABELS}
+    verdicts = value.get("match_verdicts") or []
+    raw_by_rule = {str(rule.get("rule_id")): rule.get("counts") or {} for rule in rules}
+    for verdict in verdicts:
+        # The scenes of a Match verdict are not evaluations: the rule counts once.
+        for label in _LABELS:
+            counts[label] -= int(raw_by_rule.get(str(verdict["rule_id"]), {}).get(label, 0))
+        if verdict.get("label") is not None:
+            counts[str(verdict["label"])] += 1
     parts = [
         f"Match集計: {len(rounds)} Round / GOOD {counts['good']} / "
         f"IMPROVE {counts['improve']} / UNSCORED {counts['unscored']}",
@@ -103,6 +111,11 @@ def format_match_summary(
         f"(未評価 {len(completeness.get('rounds_not_evaluated', []))} / "
         f"除外 {len(completeness.get('rounds_excluded_invalid', []))})",
     ]
+    for verdict in verdicts:
+        parts.append(
+            f"試合全体の判定: {verdict['rule_id']} {verdict_label_text(verdict)}"
+            f"（{scene_count_text(verdict)}）"
+        )
     if rules:
         entries = []
         for rule in rules[:8]:
@@ -142,6 +155,89 @@ def format_match_summary(
             "根拠参照: " + ", ".join(str(x.get("evaluation_id")) for x in refs[:8])
         )
     return "\n".join(parts)
+
+
+def verdict_label_text(verdict: Mapping[str, Any]) -> str:
+    label = verdict.get("label")
+    return "判定なし（基準の間）" if label is None else str(label).upper()
+
+
+def scene_count_text(verdict: Mapping[str, Any]) -> str:
+    counts = verdict["scene_counts"]
+    judged = int(counts["good"]) + int(counts["improve"])
+    text = (
+        f"{len(verdict['judged_rounds'])} Round の {judged} 場面のうち、"
+        f"良い {counts['good']}・改善したい {counts['improve']}"
+    )
+    return text + (f"。ほかに判断できない場面 {counts['unscored']}" if counts["unscored"] else "")
+
+
+def match_verdict_view(
+    verdict: Mapping[str, Any],
+    evaluations: Mapping[str, Mapping[str, Any]],
+    *,
+    item: str,
+    category: str,
+) -> EvaluationView | None:
+    """The card of one Match verdict, or None when the share gives no label.
+
+    ``evaluations`` are the stored rows by id; the texts of the example scenes are theirs.
+    """
+    label = verdict.get("label")
+    if label is None:
+        return None
+    policy = verdict["policy"]
+    examples = [
+        evaluations[key] for key in verdict["example_evaluation_ids"] if key in evaluations
+    ]
+    lines: list[str] = []
+    clips: list[tuple[str, str]] = []
+    for row in examples:
+        span = parse_time_range(row.get("evidence_range"))
+        place = f"Round {row.get('round_no')}" + (f" {format_clock(span[0])}" if span else "")
+        lines.append(f"{place}  {row.get('reason') or row.get('title') or ''}")
+        path = (row.get("clip") or {}).get("file_path")
+        if path:
+            clips.append((f"{place} のクリップを再生", str(path)))
+    missing: tuple[str, ...] = ()
+    if label == "unscored":
+        reason = "試合全体で判定するには、判断できた場面が足りません。"
+        missing = (
+            f"判断できた場面が {policy['min_rounds']} Round 以上で"
+            f"{policy['min_scenes']} 場面以上必要です",
+        )
+    else:
+        limit = policy[
+            "improve_if_share_at_least" if label == "improve" else "good_if_share_at_most"
+        ]
+        reason = (
+            f"改善したい場面の割合が {verdict['improve_share']:.0%} です"
+            f"（基準は {limit:.0%} {'以上' if label == 'improve' else '以下'}）。"
+        )
+    improvement = next(
+        (str(row["improvement"]) for row in examples if row.get("improvement")), None
+    )
+    return EvaluationView(
+        evaluation_id="",  # nothing is stored for it, so it takes no feedback
+        label=str(label),
+        title=f"試合全体: {item}",
+        rule_id=str(verdict["rule_id"]),
+        related_rule_ids=(),
+        situation=scene_count_text(verdict),
+        evidence=tuple(lines),
+        missing_information=missing,
+        reason=reason,
+        improvement=improvement if label == "improve" else None,
+        confidence=None,
+        category=category,
+        round_no=None,
+        requires_round_context=False,
+        decision_source="match_scenes",
+        clip_path=None,
+        needs_review=False,
+        unscored_reason_code=str(verdict["status"]) if label == "unscored" else None,
+        example_clips=tuple(clips),
+    )
 
 
 def format_clock(seconds: float) -> str:
@@ -204,7 +300,7 @@ def initial_label_filter(evaluations: Iterable[EvaluationView]) -> str:
 
 
 def clip_status(evaluation: EvaluationView) -> str:
-    if evaluation.clip_path:
+    if evaluation.clip_path or evaluation.example_clips:
         return "クリップあり"
     if evaluation.label == "unscored":
         return "クリップなし（評価対象外のため生成されません）"
@@ -216,6 +312,9 @@ __all__ = [
     "clip_status",
     "filter_evaluations",
     "limit_per_round",
+    "match_verdict_view",
+    "scene_count_text",
+    "verdict_label_text",
     "format_match_summary",
     "format_clock",
     "history_label",

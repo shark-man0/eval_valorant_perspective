@@ -486,7 +486,7 @@ RUNTIME_USERS: dict[str, set[str]] = {
     "aggregate_repeated_occurrences": {"rules/policy_runtime.py"},
     "summary_required_if_occurrences_at_least": {"rules/policy_runtime.py"},
     "deduplicate_same_rule_within_seconds": {"rules/aggregator.py"},
-    "max_display_exemplars_per_match": {"rules/aggregator.py"},
+    "max_display_exemplars_per_match": {"rules/aggregator.py", "rules/match_verdict.py"},
     "suggested_clip_window_seconds": {"ai/coach.py"},
 }
 # New read-only consumers added for the Match view; they report, they do not act.

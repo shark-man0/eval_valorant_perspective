@@ -1086,7 +1086,8 @@ def check_consistency(
         unscoped = not (stored_aggregation.get("storage_provenance") or {}).get(
             "candidate_scopes_restored", True
         )
-        for key in ("rounds", "rules", "evaluations", "occurrence_summaries"):
+        for key in ("rounds", "rules", "evaluations", "occurrence_summaries",
+                    "match_verdicts"):
             stored_value, live_value = stored_aggregation.get(key), in_memory.get(key)
             if key == "rules" and unscoped:
                 # The stored view declares that it does not restore candidate time
@@ -1304,6 +1305,11 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         f"- 評価件数 GOOD/IMPROVE/UNSCORED: "
         f"{report['evaluation_counts']['good']}/{report['evaluation_counts']['improve']}/"
         f"{report['evaluation_counts']['unscored']}",
+        *(
+            f"- 試合全体の判定 {item['rule_id']}: {item['label'] or item['status']}"
+            f"（場面 {item['scene_counts']}、判断できたRound {len(item['judged_rounds'])}）"
+            for item in aggregation.get("match_verdicts", [])
+        ),
         f"- 評価出力のあるルール数: {report.get('rules_with_output', 0)}"
         f"（GOOD/IMPROVEあり {report.get('rules_with_scored_output', 0)}）",
         f"- 昇格を見送った理由: {promotion.get('abstentions', {})}",

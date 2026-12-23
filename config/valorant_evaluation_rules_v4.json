@@ -175,7 +175,13 @@
         "aggregate_repeated_occurrences": true,
         "deduplicate_same_rule_within_seconds": 35,
         "max_display_exemplars_per_match": 3,
-        "summary_required_if_occurrences_at_least": 3
+        "summary_required_if_occurrences_at_least": 3,
+        "match_verdict": {
+          "min_scenes": 3,
+          "min_rounds": 3,
+          "improve_if_share_at_least": 0.5,
+          "good_if_share_at_most": 0.2
+        }
       },
       "confidence_policy": {
         "normal_min_for_user_display": 0.75,

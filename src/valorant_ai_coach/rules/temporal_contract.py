@@ -136,6 +136,51 @@ class DisplayClipPolicy:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class MatchVerdictPolicy:
+    """When the scenes of a Match make one verdict (``aggregation_policy.match_verdict``).
+
+    The shares are of ``improve`` scenes among the scenes that could be judged.
+    """
+
+    min_scenes: int
+    min_rounds: int
+    improve_if_share_at_least: float
+    good_if_share_at_most: float
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "min_scenes": self.min_scenes,
+            "min_rounds": self.min_rounds,
+            "improve_if_share_at_least": self.improve_if_share_at_least,
+            "good_if_share_at_most": self.good_if_share_at_most,
+        }
+
+
+def _match_verdict_policy(
+    rule_id: str, level: object, aggregation: Mapping[str, Any]
+) -> MatchVerdictPolicy | None:
+    raw = aggregation.get("match_verdict")
+    if raw is None:
+        return None
+    if level != "match":
+        raise _fail(rule_id, "match_verdict は level=match のルールだけが持てます")
+    if not isinstance(raw, Mapping):
+        raise _fail(rule_id, "aggregation_policy.match_verdict はobjectである必要があります")
+    for key in ("min_scenes", "min_rounds"):
+        value = raw.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise _fail(rule_id, f"match_verdict.{key} は1以上の整数である必要があります")
+    high, low = raw.get("improve_if_share_at_least"), raw.get("good_if_share_at_most")
+    if not (_finite_number(high) and _finite_number(low) and 0 <= low < high <= 1):
+        raise _fail(
+            rule_id,
+            "match_verdict の割合は 0 <= good_if_share_at_most < improve_if_share_at_least <= 1"
+            "である必要があります",
+        )
+    return MatchVerdictPolicy(raw["min_scenes"], raw["min_rounds"], float(high), float(low))
+
+
 def _optional_count(rule_id: str, mapping: Mapping[str, Any], key: str) -> int | None:
     value = mapping.get(key)
     if value is None:
@@ -197,6 +242,7 @@ class RuleTemporalPolicy:
     deduplicate_same_rule_within_seconds: float
     max_display_exemplars_per_match: int
     summary_required_if_occurrences_at_least: int | None
+    match_verdict: MatchVerdictPolicy | None = None
 
     @property
     def needs_match_context(self) -> bool:
@@ -271,6 +317,7 @@ class RuleTemporalPolicy:
             deduplicate_same_rule_within_seconds=float(within),
             max_display_exemplars_per_match=maximum,
             summary_required_if_occurrences_at_least=summary,
+            match_verdict=_match_verdict_policy(rule_id, level, aggregation),
         )
 
     @staticmethod

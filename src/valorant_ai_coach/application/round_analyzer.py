@@ -9,6 +9,7 @@ from typing import Any, Protocol
 from valorant_ai_coach.facts import FactBuilder
 from valorant_ai_coach.models import RuleCandidate
 from valorant_ai_coach.rules import DeterministicRuleEngine, MockEvaluator, RuleSelector
+from valorant_ai_coach.rules.match_verdict import keep_scenes_separate, match_scene_rule_ids
 from valorant_ai_coach.rules.policy_runtime import (
     GATE_REPORT_ONLY,
     GateRecord,
@@ -113,6 +114,7 @@ class RoundAnalyzer:
         self.round_timeline_gate = round_timeline_gate or RoundTimelineGate(
             TemporalPolicyTable.load()
         )
+        self.scene_rule_ids = match_scene_rule_ids(self.round_timeline_gate.policies)
         self.fact_builder = fact_builder
         self.selector = selector
         self.rule_engine = rule_engine
@@ -200,6 +202,7 @@ class RoundAnalyzer:
             analysis_scopes={rule_id: scope.to_prompt() for rule_id, scope in scopes.items()},
             cancel_event=cancel_event,
         )
+        keep_scenes_separate(output["evaluations"], self.scene_rule_ids)
         # Display length follows display_clip_policy; analysis ranges do not change.
         output, clip_adjustments = cap_display_clips(output, self.round_timeline_gate.policies)
         self.validator.validate_ai_output(

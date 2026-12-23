@@ -28,16 +28,17 @@
 | `event_window_seconds` | IMPLEMENTED | `rules/temporal_scope.py` `_event_windows`(L96〜) | pivot event前後の窓を作り、ラウンド範囲にclampし、重なる窓は結合。pivotが無い・窓が空ならラウンド全体にfallback |
 | `requires_previous_round_context` | IMPLEMENTED | `rules/temporal_scope.py` L81〜, `validate_output_scope_payload`(L225〜) | 文脈が無い（無し/None/空object）とき `missing_context` を設定し、good/improveの採点を拒否する。unscoredは許可。今回、判定を `previous_round_context_missing()` に一本化 |
 | `requires_round_timeline` | IMPLEMENTED（既定は報告のみ）/ ゲート化はUNDECIDED | `ui/backend.py`（表示）、`rules/policy_runtime.py` `RoundTimelineGate`（#31で追加） | `RoundAnalyzer` に渡すと、Round時間軸が完全でないRoundで影響を受ける評価を `timeline_gate` に記録する。既定 `report_only` は出力を変えない。`unscore_incomplete` は該当GOOD/IMPROVEをUNSCOREDにするが、有効化は承認待ち（§6-1） |
-| `uses_whole_match_aggregation` | PARTIAL | `rules/policy_runtime.py`（#25の分類で `match_aggregated` として保持）、`rules/temporal_contract.py` / `application/match_aggregation.py`（報告） | 実行時パイプラインはラウンド単位。Match全体のGOOD/IMPROVE判定は存在しない（§6-2、#26で見送りを推奨） |
+| `uses_whole_match_aggregation` | PARTIAL | `rules/policy_runtime.py`（#25の分類で `match_aggregated` として保持）、`rules/temporal_contract.py` / `application/match_aggregation.py`（報告） | 実行時パイプラインはラウンド単位。Match全体のGOOD/IMPROVE判定は、`match_verdict` を持つ AIM-01 だけにある（§2.2）。ほかの5ルールは件数の集約だけ（§6-2） |
 | `display_clip_strategy` | IMPLEMENTED（構造化フィールド＋報告） | `config` の `display_clip_policy`（人が転記）→ `rules/temporal_contract.py` `DisplayClipPolicy`（記述の秒数と照合）→ `application/match_aggregation.py` の `display_clip_report`。文章は `ai/payload.py` `remote_rule` がAIコーチへ送る | 文章は残し、秒数・本数・補足を構造化した。クリップ長は報告のみで、生成されるクリップは変えない（2026-11-17承認） |
 | `temporal_tolerance_policy`（トップレベル） | NOT_IMPLEMENTED | 参照なし | level別 `evidence_sec` / `clip_sec`。`TemporalScopeResolver` の `_TOLERANCE_SEC = 0.05` とは**別概念**。同じものとして扱っていない |
 | `test_tolerance_seconds`（ルール別） | NOT_IMPLEMENTED | 参照なし | 全44ルールで、そのlevelの `temporal_tolerance_policy` と一致していることをテストで固定（データ整合のみ） |
 | `automation_policy.candidate_selection` | NOT_IMPLEMENTED（直接参照なし） | 参照なし | 全44ルールが `deterministic_rule_engine`。実際の候補選択は `rules/selector.py`（registry）が行う |
 | `automation_policy.final_label_mode` | PARTIAL（間接） | 直接参照なし。`rules/selector.py` L58 が registry の `label_mode` を読む | 全44ルールで registry の `label_mode` と一致していることをテストで固定。値が食い違えば検出できるが、`automation_policy` 自体は実行方式を決めていない |
 | `aggregation_policy.deduplicate_same_rule_within_seconds` | IMPLEMENTED | `rules/aggregator.py` L20 | 同一rule・同一label・同一scope（=同一ラウンド）内でのみ重複排除 |
-| `aggregation_policy.max_display_exemplars_per_match` | IMPLEMENTED | `rules/aggregator.py` L99〜 | ruleごとにMatch全体で表示上限。**上限超過分は保存結果から消える**ため、保存済み結果の件数は下限値（§4） |
+| `aggregation_policy.max_display_exemplars_per_match` | IMPLEMENTED | `rules/aggregator.py` L99〜 | ruleごとにMatch全体で表示上限。`rules/match_verdict.py` は、試合全体の判定に添える例の数に使う。**上限超過分は保存結果から消える**ため、保存済み結果の件数は下限値（§4） |
 | `aggregation_policy.aggregate_repeated_occurrences` | IMPLEMENTED（構造化のみ） | `rules/policy_runtime.py` `occurrence_summaries` → Match集計の `occurrence_summaries` → GUI要約 | 6ルール(AIM-01〜04, MOV-01, MOV-02)の件数・Round・評価参照を集約する。文章と判定は含めない（§6-6） |
 | `aggregation_policy.summary_required_if_occurrences_at_least` | IMPLEMENTED（フラグのみ） | `rules/policy_runtime.py` `occurrence_summaries` | 件数が閾値以上なら `summary_required: true`。要約文（`text`）は `null`、`text_status: requires_approval` |
+| `aggregation_policy.match_verdict` | IMPLEMENTED | `rules/match_verdict.py`（判定）、`rules/temporal_contract.py` `MatchVerdictPolicy`（読み込みと検査） | AIM-01 だけが持つ。Round ごとの評価を場面の記録として集め、試合全体で1つの判定にする。割合と最低件数は設定の値をそのまま使う（§2.2） |
 | `suggested_clip_window_seconds` | IMPLEMENTED | `ai/coach.py` L685 | 実際のclip窓。`event_window_seconds` / `display_clip_strategy` / tolerance とは別概念 |
 
 AIコーチへ送るルールの項目は、`ai/payload.py` の `remote_rule` で決める。以前はルール全体を送っていたため、
@@ -50,6 +51,21 @@ AIコーチへ送るルールの項目は、`ai/payload.py` の `remote_rule` �
 この値は `temporal_tolerance_policy.micro.evidence_sec = 0.75` と数値が同じだが、
 **同じ概念であるという根拠はコードにも設定にも無い**。偶然の一致か意図的かはユーザー判断（§6-4）。
 今回は変換も統合もしていない。
+
+### 2.2 試合全体の判定（AIM-01）
+
+AIM-01 の方針は「全体通してどうだったか」なので、1回の撃ち合いでは GOOD / IMPROVE にしない。
+
+- AIコーチは、Round で見えた撃ち合いごとに good / improve / unscored を付ける。これは場面の記録として保存し、
+  評価の件数や一覧には出さない。
+- 同じ Round で `evidence_range` が重なる記録は、1つの場面として数える。判定が食い違うときは、判断できない場面とする。
+- 判断できた場面が `min_rounds` Round 以上で `min_scenes` 件以上あれば、improve の割合で決める。
+  `improve_if_share_at_least` 以上なら IMPROVE、`good_if_share_at_most` 以下なら GOOD、その間は判定を付けず件数だけを出す。
+  場面が足りなければ UNSCORED にする。
+- 判定は保存せず、保存済みの記録から毎回計算する。設定の割合を変えると、過去の試合の判定も変わる。
+- 信頼度は付けない。場面ごとの信頼度を平均や最小にまとめると、根拠のない値になるため。
+
+いまの値（3件、3 Round、0.5、0.2）は、評価基準に書かれていないため仮に選んだもの。
 
 ## 3. 44ルールの対応表
 

@@ -799,7 +799,8 @@ class MainWindow(QMainWindow):
         )
         meta = QLabel(
             f"{evaluation.rule_id}{related} / {evaluation.category} / {round_text} / "
-            f"{evaluation.decision_source} / 信頼度 {evaluation.confidence:.0%}"
+            f"{evaluation.decision_source}"
+            + ("" if evaluation.confidence is None else f" / 信頼度 {evaluation.confidence:.0%}")
         )
         meta.setObjectName("muted")
         meta.setWordWrap(True)
@@ -894,6 +895,12 @@ class MainWindow(QMainWindow):
                 lambda _checked=False, path=evaluation.clip_path: self._play_clip(path)
             )
             layout.addWidget(play, 0, Qt.AlignmentFlag.AlignLeft)
+        for text, clip_path in getattr(evaluation, "example_clips", ()):
+            example = QPushButton(text)
+            example.clicked.connect(
+                lambda _checked=False, path=clip_path: self._play_clip(path)
+            )
+            layout.addWidget(example, 0, Qt.AlignmentFlag.AlignLeft)
         return card
 
     def _save_card_feedback(self, evaluation_id: str, verdict: str, memo: str) -> None:
