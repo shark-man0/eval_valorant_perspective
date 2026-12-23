@@ -32,6 +32,8 @@ class AgentCatalogMatcher:
         index = read_json(index_path)
         root = index_path.parent.resolve()
         self.references = []
+        # Reference images at the sizes in use; the same for every frame of one size.
+        self._resized: dict[tuple[str, int, int, int], NDArray[np.uint8]] = {}
         hashes = {}
         for agent in index["characters"]:
             masks = []
@@ -69,26 +71,37 @@ class AgentCatalogMatcher:
             "source_url": index["source_url"],
         }
 
+    def _scaled(
+        self, kind: str, index: int, image: Any, size: tuple[int, int], interpolation: int
+    ) -> NDArray[np.uint8]:
+        key = (kind, index, *size)
+        if key not in self._resized:
+            self._resized[key] = np.asarray(
+                cv2.resize(image, size, interpolation=interpolation), dtype=np.uint8)
+        return self._resized[key]
+
     def measure(self, image: NDArray[np.uint8], measurement: dict[str, Any]) -> None:
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
         scale = image.shape[1] / 1920
         abilities: dict[str, dict[str, Any]] = {}
         portraits: dict[str, float] = {}
-        for name, masks, portrait in self.references:
+        for index, (name, masks, portrait) in enumerate(self.references):
             scores = []
-            for slot, mask in zip(measurement["ability_signature"], masks, strict=True):
+            for position, (slot, mask) in enumerate(
+                zip(measurement["ability_signature"], masks, strict=True)
+            ):
                 x1, y1, x2, y2 = slot["roi_pixel_bounds"]
                 crop = gray[y1:y2, x1:x2]
                 score = 0.0
                 for dimension in (22, 26, 30, 34, 38, 42):
                     ratio = dimension * scale / max(mask.shape)
-                    target = cv2.resize(
-                        mask,
+                    target = self._scaled(
+                        f"ability{position}", index, mask,
                         (
                             max(2, round(mask.shape[1] * ratio)),
                             max(2, round(mask.shape[0] * ratio)),
                         ),
-                        interpolation=cv2.INTER_AREA,
+                        cv2.INTER_AREA,
                     )
                     if all(a <= b for a, b in zip(target.shape, crop.shape, strict=True)):
                         score = max(
@@ -109,7 +122,8 @@ class AgentCatalogMatcher:
             for dimension in (60, 65, 70, 75, 80):
                 size = max(2, round(dimension * scale))
                 if size <= min(crop.shape):
-                    target = cv2.resize(portrait, (size, size))
+                    target = self._scaled(
+                        "portrait", index, portrait, (size, size), cv2.INTER_LINEAR)
                     portraits[name] = max(
                         portraits.get(name, 0),
                         float(cv2.matchTemplate(crop, target, cv2.TM_CCOEFF_NORMED).max()),

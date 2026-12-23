@@ -12,12 +12,15 @@ import csv
 import hashlib
 import json
 import math
+import multiprocessing
 import shutil
 import struct
 import subprocess
 import time
 import uuid
+from collections import deque
 from collections.abc import Callable, Iterator
+from concurrent.futures import Future, ProcessPoolExecutor
 from copy import deepcopy
 from fractions import Fraction
 from pathlib import Path
@@ -26,6 +29,7 @@ from typing import IO, Any, Protocol, cast
 import cv2
 import numpy as np
 
+from valorant_ai_coach.hud.templates import ocr_failures
 from valorant_ai_coach.video.native import _sha256, decoded_source_ticks
 from valorant_ai_coach.video.service import _subprocess_environment
 
@@ -153,6 +157,68 @@ def png_frames(stream: IO[bytes], *, max_frame_bytes: int = 64 * 1024**2) -> Ite
             if header[4:] == b"IEND":
                 yield bytes(encoded)
                 break
+
+
+def _inspect_frame(
+    observer: PixelObserver, encoded: bytes, size: tuple[int, int]
+) -> dict[str, Any]:
+    """Decode, bind and measure one native frame; the result depends on its pixels only."""
+    image = cv2.imdecode(np.frombuffer(encoded, dtype=np.uint8), cv2.IMREAD_COLOR)
+    if image is None or (image.shape[1], image.shape[0]) != size:
+        raise ValueError("Native decoded geometry mismatch")
+    # Bind the decoded native pixels, before any supplier's
+    # in-place preprocessing can alter its analysis buffer.
+    native_pixel_sha = hashlib.sha256(image.tobytes()).hexdigest()
+    # The map matcher draws from OpenCV's random numbers. Every frame starts from the
+    # same state, so neither earlier frames nor the worker that reads it matter.
+    cv2.setRNGSeed(0)
+    failed_before = ocr_failures()
+    measurement = deepcopy(observer.inspect(cast(np.typing.NDArray[np.uint8], image)))
+    return {
+        "encoded_sha": hashlib.sha256(encoded).hexdigest(),
+        "pixel_sha": native_pixel_sha,
+        "measurement": measurement,
+        "ocr_failures": ocr_failures() - failed_before,
+    }
+
+
+_worker_observer: PixelObserver | None = None
+
+
+def _start_worker(
+    make_observer: Callable[[Path], PixelObserver], reader_config: Path, fingerprint: str
+) -> None:
+    global _worker_observer
+    cv2.setNumThreads(1)  # the workers already use the processor's cores
+    observer = make_observer(reader_config)
+    if observer.fingerprint != fingerprint:
+        raise ValueError("Pixel observer differs between processes")
+    _worker_observer = observer
+
+
+def _inspect_in_worker(encoded: bytes, size: tuple[int, int]) -> dict[str, Any]:
+    assert _worker_observer is not None
+    return _inspect_frame(_worker_observer, encoded, size)
+
+
+def _inspected(
+    frames: Iterator[bytes], inspect: Callable[[bytes], dict[str, Any]],
+    pool: ProcessPoolExecutor | None, workers: int, size: tuple[int, int],
+) -> Iterator[tuple[bytes, dict[str, Any]]]:
+    """Measured frames in their original order; only a few are held at a time."""
+    if pool is None:
+        for encoded in frames:
+            yield encoded, inspect(encoded)
+        return
+    waiting: deque[tuple[bytes, Future[dict[str, Any]]]] = deque()
+    for encoded in frames:
+        waiting.append((encoded, pool.submit(_inspect_in_worker, encoded, size)))
+        if len(waiting) >= 2 * workers:
+            first, future = waiting.popleft()
+            yield first, future.result()
+    while waiting:
+        first, future = waiting.popleft()
+        yield first, future.result()
 
 
 def refinement_windows(
@@ -369,8 +435,12 @@ def run_match(
     checkpoint_dir: Path | None = None,
     evidence_continuity: bool = False,
     admission_purpose: str = "development_analysis",
+    workers: int = 1,
 ) -> dict[str, Any]:
+    """``workers`` above 1 reads frames in that many processes, with the same result."""
     began = time.perf_counter()
+    if type(workers) is not int or not 1 <= workers <= 32:
+        raise ValueError("Between 1 and 32 reader processes required")
     if checkpoint_dir is not None and retain_frames:
         raise ValueError("Observation checkpoint reuse excludes retained-image output")
     implementation_sha = file_sha(Path(__file__))
@@ -562,6 +632,12 @@ def run_match(
     reused_points = 0
     fresh_points = 0
     decoded_png_frames = 0
+    failed_ocr_calls = 0
+    frame_size = (int(stream["width"]), int(stream["height"]))
+    pool = None if workers == 1 else ProcessPoolExecutor(
+        max_workers=workers, mp_context=multiprocessing.get_context("spawn"),
+        initializer=_start_worker, initargs=(make_observer, reader_config, observer.fingerprint),
+    )
 
     def decode(
         lower: Fraction,
@@ -570,7 +646,7 @@ def run_match(
         name: str,
         expected: dict[int, list[dict[str, Any]]] | None = None,
     ) -> None:
-        nonlocal reused_points, fresh_points, decoded_png_frames
+        nonlocal reused_points, fresh_points, decoded_png_frames, failed_ocr_calls
         tick_lower, tick_upper = math.ceil(lower / base), math.floor(upper / base)
         request = {
             "lower": str(lower),
@@ -735,25 +811,13 @@ def run_match(
             )
             assert child.stdout is not None
             try:
-                for encoded in png_frames(child.stdout):
+                for encoded, item in _inspected(
+                    png_frames(child.stdout),
+                    lambda data: _inspect_frame(observer, data, frame_size),
+                    pool, workers, frame_size,
+                ):
                     decoded_png_frames += 1
-                    image = cv2.imdecode(np.frombuffer(encoded, dtype=np.uint8), cv2.IMREAD_COLOR)
-                    if image is None or [image.shape[1], image.shape[0]] != [
-                        int(stream["width"]),
-                        int(stream["height"]),
-                    ]:
-                        raise ValueError("Native decoded geometry mismatch")
-                    # Bind the decoded native pixels, before any supplier's
-                    # in-place preprocessing can alter its analysis buffer.
-                    native_pixel_sha = hashlib.sha256(image.tobytes()).hexdigest()
-                    measurement = deepcopy(
-                        observer.inspect(cast(np.typing.NDArray[np.uint8], image))
-                    )
-                    item = {
-                        "encoded_sha": hashlib.sha256(encoded).hexdigest(),
-                        "pixel_sha": native_pixel_sha,
-                        "measurement": measurement,
-                    }
+                    failed_ocr_calls += item.pop("ocr_failures")
                     if retain_frames:
                         path = output / f"{name}_{len(pending):06d}.png"
                         path.write_bytes(encoded)
@@ -790,35 +854,39 @@ def run_match(
             raise ValueError("Decoder output/native PTS correspondence failed")
         accept_verified(ticks, finished=True)
 
-    exclusive_end = native_start + limit - base
-    decode(native_start, exclusive_end, coarse_seconds, "coarse")
-    coarse = [records[k] for k in sorted(records)]
-    if full_density:
-        windows, deferred = [(native_start, exclusive_end)], 0
-    else:
-        windows, deferred = refinement_windows(
-            coarse,
-            max_windows=max_refinement_windows,
-            max_total_seconds=max_refinement_seconds,
-            origin=native_start,
-            selection_policy=refinement_selection_policy,
-            padding=refinement_padding_seconds,
-        )
-    for index, (lower, upper) in enumerate(windows):
-        decode(lower, min(upper, exclusive_end), dense_seconds, f"dense_{index:04d}")
-    # Evaluation references never change automatic acquisition or inference.
-    # Keep their extra observations, exact PTS and pixels in a separate sidecar.
-    automatic_ticks = set(records)
-    needed = sorted(set(audit_requests) - set(records))
-    audit_batches = list(_native_audit_batches(needed, base))
-    for index, batch in enumerate(audit_batches):
-        decode(
-            batch[0] * base,
-            batch[-1] * base,
-            dense_seconds,
-            f"audit_{index:04d}",
-            {t: audit_requests[t] for t in batch},
-        )
+    try:
+        exclusive_end = native_start + limit - base
+        decode(native_start, exclusive_end, coarse_seconds, "coarse")
+        coarse = [records[k] for k in sorted(records)]
+        if full_density:
+            windows, deferred = [(native_start, exclusive_end)], 0
+        else:
+            windows, deferred = refinement_windows(
+                coarse,
+                max_windows=max_refinement_windows,
+                max_total_seconds=max_refinement_seconds,
+                origin=native_start,
+                selection_policy=refinement_selection_policy,
+                padding=refinement_padding_seconds,
+            )
+        for index, (lower, upper) in enumerate(windows):
+            decode(lower, min(upper, exclusive_end), dense_seconds, f"dense_{index:04d}")
+        # Evaluation references never change automatic acquisition or inference.
+        # Keep their extra observations, exact PTS and pixels in a separate sidecar.
+        automatic_ticks = set(records)
+        needed = sorted(set(audit_requests) - set(records))
+        audit_batches = list(_native_audit_batches(needed, base))
+        for index, batch in enumerate(audit_batches):
+            decode(
+                batch[0] * base,
+                batch[-1] * base,
+                dense_seconds,
+                f"audit_{index:04d}",
+                {t: audit_requests[t] for t in batch},
+            )
+    finally:
+        if pool is not None:
+            pool.shutdown(cancel_futures=True)
     aliases = []
     for tick, references in sorted(audit_requests.items()):
         actual = records[tick]["sample"]
@@ -1069,6 +1137,9 @@ def run_match(
         "refinement_windows": [[str(a), str(b)] for a, b in windows],
         "deferred_refinement_windows": deferred,
         "elapsed_seconds": time.perf_counter() - began,
+        "reader_processes": workers,
+        # Failed calls read as "no text". Points reused from a checkpoint are not counted.
+        "failed_ocr_calls": failed_ocr_calls,
         "python_peak_RSS_MiB": peak_rss_mib(),
         "semantic_continuity": "UNKNOWN",
         "native_frame_PTS_retained": True,
@@ -1133,6 +1204,7 @@ def main() -> None:
     parser.add_argument("--current-menu-return-candidate", action="store_true")
     parser.add_argument("--practical-visual-state", action="store_true")
     parser.add_argument("--evidence-continuity", action="store_true")
+    parser.add_argument("--workers", type=int, default=1, help="reader processes")
     args = parser.parse_args()
     result = run_match(
         policy_path=args.policy,
@@ -1160,6 +1232,7 @@ def main() -> None:
         practical_visual_state=args.practical_visual_state,
         checkpoint_dir=args.checkpoint_dir,
         evidence_continuity=args.evidence_continuity,
+        workers=args.workers,
     )
     print(json.dumps(result, ensure_ascii=False), flush=True)
 

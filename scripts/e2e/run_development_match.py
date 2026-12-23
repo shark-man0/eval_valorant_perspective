@@ -154,7 +154,7 @@ def run_development_match(
     *, catalog_root: Path, recording_id: str, reader_config: Path,
     references: dict[str, Path], knowledge_cache: Path, database: Path, output: Path,
     resume: bool = False, path_map: dict[str, str] | None = None,
-    minimum_free_bytes: int = MINIMUM_FREE_BYTES,
+    minimum_free_bytes: int = MINIMUM_FREE_BYTES, workers: int | None = None,
 ) -> dict[str, Any]:
     if set(references) != set(timeline_path.REFERENCE_NAMES):
         raise ValueError("All camera panel references required")
@@ -198,6 +198,7 @@ def run_development_match(
                 "allowed_recording_ids": [recording_id], "purpose": PURPOSE,
             },
             reader_config=reader_config, references=references, step=log.step,
+            workers=workers,
         ))
         shutil.rmtree(work / "checkpoint", ignore_errors=True)
     timeline = work / "timeline" / "timeline_PRIVATE.json"
@@ -263,6 +264,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--path-map", help="JSON object mapping catalog path prefixes")
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--workers", type=int,
+                        help="processes that read frames (default: up to 4); same result")
     args = parser.parse_args(argv)
     if args.knowledge_cache is None:
         parser.error("--knowledge-cache or VALORANT_KNOWLEDGE_CACHE is required")
@@ -271,7 +274,7 @@ def main(argv: list[str] | None = None) -> int:
         reader_config=args.reader_config,
         references={name: getattr(args, name) for name in timeline_path.REFERENCE_NAMES},
         knowledge_cache=Path(args.knowledge_cache), database=args.database,
-        output=args.output, resume=args.resume,
+        output=args.output, resume=args.resume, workers=args.workers,
         path_map=json.loads(args.path_map) if args.path_map else None,
     )
     print(json.dumps(receipt, ensure_ascii=False, indent=2))

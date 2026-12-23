@@ -127,6 +127,13 @@ def test_explicit_public_reference_assets_are_bound_and_not_recorder_identity(tm
     assert raw["viewed_agent_selection"] == "UNKNOWN"
     assert raw["viewed_agent_candidates"] == []
     assert len(matcher.bindings["asset_sha256s"]) == 2
+    # Resized references are kept per frame size and never change a later result.
+    noisy = np.random.default_rng(5).integers(0, 256, (1080, 1920, 3)).astype(np.uint8)
+    for image in (noisy, cv2.resize(noisy, (1280, 720)), noisy):
+        kept, fresh = measure_view(image, {}), measure_view(image, {})
+        matcher.measure(image, kept)
+        AgentCatalogMatcher(path).measure(image, fresh)
+        assert kept == fresh
     agent["portrait_small"] = "../foreign.png"
     path.write_text(json.dumps({"characters": [agent]}), encoding="utf-8")
     with pytest.raises(ValueError, match="outside explicit catalog"):
