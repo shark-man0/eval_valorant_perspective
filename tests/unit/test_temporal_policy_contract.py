@@ -475,7 +475,8 @@ RUNTIME_USERS: dict[str, set[str]] = {
     "requires_previous_round_context": {"rules/temporal_scope.py", "rules/policy_runtime.py"},
     "event_window_seconds": {"rules/temporal_scope.py"},
     "uses_whole_match_aggregation": {"rules/policy_runtime.py"},
-    "display_clip_strategy": set(),
+    # Sent to the coach as text; the other fields of a rule no longer are.
+    "display_clip_strategy": {"ai/payload.py"},
     "temporal_tolerance_policy": set(),
     "test_tolerance_seconds": set(),
     "automation_policy": set(),
