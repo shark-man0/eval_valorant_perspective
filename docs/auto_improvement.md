@@ -24,7 +24,11 @@ python scripts/learning/auto_cycle.py --config auto_cycle_PRIVATE.json --apply s
 python scripts/learning/auto_intake.py plan --config auto_intake_PRIVATE.json     # 録画ごとの段階の状態
 python scripts/learning/auto_intake.py run --config auto_intake_PRIVATE.json      # 足りない段階を作り、サイクルを動かす
 python scripts/learning/auto_intake.py status --config auto_intake_PRIVATE.json   # 動いている実行の進み具合
+python scripts/learning/auto_intake.py stop --config auto_intake_PRIVATE.json     # 今の段階が終わったら止める
+python scripts/learning/auto_intake.py run --config auto_intake_PRIVATE.json --stages tones --cycle never  # 決めた段階だけ
 ```
+
+ほかの重い処理に Mac を譲るときは `stop` を使います。今動いている段階が終わったところで止まり、次の `run` で続きから進みます。すぐに止めたいときは、実行中のプロセスに SIGTERM を送ります。動いていた段階はその場で止まり、失敗の回数には数えません。
 
 段階は設定ファイルに書いた順に、録画ごとに進めます。次の4つは組み込みです。独立評価と同じ共通タイムラインを、開発用として動かします。
 

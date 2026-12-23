@@ -99,11 +99,16 @@ ACQUISITION_OPTIONS: dict[str, Any] = {
     "evidence_continuity": True,
 }
 COMPACT_MIN_BYTES = 64 * 1024 * 1024
-EXIT_OK, EXIT_FAILED, EXIT_BUSY, EXIT_LOW_DISK = 0, 1, 2, 4
+EXIT_OK, EXIT_FAILED, EXIT_BUSY, EXIT_LOW_DISK, EXIT_INTERRUPTED = 0, 1, 2, 4, 5
+STOP_REQUEST = "stop_request"
 
 
 class IntakeError(RuntimeError):
     pass
+
+
+class Interrupted(Exception):
+    """SIGTERM or SIGINT while a run was going: the current stage was stopped."""
 
 
 # Configuration --------------------------------------------------------------------
@@ -461,6 +466,10 @@ def run_bounded(command: Sequence[str], log: Any, seconds: float) -> int:
         _stop_group(process)
         log.write(f"timeout after {seconds / 3600:g} hours\n")
         return -int(signal.SIGTERM)
+    except Interrupted:
+        _stop_group(process)
+        log.write("stopped: the run was interrupted\n")
+        raise
 
 
 def _stop_group(process: subprocess.Popen[bytes]) -> None:
@@ -491,7 +500,11 @@ def run_stage(config: IntakeConfig, recording: Recording, stage: Stage,
     with log_path.open("a", encoding="utf-8") as log:
         log.write(f"\n=== {_now()} {' '.join(command)}\n")
         log.flush()
-        code = run_bounded(command, log, stage.timeout_hours * 3600)
+        try:
+            code = run_bounded(command, log, stage.timeout_hours * 3600)
+        except Interrupted:
+            journal.log(f"interrupted {recording.rid} {stage.name}")
+            raise
     seconds = round(time.monotonic() - began)
     done = code == 0 and is_done(config, recording, stage)
     if done:
@@ -554,27 +567,61 @@ def run_cycle(config: IntakeConfig, journal: Journal, fingerprint: str) -> int:
     return code
 
 
+@contextlib.contextmanager
+def interruptible() -> Iterator[None]:
+    """Turn SIGTERM and SIGINT into ``Interrupted`` so the current stage is stopped."""
+    def raise_interrupted(signum: int, frame: Any) -> None:
+        raise Interrupted(signal.Signals(signum).name)
+
+    names = ("SIGTERM", "SIGINT")
+    previous = {name: signal.signal(getattr(signal, name), raise_interrupted)
+                for name in names if hasattr(signal, name)}
+    try:
+        yield
+    finally:
+        for name, handler in previous.items():
+            signal.signal(getattr(signal, name), handler)
+
+
+def request_stop(config: IntakeConfig) -> Path:
+    """Ask a running intake to stop before its next stage (the current one finishes)."""
+    config.state.mkdir(parents=True, exist_ok=True)
+    path = config.state / STOP_REQUEST
+    path.write_text(_now(), encoding="utf-8")
+    return path
+
+
 def run(config: IntakeConfig, *, max_hours: float | None = None,
-        cycle: str = "auto", catalog: Any = None) -> int:
+        cycle: str = "auto", catalog: Any = None,
+        only_stages: Sequence[str] | None = None) -> int:
     """One intake run: every missing stage of every admitted recording, then the cycle.
 
     ``cycle`` is ``auto`` (only when the ready recordings or the cycle inputs changed
-    since the last cycle), ``always`` or ``never``.
+    since the last cycle), ``always`` or ``never``. ``only_stages`` limits the stages
+    started in this run (the others still count for readiness). A stop request
+    (``request_stop``) ends the run before its next stage; SIGTERM or SIGINT stops the
+    current stage at once without counting it as a failed attempt.
     """
+    unknown = set(only_stages or ()) - {s.name for s in config.stages}
+    if unknown:
+        raise IntakeError(f"Unknown stages {sorted(unknown)}")
     with single_run(config) as mine:
         if not mine:
             return EXIT_BUSY
+        (config.state / STOP_REQUEST).unlink(missing_ok=True)
         awake = keep_awake(config)
         journal = Journal(config)
         try:
-            return _run_locked(config, journal, max_hours, cycle, catalog)
+            with interruptible():
+                return _run_locked(config, journal, max_hours, cycle, catalog,
+                                   set(only_stages) if only_stages else None)
         finally:
             if awake is not None:
                 awake.terminate()
 
 
 def _run_locked(config: IntakeConfig, journal: Journal, max_hours: float | None,
-                cycle: str, catalog: Any) -> int:
+                cycle: str, catalog: Any, only: set[str] | None = None) -> int:
     began = time.monotonic()
     catalog = catalog if catalog is not None else open_catalog(config)
     recordings = admitted(config, catalog)
@@ -584,26 +631,36 @@ def _run_locked(config: IntakeConfig, journal: Journal, max_hours: float | None,
     exit_code = EXIT_OK
     stopped = None
     # Recording by recording, so the first new recording reaches the cycle soonest.
-    for recording in recordings:
-        for stage in config.stages:
-            status = stage_status(config, recording)[stage.name]
-            if status != "todo":
-                continue
-            if max_hours is not None and time.monotonic() - began >= max_hours * 3600:
-                stopped = "time_budget"
+    try:
+        for recording in recordings:
+            for stage in config.stages:
+                if only is not None and stage.name not in only:
+                    continue
+                status = stage_status(config, recording)[stage.name]
+                if status != "todo":
+                    continue
+                if (config.state / STOP_REQUEST).exists():
+                    stopped = "stop_requested"
+                    break
+                if max_hours is not None and time.monotonic() - began >= max_hours * 3600:
+                    stopped = "time_budget"
+                    break
+                if free_gb(config.runs) < config.min_free_gb:
+                    stopped = "low_disk"
+                    exit_code = EXIT_LOW_DISK
+                    break
+                catalog.guard([recording.rid], "development_analysis")
+                if run_stage(config, recording, stage, journal):
+                    journal.status["finished"].append([recording.rid, stage.name])
+                else:
+                    journal.status["failed"].append([recording.rid, stage.name])
+                    exit_code = exit_code or EXIT_FAILED
+            if stopped:
                 break
-            if free_gb(config.runs) < config.min_free_gb:
-                stopped = "low_disk"
-                exit_code = EXIT_LOW_DISK
-                break
-            catalog.guard([recording.rid], "development_analysis")
-            if run_stage(config, recording, stage, journal):
-                journal.status["finished"].append([recording.rid, stage.name])
-            else:
-                journal.status["failed"].append([recording.rid, stage.name])
-                exit_code = exit_code or EXIT_FAILED
-        if stopped:
-            break
+    except Interrupted:
+        stopped = "interrupted"
+        exit_code = EXIT_INTERRUPTED
+    (config.state / STOP_REQUEST).unlink(missing_ok=True)
     summary = plan(config, recordings)
     ready_ids = {r["recording_id"] for r in summary["recordings"] if r["ready"]}
     ready = [r for r in recordings if r.rid in ready_ids]
@@ -627,7 +684,9 @@ def _run_locked(config: IntakeConfig, journal: Journal, max_hours: float | None,
 
 def render_markdown(status: Mapping[str, Any], summary: Mapping[str, Any]) -> str:
     stopped = {"low_disk": "ディスクの空きが足りないので途中で止めました",
-               "time_budget": "決めた時間を過ぎたので途中で止めました"}
+               "time_budget": "決めた時間を過ぎたので途中で止めました",
+               "stop_requested": "止める依頼があったので途中で止めました",
+               "interrupted": "止める合図を受けたので、動いていた段階を止めました"}
     lines = [f"# 自動取り込み {status.get('finished_at', '')}", ""]
     lines.append(stopped.get(str(status.get("state")), "最後まで進みました") + "。")
     lines += ["", f"- 対象の録画: {len(summary['recordings'])} 本"
@@ -786,13 +845,14 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("plan", "run", "status", "launchd", "stage"):
+    for name in ("plan", "run", "status", "stop", "launchd", "stage"):
         command = sub.add_parser(name)
         command.add_argument("--config", type=Path, required=True)
         if name == "run":
             command.add_argument("--max-hours", type=float)
             command.add_argument("--cycle", choices=("auto", "always", "never"),
                                  default="auto")
+            command.add_argument("--stages", help="comma-separated stages to start")
         if name == "launchd":
             command.add_argument("--hour", type=int, default=3)
             command.add_argument("--minute", type=int, default=0)
@@ -808,6 +868,9 @@ def main(argv: list[str] | None = None) -> int:
     config = IntakeConfig.load(args.config)
     if args.command == "stage":
         return execute_builtin(config, args.recording, args.stage)
+    if args.command == "stop":
+        print(request_stop(config))
+        return 0
     if args.command == "status":
         path = config.state / "status.json"
         print(path.read_text(encoding="utf-8") if path.exists() else "{}")
@@ -816,7 +879,8 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(plan(config, admitted(config, open_catalog(config))),
                          ensure_ascii=False, indent=1))
         return 0
-    return run(config, max_hours=args.max_hours, cycle=args.cycle)
+    return run(config, max_hours=args.max_hours, cycle=args.cycle,
+               only_stages=args.stages.split(",") if args.stages else None)
 
 
 if __name__ == "__main__":

@@ -360,3 +360,58 @@ def test_builtin_supplement_is_kept_only_when_complete(tmp_path: Path, monkeypat
     assert intake.execute_builtin(config, "r1", "spike_icon") == 2
     assert not (tmp_path / "runs" / "r1" / "spike_icon_PRIVATE.json").exists()
     assert not (tmp_path / "runs" / "r1" / "spike_icon_PRIVATE.partial.json").exists()
+
+
+def test_stop_request_ends_the_run_before_the_next_stage(tmp_path: Path, monkeypatch) -> None:
+    config = _config(tmp_path, [_write_stage("a", "{run}/a.txt"),
+                                _write_stage("b", "{run}/b.txt")])
+    original = intake.run_stage
+
+    def stage_then_ask_to_stop(config, recording, stage, journal):  # type: ignore[no-untyped-def]
+        done = original(config, recording, stage, journal)
+        intake.request_stop(config)
+        return done
+
+    monkeypatch.setattr(intake, "run_stage", stage_then_ask_to_stop)
+    assert intake.run(config, catalog=FakeCatalog([_row("r1")])) == intake.EXIT_OK
+    assert (tmp_path / "runs" / "r1" / "a.txt").exists()
+    assert not (tmp_path / "runs" / "r1" / "b.txt").exists()
+    state = tmp_path / "ws" / "intake"
+    assert json.loads((state / "status.json").read_text(encoding="utf-8"))["state"] == \
+        "stop_requested"
+    assert not (state / intake.STOP_REQUEST).exists()  # the next run goes on
+    monkeypatch.setattr(intake, "run_stage", original)
+    assert intake.run(config, catalog=FakeCatalog([_row("r1")])) == intake.EXIT_OK
+    assert (tmp_path / "runs" / "r1" / "b.txt").exists()
+
+
+def test_only_the_named_stages_start(tmp_path: Path) -> None:
+    config = _config(tmp_path, [_write_stage("a", "{run}/a.txt"),
+                                _write_stage("b", "{run}/b.txt")])
+    with pytest.raises(intake.IntakeError, match="Unknown stages"):
+        intake.run(config, catalog=FakeCatalog([_row("r1")]), only_stages=["c"])
+    assert intake.run(config, catalog=FakeCatalog([_row("r1"), _row("r2", order=1)]),
+                      only_stages=["b"]) == intake.EXIT_OK
+    for rid in ("r1", "r2"):
+        assert (tmp_path / "runs" / rid / "b.txt").exists()
+        assert not (tmp_path / "runs" / rid / "a.txt").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+def test_sigterm_stops_the_running_stage_without_counting_a_failure(tmp_path: Path) -> None:
+    signal_parent = ("import os, signal, time\n"
+                     "os.kill(os.getppid(), signal.SIGTERM)\n"
+                     "time.sleep(30)\n")
+    config = _config(tmp_path, [
+        {"name": "slow", "outputs": ["{run}/slow.txt"],
+         "command": ["{python}", "-c", signal_parent]},
+        _write_stage("next", "{run}/next.txt")])
+    assert intake.run(config, catalog=FakeCatalog([_row("r1")])) == intake.EXIT_INTERRUPTED
+    assert not (tmp_path / "runs" / "r1" / "intake" / "slow.failed.json").exists()
+    assert not (tmp_path / "runs" / "r1" / "next.txt").exists()
+    state = tmp_path / "ws" / "intake"
+    assert json.loads((state / "status.json").read_text(encoding="utf-8"))["state"] == \
+        "interrupted"
+    assert not (state / "lock.json").exists()
+    log = (state / "stage_logs" / "r1.slow.log").read_text(encoding="utf-8")
+    assert "interrupted" in log
