@@ -13,7 +13,6 @@ import hashlib
 import json
 import math
 import multiprocessing
-import shutil
 import struct
 import subprocess
 import time
@@ -37,6 +36,7 @@ from .checkpoint import ObservationCheckpoint
 from .evidence import digest, freeze_native_sample, is_sha, native_time
 from .game import DevelopmentGameTimeline, observation, round_number_summary
 from .match_observer import ProfileHudObserver
+from .media_tools import media_tool
 from .replay import SourcePolicy, file_sha, peak_rss_mib, read_json, write_private
 
 
@@ -436,8 +436,12 @@ def run_match(
     evidence_continuity: bool = False,
     admission_purpose: str = "development_analysis",
     workers: int = 1,
+    progress: Callable[[float], None] | None = None,
 ) -> dict[str, Any]:
-    """``workers`` above 1 reads frames in that many processes, with the same result."""
+    """``workers`` above 1 reads frames in that many processes, with the same result.
+
+    ``progress`` receives the share of the recording read so far.
+    """
     began = time.perf_counter()
     if type(workers) is not int or not 1 <= workers <= 32:
         raise ValueError("Between 1 and 32 reader processes required")
@@ -496,7 +500,7 @@ def run_match(
     video = Path(source["managed_path"])
     if _sha256(video) != source["source_sha256"]:
         raise ValueError("Source bytes changed")
-    ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
+    ffmpeg, ffprobe = media_tool("ffmpeg"), media_tool("ffprobe")
     if not ffmpeg or not ffprobe:
         raise ValueError("FFmpeg and ffprobe required")
     proc = subprocess.run(
@@ -824,6 +828,9 @@ def run_match(
                         path.chmod(0o600)
                         item["path"] = str(path)
                     pending.append(item)
+                    if progress is not None and name == "coarse":
+                        read = (len(cached_rows) + len(pending)) * coarse_seconds / limit
+                        progress(min(1.0, float(read)))
                     if checkpoint is not None and len(pending) % CHECKPOINT_FLUSH_POINTS == 0:
                         observed_ticks = decoded_source_ticks(
                             log_path.read_text(encoding="utf-8"), base

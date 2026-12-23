@@ -32,6 +32,7 @@
 | `cache\ai\` | 検証済みAI結果JSONのcache。画像やAPI keyを保存する目的ではありません。 |
 | `logs\` | rotation log。 |
 | `temp\` | 一時処理data。既定では解析後に削除する設定です。 |
+| `timeline-work\<match-id>\` | 共通タイムライン（試験中）の途中の画像と計測値（38分の録画で数GB）。解析が終わると削除します。中断した解析の分は、再開のために残り、履歴を削除すると消えます。 |
 | `visual-semantic-budget.sqlite` | Semantic Visionを利用する場合のcall/result budget状態。 |
 
 `settings.json` は標準SettingsStore（既定では `%LOCALAPPDATA%\\ValorantAICoach\\settings.json`）に残り、そこに設定された `data_dir` をDB、clip、match/evidence、cache、log、temp等のruntime保存先として使用します。

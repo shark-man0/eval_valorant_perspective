@@ -28,6 +28,7 @@ class UiSettings:
     unedited_input_contract_path: str = ""
     native_png_budget_mb: int = 8192
     hud_template_profile_path: str = ""
+    timeline_assets_path: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +104,8 @@ class MatchResultView:
     display_evaluations: tuple[EvaluationView, ...] | None = None
     match_aggregation: dict[str, Any] | None = None
     match_aggregation_error: str | None = None
+    # Made by the shared-timeline analysis, whose results are not independently confirmed.
+    experimental: bool = False
 
 
 __all__ = [

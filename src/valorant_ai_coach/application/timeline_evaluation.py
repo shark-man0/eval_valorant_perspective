@@ -749,12 +749,23 @@ def _apply_confidence_floor(analysis: RoundAnalysis, validator: SchemaValidator)
     return replace(analysis, output=output)
 
 
-def evaluate_timeline(
+@dataclass(frozen=True, slots=True)
+class PreparedTimeline:
+    """The Round Packages of a timeline before any rule or coach has seen them."""
+
+    rounds: tuple[TimelineRound, ...]
+    packages: tuple[dict[str, Any], ...]
+    conflicts: tuple[dict[str, Any], ...]
+    promotion: PromotionResult | None
+    # What each formal promotion did, under the field names of ``TimelineEvaluation``.
+    reports: dict[str, dict[str, Any] | None]
+
+
+def prepare_timeline(
     bundle: Mapping[str, Any],
     *,
     match_id: str,
     source_video: Mapping[str, Any],
-    analyzer: RoundAnalyzer | None = None,
     fact_provider: FactProvider | None = None,
     promoter: TimelinePromoter | None = None,
     second_features: tuple[Sequence[Any], str | None] | None = None,
@@ -768,14 +779,14 @@ def evaluate_timeline(
     enemy_observation_promoter: ReviewedEnemyPromoter | None = None,
     ally_entry_promoter: ReviewedAllyEntryPromoter | None = None,
     lurk_context_promoter: ReviewedLurkPromoter | None = None,
-) -> TimelineEvaluation:
+) -> PreparedTimeline:
+    """Segment the timeline into Rounds and promote its formal Events and Facts."""
     _require_development_bundle(bundle)
     if not _SAFE_ID.match(match_id):
         raise TimelineEvaluationError(
             "match_idには英数字・ハイフン・アンダースコアだけを使用できます"
         )
     rounds, conflicts = segment_rounds(bundle)
-    engine = analyzer or default_round_analyzer()
     promotion: PromotionResult | None = None
     view: TimelineView | None = None
     feature_report: dict[str, Any] | None = None
@@ -853,6 +864,55 @@ def evaluate_timeline(
         for item in rounds
     )
     _require_single_membership(packages)
+    return PreparedTimeline(rounds, packages, tuple(conflicts), promotion, {
+        "second_features": feature_report,
+        "spike_plant": plant_report,
+        "save_context": save_report,
+        "map_position": map_report,
+        "enemy_observations": enemy_report,
+        "ally_entries": ally_report,
+        "lurk_context": lurk_report,
+    })
+
+
+def evaluate_timeline(
+    bundle: Mapping[str, Any],
+    *,
+    match_id: str,
+    source_video: Mapping[str, Any],
+    analyzer: RoundAnalyzer | None = None,
+    fact_provider: FactProvider | None = None,
+    promoter: TimelinePromoter | None = None,
+    second_features: tuple[Sequence[Any], str | None] | None = None,
+    frame_refs: Mapping[float, str] | None = None,
+    motion_frames: Sequence[Any] | None = None,
+    spike_plants: tuple[Sequence[Any], str | None] | None = None,
+    spike_plant_policy: Path | None = None,
+    spike_audio_cues: bool = False,
+    save_economy_context: bool = False,
+    map_position_promoter: FormalMapPositionPromoter | None = None,
+    enemy_observation_promoter: ReviewedEnemyPromoter | None = None,
+    ally_entry_promoter: ReviewedAllyEntryPromoter | None = None,
+    lurk_context_promoter: ReviewedLurkPromoter | None = None,
+) -> TimelineEvaluation:
+    prepared = prepare_timeline(
+        bundle, match_id=match_id, source_video=source_video,
+        fact_provider=fact_provider,
+        promoter=promoter,
+        second_features=second_features,
+        frame_refs=frame_refs,
+        motion_frames=motion_frames,
+        spike_plants=spike_plants,
+        spike_plant_policy=spike_plant_policy,
+        spike_audio_cues=spike_audio_cues,
+        save_economy_context=save_economy_context,
+        map_position_promoter=map_position_promoter,
+        enemy_observation_promoter=enemy_observation_promoter,
+        ally_entry_promoter=ally_entry_promoter,
+        lurk_context_promoter=lurk_context_promoter,
+    )
+    engine = analyzer or default_round_analyzer()
+    rounds, packages = prepared.rounds, prepared.packages
     analyses = tuple(
         _apply_confidence_floor(engine.analyze(package), engine.validator)
         for package in packages
@@ -879,16 +939,10 @@ def evaluate_timeline(
         aggregation=aggregation,
         round_timelines=tuple(round_timeline_summary(bundle, item) for item in rounds),
         unsegmented_seconds=len(bundle["seconds"]) - len(covered),
-        conflicts=conflicts,
+        conflicts=prepared.conflicts,
         rule_candidates=candidates,
-        promotion=promotion,
-        second_features=feature_report,
-        spike_plant=plant_report,
-        save_context=save_report,
-        map_position=map_report,
-        enemy_observations=enemy_report,
-        ally_entries=ally_report,
-        lurk_context=lurk_report,
+        promotion=prepared.promotion,
+        **prepared.reports,
     )
 
 

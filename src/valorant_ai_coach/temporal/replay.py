@@ -44,11 +44,18 @@ def write_private(path: Path, value: Any) -> None:
         stream.write("\n")
 
 
-ADMISSION_PURPOSES: tuple[str, ...] = ("development_analysis", "qualification", "final_evaluation")
+ADMISSION_PURPOSES: tuple[str, ...] = (
+    "development_analysis", "qualification", "final_evaluation", "personal_analysis",
+)
 EVALUATION_EXPOSURE = {
     "qualification": "INDEPENDENT_QUALIFICATION",
     "final_evaluation": "INDEPENDENT_FINAL_EVALUATION",
 }
+
+
+def personal_source_id(source_sha256: str) -> str:
+    """Name of a recording that the user analyses in the application."""
+    return f"personal-{source_sha256[:16]}"
 
 
 class SourcePolicy:
@@ -60,6 +67,10 @@ class SourcePolicy:
     recordings opened for that purpose and never exposed otherwise, and the policy
     file must name the same purpose, so an evaluation policy cannot be fed to a
     development command (or the reverse).
+
+    ``personal_analysis`` is the application analysing the user's own recording. Its
+    policy names one recording and no catalog, so its outputs are accepted by no
+    development or evaluation command: they never become labelled or measured data.
     """
 
     def __init__(self, policy: dict[str, Any], purpose: str = "development_analysis") -> None:
@@ -69,6 +80,9 @@ class SourcePolicy:
         if policy.get("purpose", "development_analysis") != purpose:
             raise ValueError("Policy purpose differs from the caller's admission purpose")
         self.purpose = purpose
+        if purpose == "personal_analysis":
+            self._from_personal_recording(policy)
+            return
         if "catalog" in policy:
             self._from_catalog(policy)
             return
@@ -115,6 +129,25 @@ class SourcePolicy:
         self.catalog_checked = catalog is not None
         if catalog is not None:
             check_allowlist(catalog, self.allowed.values())
+
+    def _from_personal_recording(self, policy: dict[str, Any]) -> None:
+        if set(policy) != {"purpose", "recording"}:
+            raise ValueError("A personal analysis names one recording and nothing else")
+        recording = policy["recording"]
+        source_sha256, identifier = recording["source_sha256"], recording["source_id"]
+        if not is_sha(source_sha256) or identifier != personal_source_id(source_sha256):
+            raise ValueError("Personal recording identity required")
+        self.catalog_checked = False
+        self.allowed = {source_sha256: {
+            "video_id": identifier,
+            "source_sha256": source_sha256,
+            "physical_match_id": identifier,
+            "managed_path": recording["path"],
+            "status": "accepted",
+            "split": "PERSONAL",
+            "exposure": "PERSONAL",
+        }}
+        self.manifest_sha = self.allocation_sha = digest([source_sha256, "PERSONAL"])
 
     def _from_catalog(self, policy: dict[str, Any]) -> None:
         """Admission from the recording catalog (#62), the single source of truth.

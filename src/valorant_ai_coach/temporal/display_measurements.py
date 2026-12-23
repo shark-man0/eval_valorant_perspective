@@ -47,6 +47,7 @@ def _batches(samples: list[Sample]) -> list[list[Sample]]:
 
 def measure_samples(
     video: Path, samples: list[Sample], measures: dict[str, Measure], *, workers: int,
+    progress: Callable[[float], None] | None = None,
 ) -> tuple[dict[str, list[tuple[Sample, dict[str, Any]]]], int]:
     """Every measurement of every pixel-identical sample, and the number of the others."""
     if workers < 1:
@@ -73,8 +74,12 @@ def measure_samples(
     measured: dict[str, list[tuple[Sample, dict[str, Any]]]] = {name: [] for name in measures}
     not_identical = 0
     with ThreadPoolExecutor(max_workers=workers) as pool:
+        read = 0
         for rows, missing_count in ordered(pool):
             not_identical += missing_count
+            read += len(rows) + missing_count
+            if progress is not None:
+                progress(read / len(samples))
             for sample, values in rows:
                 for name, value in values.items():
                     measured[name].append((sample, value))
@@ -83,7 +88,7 @@ def measure_samples(
 
 def write_supplements(
     *, video: Path, timeline: Path, references: dict[str, Path], outputs: dict[str, Path],
-    workers: int | None = None,
+    workers: int | None = None, progress: Callable[[float], None] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Write the supplements named in ``outputs``; each equals that of its own command."""
     if not outputs or set(outputs) - {"camera_panel", "spike_icon", "decimal_timer"}:
@@ -112,7 +117,7 @@ def write_supplements(
     }
     measured, not_identical = measure_samples(
         video, list(samples.values()), {name: measures[name] for name in outputs},
-        workers=default_workers() if workers is None else workers)
+        workers=default_workers() if workers is None else workers, progress=progress)
     if not all(measured.values()):
         # An empty supplement would read as "never shown in the whole match".
         raise ValueError(f"No sample could be measured: {not_identical} of {len(samples)} "

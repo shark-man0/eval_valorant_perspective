@@ -31,7 +31,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import shutil
 import subprocess
 import tempfile
 from collections.abc import Iterator
@@ -49,6 +48,7 @@ from ..video.service import _subprocess_environment
 from .evidence import digest, freeze_native_sample
 from .game import observation
 from .match import _native_audit_batches, _pts_expression, png_frames
+from .media_tools import media_tool
 
 VERSION = "development_camera_panel_v1"
 REFERENCE_SIZE = (1920, 1080)
@@ -518,7 +518,7 @@ def decode_samples(
         wanted.setdefault(int(sample["native_pts_tick"]), []).append(sample)
     if not wanted:
         return
-    ffmpeg = shutil.which("ffmpeg")
+    ffmpeg = media_tool("ffmpeg")
     if not ffmpeg:
         raise ValueError("FFmpeg required for the native decode")
     for batch in _native_audit_batches(sorted(wanted), NATIVE_TIME_BASE):

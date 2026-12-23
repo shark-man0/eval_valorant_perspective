@@ -1,5 +1,8 @@
 # -*- mode: python ; coding: utf-8 -*-
+import ast
 from pathlib import Path
+
+from PyInstaller.utils.hooks import collect_submodules
 
 project = Path(SPECPATH)
 datas = []
@@ -75,12 +78,30 @@ add_file(
     "runtime/mock_cases/TC-029",
 )
 
+# The timeline analysis names its screen readers in a private configuration, and those
+# import ``scripts.diagnostics`` from the map_worker folder: the analysis sees neither.
+def script_imports(directory: str) -> set[str]:
+    names = set()
+    for source in (project / directory).rglob("*.py"):
+        for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                names.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                names.add(node.module)
+    return {name for name in names if name.split(".")[0] not in {"scripts", "tests"}}
+
+
+timeline_imports = sorted(
+    set(collect_submodules("valorant_ai_coach.temporal"))
+    | script_imports("scripts/diagnostics") | script_imports("scripts/temporal_gt")
+)
+
 a = Analysis(
     [str(project / "src" / "valorant_ai_coach" / "main.py")],
     pathex=[str(project / "src")],
     binaries=[],
     datas=datas,
-    hiddenimports=["keyring.backends.Windows", "keyring.backends.fail"],
+    hiddenimports=["keyring.backends.Windows", "keyring.backends.fail", *timeline_imports],
     hookspath=[],
     runtime_hooks=[],
     excludes=["mypy", "pytest", "_pytest", "ruff"],

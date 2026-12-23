@@ -267,13 +267,40 @@ def run_recording(
     uses the same function, so both routes build the timeline in one way. ``workers``
     (default: up to 4) changes the speed only, not the result.
     """
+    record = catalog.state.recordings[recording_id]
+    earlier = next((run for run in reuse_acquisitions or []
+                    if (run / recording_id / "recording_done_PRIVATE.json").exists()), None)
+    location = record.locations.get("managed") or record.locations.get("original")
+    return build_timeline(
+        work, video=catalog.local_path(location["path"]), recording_id=recording_id,
+        source_sha256=record.source_sha256, purpose=purpose, options=options, policy=policy,
+        reader_config=reader_config, references=references, earlier=earlier, step=step,
+        workers=workers,
+    )
+
+
+def build_timeline(
+    work: Path, *, video: Path, recording_id: str, source_sha256: str, purpose: str,
+    options: dict[str, Any], policy: dict[str, Any], reader_config: Path,
+    references: dict[str, Path], earlier: Path | None = None,
+    step: Callable[[str], AbstractContextManager[None]] = _untimed,
+    workers: int | None = None,
+    progress: Callable[[str, float], None] | None = None,
+) -> dict[str, Any]:
+    """``run_recording`` for a named video file; ``policy`` must admit it for ``purpose``.
+
+    The application analyses the user's own recording through this function, without a
+    catalog. ``progress`` receives a step name and the share of that step done so far.
+    """
     from . import display_measurements
     from .application import export_application
     from .match import run_match
     from .screen_cues import ScreenCueObserver
 
+    def advance(name: str) -> Callable[[float], None] | None:
+        return None if progress is None else lambda share: progress(name, share)
+
     workers = display_measurements.default_workers() if workers is None else workers
-    record = catalog.state.recordings[recording_id]
     policy_path = work / "policy_PRIVATE.json"
     if policy_path.exists():
         if read_json(policy_path) != policy:
@@ -283,11 +310,9 @@ def run_recording(
     started_at = datetime.now(UTC).isoformat()
     acquisition = work / "acquisition"
     reused = None
-    earlier = next((run for run in reuse_acquisitions or []
-                    if (run / recording_id / "recording_done_PRIVATE.json").exists()), None)
     if not (acquisition / "completion_PRIVATE.json").exists() and earlier is not None:
         _set_aside(acquisition)
-        reused = _reuse_acquisition(earlier, recording_id, record.source_sha256, acquisition)
+        reused = _reuse_acquisition(earlier, recording_id, source_sha256, acquisition)
     if not (acquisition / "completion_PRIVATE.json").exists():
         _set_aside(acquisition)
         with step("acquisition"):
@@ -315,9 +340,8 @@ def run_recording(
                 checkpoint_dir=work / "checkpoint",
                 admission_purpose=purpose,
                 workers=workers,
+                progress=advance("acquisition"),
             )
-    location = record.locations.get("managed") or record.locations.get("original")
-    video = catalog.local_path(location["path"])
     camera = work / "camera_panel_PRIVATE.json"
     spike = work / "spike_icon_PRIVATE.json"
     decimal = work / "decimal_timer_PRIVATE.json"
@@ -335,6 +359,7 @@ def run_recording(
         display_measurements.write_supplements(
             video=video, timeline=acquisition / "timeline_PRIVATE.json",
             references=references, outputs=outputs, workers=workers,
+            progress=advance("display_measurements"),
         )
     supplements = list(outputs.values())
     with step("export"):
@@ -364,7 +389,7 @@ def run_recording(
         ]
     result = {
         "recording_id": recording_id,
-        "source_sha256": record.source_sha256,
+        "source_sha256": source_sha256,
         "started_at": started_at,
         "finished_at": datetime.now(UTC).isoformat(),
         "output_sha256s": manifest["output_sha256s"],

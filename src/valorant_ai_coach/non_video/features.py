@@ -191,7 +191,9 @@ class NonVideoFeatures:
     def statistics(self, *, start: str = "", end: str = "", rule: str = "",
                    category_rules: tuple[str, ...] = ()) -> dict[str, Any]:
         """Aggregate in SQL: bounded memory even with thousands of saved evaluations."""
-        predicates: list[str] = []
+        # Results of the experimental analysis are not confirmed, so they are not counted.
+        confirmed = "json_extract({}metadata_json,'$.analysis_origin') IS NULL"
+        predicates: list[str] = [confirmed.format("m.")]
         params: list[Any] = []
         if start:
             predicates.append("m.created_at>=?")
@@ -209,7 +211,7 @@ class NonVideoFeatures:
             params.extend(category_rules)
         base = (
             " FROM evaluations e JOIN matches m ON e.match_id=m.match_id"
-            + (" WHERE " + " AND ".join(predicates) if predicates else "")
+            " WHERE " + " AND ".join(predicates)
         )
         with self._connect() as db:
             count_rows = db.execute(
@@ -224,7 +226,7 @@ class NonVideoFeatures:
                 "SELECT substr(m.created_at,1,10) as day,COUNT(*) as amount" + base +
                 " GROUP BY substr(m.created_at,1,10)", params
             ).fetchall()
-            improve_base = base + (" AND " if predicates else " WHERE ") + "e.label='improve'"
+            improve_base = base + " AND e.label='improve'"
             improve_rows = db.execute(
                 "SELECT e.primary_rule_id,COUNT(*) as amount" + improve_base +
                 " GROUP BY e.primary_rule_id", params
@@ -234,7 +236,7 @@ class NonVideoFeatures:
             ).fetchall()
             matches = db.execute(
                 "SELECT match_id,status FROM matches WHERE "
-                "(?='' OR created_at>=?) AND (?='' OR created_at<?)",
+                "(?='' OR created_at>=?) AND (?='' OR created_at<?) AND " + confirmed.format(""),
                 (start, start, end, end),
             ).fetchall()
         labels = {row["label"]: int(row["amount"]) for row in count_rows}
