@@ -2,8 +2,6 @@
 import ast
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_submodules
-
 project = Path(SPECPATH)
 datas = []
 
@@ -92,7 +90,11 @@ def script_imports(directory: str) -> set[str]:
 
 
 timeline_imports = sorted(
-    set(collect_submodules("valorant_ai_coach.temporal"))
+    {
+        ".".join(source.relative_to(project / "src").with_suffix("").parts)
+        for source in (project / "src/valorant_ai_coach/temporal").rglob("*.py")
+        if source.name != "__init__.py"
+    }
     | script_imports("scripts/diagnostics") | script_imports("scripts/temporal_gt")
 )
 
