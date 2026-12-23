@@ -28,7 +28,8 @@ import gzip
 import hashlib
 import json
 import shutil
-import tempfile
+import signal
+import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
@@ -196,15 +197,28 @@ class ExportRunner:
                 and (self.runs / rid / "acquisition" / "completion_PRIVATE.json").exists())
 
     def __call__(self, rid: str, output: Path) -> Path:
-        from valorant_ai_coach.temporal.application import export_application
-
         source = self.timeline(rid)
         if source is None:
             raise FileNotFoundError(f"{rid}: no saved acquisition")
-        with tempfile.TemporaryDirectory() as tmp, _remembered_digests():
+        # The unpacked timeline (about 1 GB) sits beside ``output`` rather than in
+        # the system temporary folder, so a worker stopped part way leaves it where
+        # the next attempt at the same export removes it.
+        scratch = output.with_name(output.name + ".tmp")
+        shutil.rmtree(scratch, ignore_errors=True)
+        scratch.mkdir(parents=True)
+        try:
+            self._export(rid, source, scratch, output)
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+        return output / "timeline_1s_PRIVATE.csv"
+
+    def _export(self, rid: str, source: Path, scratch: Path, output: Path) -> None:
+        from valorant_ai_coach.temporal.application import export_application
+
+        with _remembered_digests():
             timeline = source
             if source.suffix == ".gz":
-                timeline = Path(tmp) / "timeline_PRIVATE.json"
+                timeline = scratch / "timeline_PRIVATE.json"
                 with gzip.open(source, mode="rb") as src, timeline.open("wb") as dst:
                     shutil.copyfileobj(src, dst)
             supplements = [path for name in SUPPLEMENTS
@@ -223,7 +237,19 @@ class ExportRunner:
                 practical_visual_state=EXPORT_OPTIONS["practical_visual_state"],
                 evidence_continuity=EXPORT_OPTIONS["evidence_continuity"],
                 measured_view_precedence=EXPORT_OPTIONS["measured_view_precedence"])
-        return output / "timeline_1s_PRIVATE.csv"
+
+
+def _exit_on_terminate() -> None:
+    """Pool worker start-up: turn SIGTERM into ``SystemExit``.
+
+    Stopping a run sends SIGTERM to every process. By default that ends a worker at
+    once, skipping ``finally`` blocks; exiting through ``SystemExit`` lets the
+    export remove its scratch folder on the way out.
+    """
+    def leave(signum: int, frame: object) -> None:
+        sys.exit(128 + signum)
+
+    signal.signal(signal.SIGTERM, leave)
 
 
 def _export_one(runner: Runner, space: ParameterSpace, values: dict[str, Any], rid: str,
@@ -322,7 +348,8 @@ class TemporalThresholdTask(Task):
         full = dict(self.space.normalise(values))
         if self._pool is None:
             # Kept for the whole run so each worker hashes a recording only once.
-            self._pool = ProcessPoolExecutor(max_workers=self.workers)
+            self._pool = ProcessPoolExecutor(max_workers=self.workers,
+                                             initializer=_exit_on_terminate)
             atexit.register(self._pool.shutdown)
         jobs = [self._pool.submit(_export_one, self.runner, self.space, full, rid,
                                   self._folder(rid, values)) for rid in missing]
