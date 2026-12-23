@@ -95,6 +95,17 @@ def test_the_same_reading_again_and_again_is_one_fact() -> None:
     ]
 
 
+def test_a_second_at_which_the_value_was_not_read_splits_a_run() -> None:
+    facts = [_fact(n, "weapon", "Vandal", t) for n, t in enumerate((10.0, 12.0, 16.0), 1)]
+    snapshots = [{"time_sec": t, "weapon": "Vandal"} for t in (10.0, 12.0, 16.0)]
+    whole = _remote(deterministic_facts=facts, state_snapshots=snapshots)
+    assert [f["last_time_sec"] for f in whole["deterministic_facts"]] == [16.0]
+    snapshots.append({"time_sec": 14.0, "weapon": None})
+    split = _remote(deterministic_facts=facts, state_snapshots=snapshots)
+    assert [(f["time_sec"], f.get("last_time_sec")) for f in split["deterministic_facts"]] == [
+        (10.0, 12.0), (16.0, None)]
+
+
 def test_an_unknown_reading_ends_a_run_and_cited_facts_stay_on_their_own() -> None:
     facts = [_fact(1, "side", "attack", 10.0), _fact(2, "side", "unknown", 12.0),
              _fact(3, "side", "attack", 14.0), _fact(4, "side", "attack", 16.0),

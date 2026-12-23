@@ -96,7 +96,7 @@ def remote_package(
         or float(event["time_sec"]) not in snapshot_times
         or str(event["event_id"]) in cited
     ]
-    package["deterministic_facts"] = _merged_facts(facts, keep_fact_ids)
+    package["deterministic_facts"] = _merged_facts(facts, keep_fact_ids, snapshot_times)
     frames = round_package.get("frames", [])
     package["frames"] = [
         {"time_sec": round(float(frames[index]["time_sec"]), 3)}
@@ -144,15 +144,25 @@ def _floor(value: Any) -> Any:
 
 
 def _merged_facts(
-    facts: Sequence[Mapping[str, Any]], keep_fact_ids: Collection[str]
+    facts: Sequence[Mapping[str, Any]], keep_fact_ids: Collection[str],
+    snapshot_times: Collection[float],
 ) -> list[dict[str, Any]]:
     """The Facts, one entry for a value that was read again and again.
 
     A Fact read at a single second joins the entry of its key when that entry is the
     key's latest, holds the same value and was read a short while before: over a longer
-    gap (a view change, or seconds outside the analysed windows) nothing is known. The
-    entry keeps the first ``fact_id``, which the output may cite, and the lowest confidence.
+    gap (a view change, or seconds outside the analysed windows) nothing is known. Neither
+    is it when a snapshot in between has no Fact of the key: the value was not read there,
+    and no Fact says so. The entry keeps the first ``fact_id``,
+    which the output may cite, and the lowest confidence.
     """
+    read_at: dict[str, set[float]] = {}
+    for fact in facts:
+        if fact.get("time_sec") is not None:
+            read_at.setdefault(str(fact["key"]), set()).add(float(fact["time_sec"]))
+    unread = {
+        key: sorted(set(snapshot_times) - times) for key, times in read_at.items()
+    }
     merged: list[dict[str, Any]] = []
     latest: dict[str, tuple[dict[str, Any], Any]] = {}
     for fact in facts:
@@ -182,6 +192,10 @@ def _merged_facts(
             and 0 <= float(time_sec) - float(
                 previous[0].get("last_time_sec", previous[0]["time_sec"])
             ) <= _MAX_READING_GAP_SEC
+            and not any(
+                float(previous[0].get("last_time_sec", previous[0]["time_sec"]))
+                < second < float(time_sec) for second in unread[key]
+            )
         ):
             previous[0]["last_time_sec"] = entry["time_sec"]
             previous[0]["confidence"] = min(previous[0]["confidence"], entry["confidence"])

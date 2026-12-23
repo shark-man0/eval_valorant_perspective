@@ -23,9 +23,9 @@ from valorant_ai_coach.schema_validation import (
 
 LOGGER = logging.getLogger(__name__)
 
-# Every further call sends the Round and its images again, so the limit lies above what a
-# Round usually has (at most 13 in the recording that was checked).
-MAX_RULES_PER_CALL = 16
+# Every further call sends the Round and its images again, so the limit lies above what most
+# Rounds have (345 of 371 in the 25 measured recordings have at most 20 candidates).
+MAX_RULES_PER_CALL = 20
 
 SYSTEM_INSTRUCTIONS = """あなたはVALORANTのプレイレビューAIです。
 入力されたRound Packageは観測事実であり、候補ルールだけを評価してください。

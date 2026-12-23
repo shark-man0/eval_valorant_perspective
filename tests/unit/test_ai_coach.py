@@ -150,8 +150,8 @@ def test_no_candidates_returns_no_evaluations_without_api_call() -> None:
 
 def test_more_candidates_than_one_call_takes_are_rejected() -> None:
     client = FakeClient([])
-    with pytest.raises(ValueError, match="最大16件"):
-        coach(client).evaluate(package(), [f"R-{index:02d}" for index in range(17)])
+    with pytest.raises(ValueError, match="最大20件"):
+        coach(client).evaluate(package(), [f"R-{index:02d}" for index in range(21)])
 
 
 def test_binding_deterministic_decision_is_sent_and_enforced() -> None:

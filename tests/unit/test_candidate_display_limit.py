@@ -67,15 +67,15 @@ def test_more_candidates_than_one_call_takes_are_judged_in_batches_in_ranked_ord
         {},
         ids,
         frame_paths=[],
-        deterministic_decisions={"R-00": {}, "R-17": {}},
+        deterministic_decisions={"R-00": {}, "R-21": {}},
         analysis_scopes={rule_id: {} for rule_id in ids},
         cancel_event=None,
     )
-    assert [len(call[0]) for call in coach.calls] == [16, 14]
+    assert [len(call[0]) for call in coach.calls] == [20, 10]
     assert all(len(call[0]) <= COACH_RULES_PER_CALL for call in coach.calls)
     # Each call carries only its own rules' decisions and scopes.
-    assert coach.calls[0][1] == {"R-00"} and coach.calls[1][1] == {"R-17"}
-    assert coach.calls[1][2] == set(ids[16:])
+    assert coach.calls[0][1] == {"R-00"} and coach.calls[1][1] == {"R-21"}
+    assert coach.calls[1][2] == set(ids[20:])
     assert [item["primary_rule_id"] for item in output["evaluations"]] == ids
     assert output["analysis_id"] == "a-1"
     assert [call["uncovered_rule_ids"] for call in calls] == [[], []]
@@ -111,7 +111,7 @@ def test_the_same_rule_from_two_calls_is_refused() -> None:
     analyzer = _analyzer(RecordingCoach(evaluations=lambda batch: [{"primary_rule_id": batch[0]}]))
     # Distinct primaries per call are fine ...
     output, _ = _run(analyzer, IDS)
-    assert [e["primary_rule_id"] for e in output["evaluations"]] == ["R-00", "R-16"]
+    assert [e["primary_rule_id"] for e in output["evaluations"]] == ["R-00", "R-20"]
     # ... but a primary repeated in a later call is not (a coach ignoring its batch).
     analyzer.coach = RecordingCoach(evaluations=lambda batch: [{"primary_rule_id": "R-00"}])
     with pytest.raises(ContractValidationError):
@@ -123,8 +123,8 @@ def test_a_candidate_no_evaluation_names_is_reported_not_filled() -> None:
         return [{"primary_rule_id": rule_id} for rule_id in batch[1:]]
 
     output, calls = _run(_analyzer(RecordingCoach(evaluations=partial)), IDS)
-    assert [call["uncovered_rule_ids"] for call in calls] == [["R-00"], ["R-16"]]
-    assert {e["primary_rule_id"] for e in output["evaluations"]}.isdisjoint({"R-00", "R-16"})
+    assert [call["uncovered_rule_ids"] for call in calls] == [["R-00"], ["R-20"]]
+    assert {e["primary_rule_id"] for e in output["evaluations"]}.isdisjoint({"R-00", "R-20"})
 
 
 def _view(rule_id: str, label: str, round_no: int | None) -> EvaluationView:
