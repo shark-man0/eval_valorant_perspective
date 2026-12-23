@@ -991,3 +991,20 @@ def test_a_count_above_the_magazine_size_is_not_a_reading():
     assert _shots(result) == [] and report.rejected["ammo_above_magazine_size"] == 1
     result, _ = augment(_ammo_bundle(readings), records(140, lambda s: (5, 5)))
     assert [s["attributes"]["rounds_fired"] for s in _shots(result)] == [2]
+
+
+@pytest.mark.parametrize(("reserve", "warned"), [(50, False), (None, True)])
+def test_missing_reserve_readings_are_reported(tmp_path: Path, caplog, reserve, warned):
+    from valorant_ai_coach.application.timeline_evaluation import run
+
+    bundle = two_rounds_bundle()
+    timeline, features = tmp_path / "timeline.json", tmp_path / "features.jsonl"
+    timeline.write_text(json.dumps(bundle), encoding="utf-8")
+    row = {"sec": 90.4, "magazine": 25, "reserve": reserve, "alive": [5, 5],
+           "sample": {"source_sha256": bundle["source"]["source_sha256"],
+                      "pts": 1, "packet_sha256": "p"}}
+    features.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    report = run(timeline_path=timeline, output=tmp_path / "out", match_id="DEV-reserve",
+                 second_features_path=features)
+    assert report["input"]["feature_reserve_readings"] == int(not warned)
+    assert ("予備弾数がありません" in caplog.text) is warned
