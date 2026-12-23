@@ -13,8 +13,8 @@
   "default": "Promoted to a tl- Event/Fact by the formal path without extra options."
  },
  "formal_measurement": {
-  "source": "Private 25-DEVELOPMENT wrapper: evaluate_timeline + scorability; opt-in Map baseline, individually reviewed enemy presence, ally entries, lurk-context frames and negative HUD effects including the Fade mark (3 fixed batches, 115 images), same 371 confirmed Rounds. Without --formal-status-effects every per-rule count equals the previous measurement. Measured before the death-time and shot fixes of #252 were merged in. No API scoring or independent qualification. See docs/reviewed_negative_status.md.",
-  "commit": "05789045cd7d16bb548252a856a8fc28525c809b",
+  "source": "Private 25-DEVELOPMENT wrapper: evaluate_timeline + scorability; opt-in Map baseline, individually reviewed enemy presence, ally entries, lurk-context frames and negative HUD effects including the Fade mark (3 fixed batches, 115 images), same 371 confirmed Rounds. Without --formal-status-effects the same 38 rules are evaluable; at 0578904, before #252 was merged in, every per-rule count equalled the previous measurement. No API scoring or independent qualification. See docs/reviewed_negative_status.md.",
+  "commit": "a38a104ab841954a108be22c7570f322fba1938e",
   "date": "2026-12-23",
   "inputs": 25,
   "rounds_confirmed": 371,
