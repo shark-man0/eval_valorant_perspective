@@ -18,6 +18,7 @@ from valorant_ai_coach.hud.templates import (
     TesseractDigitsReader,
     TesseractTextReader,
     load_profile_readers,
+    ocr_failures,
 )
 from valorant_ai_coach.resources import resource_path
 
@@ -136,7 +137,9 @@ def test_tesseract_tsv_success_invalid_text_and_timeout():
         "valorant_ai_coach.hud.templates.subprocess.run",
         side_effect=subprocess.TimeoutExpired("tesseract", 2),
     ):
+        failed = ocr_failures()
         assert reader.read(image, image).value is None
+        assert ocr_failures() == failed + 1  # reads as "no text", but is counted
     reader.executable = None
     assert reader.read(image, image).value is None
 

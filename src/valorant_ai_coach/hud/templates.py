@@ -1084,6 +1084,31 @@ class SubregionReader:
         return self.reader.read(image, crop)
 
 
+# A slow OCR call is given up and reads as "no text", so a short limit would make the
+# result depend on how busy the computer is. This limit only ends a call that hangs.
+OCR_TIMEOUT_SECONDS = 10.0
+_ocr_failures = 0
+
+
+def run_ocr(command: Sequence[str], image: bytes) -> subprocess.CompletedProcess[bytes]:
+    """Run Tesseract on one encoded image; calls that fail or hang are counted."""
+    global _ocr_failures
+    try:
+        result = subprocess.run(command, input=image, capture_output=True, check=False,
+                                timeout=OCR_TIMEOUT_SECONDS)
+    except (OSError, subprocess.TimeoutExpired):
+        _ocr_failures += 1
+        raise
+    if result.returncode != 0:
+        _ocr_failures += 1
+    return result
+
+
+def ocr_failures() -> int:
+    """Failed OCR calls of this process so far; readers report them as unread text."""
+    return _ocr_failures
+
+
 class TesseractDigitsReader:
     """Optional local digits-only OCR using the Tesseract executable."""
 
@@ -1126,13 +1151,7 @@ class TesseractDigitsReader:
             "tessedit_create_tsv=1",
         ]
         try:
-            result = subprocess.run(
-                command,
-                input=encoded.tobytes(),
-                capture_output=True,
-                check=False,
-                timeout=2.0,
-            )
+            result = run_ocr(command, encoded.tobytes())
         except (OSError, subprocess.TimeoutExpired):
             return ReaderResult(None, 0.0, ("tesseract_failed",))
         if result.returncode != 0:
@@ -1230,13 +1249,7 @@ class TesseractTextReader:
         command.extend(("-l", self.language, "--psm", str(self.psm),
                         "-c", "tessedit_create_tsv=1"))
         try:
-            result = subprocess.run(
-                command,
-                input=encoded.tobytes(),
-                capture_output=True,
-                check=False,
-                timeout=2.0,
-            )
+            result = run_ocr(command, encoded.tobytes())
         except (OSError, subprocess.TimeoutExpired):
             return ReaderResult(None, 0.0, ("tesseract_text_failed",))
         if result.returncode != 0:
