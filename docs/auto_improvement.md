@@ -16,6 +16,57 @@ python scripts/learning/auto_cycle.py --config auto_cycle_PRIVATE.json --apply s
 
 設定ファイルはリポジトリの外に置きます。書き方は `scripts/learning/auto_cycle.py` の先頭にあります。結果は `<workspace>/reports/auto_cycle_latest.md` と `.json` に出ます。
 
+## 新しい録画を自動で取り込む（段階3）
+
+`scripts/learning/auto_intake.py` は、カタログに登録された開発用の録画のうち、サイクルに要る入力がまだない録画を見つけて、動画の読み取りから順に作ります。新しく使える録画が増えたときだけ、最後に自動改善サイクルを1回動かします。
+
+```sh
+python scripts/learning/auto_intake.py plan --config auto_intake_PRIVATE.json     # 録画ごとの段階の状態
+python scripts/learning/auto_intake.py run --config auto_intake_PRIVATE.json      # 足りない段階を作り、サイクルを動かす
+python scripts/learning/auto_intake.py status --config auto_intake_PRIVATE.json   # 動いている実行の進み具合
+```
+
+段階は設定ファイルに書いた順に、録画ごとに進めます。次の4つは組み込みです。独立評価と同じ共通タイムラインを、開発用として動かします。
+
+| 段階 | 作るもの |
+| --- | --- |
+| `acquisition` | `runs/<録画>/acquisition/`（動画のデコードと画面の読み取り。途中で止まってもチェックポイントから続ける。大きな JSON は gzip で残す） |
+| `camera_panel` | `runs/<録画>/camera_panel_PRIVATE.json` |
+| `spike_icon` | `runs/<録画>/spike_icon_PRIVATE.json` |
+| `decimal_timer` | `runs/<録画>/decimal_timer_PRIVATE.json` |
+
+音の特徴など、ほかの入力はコマンドの雛形として設定に書きます。書き方は `valorant_ai_coach.learning.intake` の先頭にあります。段階は、作るファイルがすべてそろっていれば済んだものとして扱います。手で作った既存のファイルもそのまま使うので、同じ録画を読み直すことはありません。
+
+決まりごとは次のとおりです。
+
+- 対象はカタログの `learning_view` が渡す開発用の録画だけです。FINAL_HOLDOUT は除き、段階を始める前に毎回カタログで開発用に使えるか確かめます。
+- 同時に動くのは1つだけです。動いている間にもう一度起動すると、何もせずに終わります。
+- ディスクの空きが `min_free_gb`（既定 12GB）より少ないと、次の段階を始めずに止まります。
+- 失敗した段階は、次の実行で `max_attempts` 回まで試し直します。その録画だけが待ち、ほかの録画は先に進みます。
+- macOS では、実行中は `caffeinate` でスリープを抑えます。ふたを閉じると止まるので、電源につないでふたを開けておきます。止まっても、次の実行で済んだ段階を飛ばして続きから進みます。
+- 実行のたびに `<workspace>/intake/` に記録が残ります。`status.json`（進み具合）、`intake.log`（段階ごとの開始と終了）、`intake_latest.md`（日本語の要約）、`stage_logs/`（段階ごとの出力）です。
+- `<workspace>/intake/development_policy_PRIVATE.json` に、対象の録画すべてを許可する開発用のポリシーを書きます。サイクルの設定の `temporal_thresholds.policy` にこのファイルを指定すると、新しい録画も書き出しに使えます。
+- Round・Life・Camera の閾値調整には正解ラベルが要ります。ラベルのない録画は、サイクルの報告で「入力がそろっていない録画」に載ります。
+
+### 毎日決まった時刻に動かす（macOS）
+
+`launchd` は LaunchAgent の設定を画面に出すだけで、入れはしません。入れるかどうかは利用者が決めます。
+
+```sh
+python scripts/learning/auto_intake.py launchd --config auto_intake_PRIVATE.json --hour 3 --max-hours 20 \
+  > ~/Library/LaunchAgents/com.valorant-ai-coach.auto-intake.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.valorant-ai-coach.auto-intake.plist
+```
+
+止めるときは次のコマンドです。
+
+```sh
+launchctl bootout gui/$(id -u)/com.valorant-ai-coach.auto-intake
+rm ~/Library/LaunchAgents/com.valorant-ai-coach.auto-intake.plist
+```
+
+毎日3時に1回起動し、20時間を過ぎたら次の段階を始めずに終わります。終わらなかった分は翌日の実行が続けます。
+
 ## 流れ
 
 1. 録画カタログの `learning_view` から、開発に使ってよい録画を読みます。TRAIN・VALIDATION・DEV_COMPARISON の割り当ては、物理試合ごとに最初に決まったものを使い、変えません。
