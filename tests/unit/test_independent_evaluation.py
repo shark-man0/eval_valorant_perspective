@@ -121,13 +121,8 @@ def test_execute_runs_the_frozen_pipeline_with_the_evaluation_purpose(setup, mon
         kwargs["output"].mkdir()
         return {}
 
-    def fake_camera(argv):
-        calls["camera"] = {"argv": argv}
-        return 0
-
-    def fake_spike(argv):
-        calls["spike"] = {"argv": argv}
-        return 0
+    def fake_supplements(**kwargs):
+        calls["supplements"] = kwargs
 
     def fake_export(**kwargs):
         calls["export"] = kwargs
@@ -135,16 +130,12 @@ def test_execute_runs_the_frozen_pipeline_with_the_evaluation_purpose(setup, mon
 
     from valorant_ai_coach.temporal import (
         application,
-        camera_panel,
-        decimal_timer,
+        display_measurements,
         match,
-        spike_icon,
     )
 
     monkeypatch.setattr(match, "run_match", fake_run_match)
-    monkeypatch.setattr(camera_panel, "main", fake_camera)
-    monkeypatch.setattr(spike_icon, "main", fake_spike)
-    monkeypatch.setattr(decimal_timer, "main", fake_spike)
+    monkeypatch.setattr(display_measurements, "write_supplements", fake_supplements)
     monkeypatch.setattr(application, "export_application", fake_export)
     receipt = ie.execute(plan_path=tmp_path / "out" / "plan_PRIVATE.json",
                          approval_note="coordinator approval 2026-11-21",
@@ -153,7 +144,7 @@ def test_execute_runs_the_frozen_pipeline_with_the_evaluation_purpose(setup, mon
     assert calls["run_match"]["evidence_continuity"] is True
     assert calls["export"]["admission_purpose"] == "qualification"
     assert calls["export"]["measured_view_precedence"] is True
-    assert "--camera-hint" in calls["camera"]["argv"]
+    assert set(calls["supplements"]["references"]) == set(ie.REFERENCE_NAMES)
     assert [p.name for p in calls["export"]["supplements"]] == [
         "camera_panel_PRIVATE.json", "spike_icon_PRIVATE.json",
         "decimal_timer_PRIVATE.json"]
@@ -169,7 +160,7 @@ def test_execute_resumes_without_rerunning_finished_steps_and_compacts(setup, mo
     catalog.open_for_evaluation([rid], "qualification", "approved")
     _prepare(catalog, ids, refs, reader, tmp_path, "QUALIFICATION")
     runs: list[Path] = []
-    fail = {"camera": True}
+    fail = {"supplements": True}
 
     def fake_run_match(**kwargs):
         runs.append(kwargs["output"])
@@ -179,15 +170,11 @@ def test_execute_resumes_without_rerunning_finished_steps_and_compacts(setup, mo
         (kwargs["output"] / "timeline_PRIVATE.json").write_text("[1]" * 50, encoding="utf-8")
         return {}
 
-    def fake_camera(argv):
-        if fail["camera"]:
+    def fake_supplements(**kwargs):
+        if fail["supplements"]:
             raise RuntimeError("interrupted")
-        Path(argv[argv.index("--output") + 1]).write_text("{}", encoding="utf-8")
-        return 0
-
-    def fake_spike(argv):
-        Path(argv[argv.index("--output") + 1]).write_text("{}", encoding="utf-8")
-        return 0
+        for path in kwargs["outputs"].values():
+            path.write_text("{}", encoding="utf-8")
 
     def fake_export(**kwargs):
         kwargs["output"].mkdir()
@@ -196,16 +183,12 @@ def test_execute_resumes_without_rerunning_finished_steps_and_compacts(setup, mo
 
     from valorant_ai_coach.temporal import (
         application,
-        camera_panel,
-        decimal_timer,
+        display_measurements,
         match,
-        spike_icon,
     )
 
     monkeypatch.setattr(match, "run_match", fake_run_match)
-    monkeypatch.setattr(camera_panel, "main", fake_camera)
-    monkeypatch.setattr(spike_icon, "main", fake_spike)
-    monkeypatch.setattr(decimal_timer, "main", fake_spike)
+    monkeypatch.setattr(display_measurements, "write_supplements", fake_supplements)
     monkeypatch.setattr(application, "export_application", fake_export)
     monkeypatch.setattr(ie, "COMPACT_MIN_BYTES", 10)
     plan_path = tmp_path / "out" / "plan_PRIVATE.json"
@@ -214,7 +197,7 @@ def test_execute_resumes_without_rerunning_finished_steps_and_compacts(setup, mo
     with pytest.raises(ValueError, match="same plan"):
         ie.execute(plan_path=plan_path, approval_note="other", output=tmp_path / "run",
                    resume=True)
-    fail["camera"] = False
+    fail["supplements"] = False
     receipt = ie.execute(plan_path=plan_path, approval_note="ok", output=tmp_path / "run",
                          resume=True)
     assert len(runs) == 1  # the finished acquisition is not analysed again
@@ -240,9 +223,9 @@ def test_execute_reuses_a_finished_acquisition_of_an_earlier_run(setup, monkeypa
         (kwargs["output"] / "timeline_PRIVATE.json").write_text("[1]" * 50, encoding="utf-8")
         return {}
 
-    def fake_supplement(argv):
-        Path(argv[argv.index("--output") + 1]).write_text("{}", encoding="utf-8")
-        return 0
+    def fake_supplements(**kwargs):
+        for path in kwargs["outputs"].values():
+            path.write_text("{}", encoding="utf-8")
 
     def fake_export(**kwargs):
         kwargs["output"].mkdir()
@@ -250,16 +233,12 @@ def test_execute_reuses_a_finished_acquisition_of_an_earlier_run(setup, monkeypa
 
     from valorant_ai_coach.temporal import (
         application,
-        camera_panel,
-        decimal_timer,
+        display_measurements,
         match,
-        spike_icon,
     )
 
     monkeypatch.setattr(match, "run_match", fake_run_match)
-    monkeypatch.setattr(camera_panel, "main", fake_supplement)
-    monkeypatch.setattr(spike_icon, "main", fake_supplement)
-    monkeypatch.setattr(decimal_timer, "main", fake_supplement)
+    monkeypatch.setattr(display_measurements, "write_supplements", fake_supplements)
     monkeypatch.setattr(application, "export_application", fake_export)
     monkeypatch.setattr(ie, "COMPACT_MIN_BYTES", 10)
     plan_path = tmp_path / "out" / "plan_PRIVATE.json"

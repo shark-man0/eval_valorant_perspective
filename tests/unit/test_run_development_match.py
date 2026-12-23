@@ -15,11 +15,9 @@ from valorant_ai_coach.recordings import LeakageError, RecordingCatalog
 from valorant_ai_coach.storage import SQLiteRepository
 from valorant_ai_coach.temporal import (
     application,
-    camera_panel,
-    decimal_timer,
+    display_measurements,
     match,
     screen_cues,
-    spike_icon,
 )
 from valorant_ai_coach.temporal import independent_evaluation as ie
 
@@ -59,12 +57,11 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         for name in ("completion_PRIVATE.json", "timeline_PRIVATE.json"):
             (kwargs["output"] / name).write_text("{}", encoding="utf-8")
 
-    def supplement(name: str):
-        def main(argv: list[str]) -> int:
-            called(name)
-            Path(argv[argv.index("--output") + 1]).write_text("{}", encoding="utf-8")
-            return 0
-        return main
+    def fake_supplements(*, video, timeline, references, outputs):
+        called("display_measurements")
+        assert list(outputs) == ["camera_panel", "spike_icon", "decimal_timer"]
+        for path in outputs.values():
+            path.write_text("{}", encoding="utf-8")
 
     def fake_export(**kwargs):
         called("export")
@@ -88,9 +85,7 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         return {"video_id": video_id, "finished": True}
 
     monkeypatch.setattr(match, "run_match", fake_run_match)
-    monkeypatch.setattr(camera_panel, "main", supplement("camera_panel"))
-    monkeypatch.setattr(spike_icon, "main", supplement("spike_icon"))
-    monkeypatch.setattr(decimal_timer, "main", supplement("decimal_timer"))
+    monkeypatch.setattr(display_measurements, "write_supplements", fake_supplements)
     monkeypatch.setattr(application, "export_application", fake_export)
     monkeypatch.setattr(ie, "COMPACT_MIN_BYTES", 10)
     monkeypatch.setattr(screen_cues, "ScreenCueObserver",
@@ -114,7 +109,7 @@ def test_one_command_stores_a_development_match_the_app_can_read(setup):
     head = setup.catalog.head_anchor()
     receipt = setup.run()
     assert [row["step"] for row in receipt["steps"]] == [
-        "acquisition", "camera_panel", "spike_icon", "decimal_timer", "export", "compact",
+        "acquisition", "display_measurements", "export", "compact",
         "second_features", "evaluation"]
     assert {row["status"] for row in receipt["steps"]} == {"done"}
     assert receipt["rounds_confirmed"] == 2 and receipt["consistency_problems"] == 0

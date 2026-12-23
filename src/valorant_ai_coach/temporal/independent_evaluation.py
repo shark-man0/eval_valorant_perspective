@@ -265,7 +265,7 @@ def run_recording(
     a caller can measure it. The development run (``scripts/e2e/run_development_match.py``)
     uses the same function, so both routes build the timeline in one way.
     """
-    from . import camera_panel, decimal_timer, spike_icon
+    from . import display_measurements
     from .application import export_application
     from .match import run_match
     from .screen_cues import ScreenCueObserver
@@ -322,37 +322,17 @@ def run_recording(
     _set_aside(spike)
     _set_aside(decimal)
     _set_aside(timeline)
-    with step("camera_panel"):
-        status = camera_panel.main([
-            "--video", str(video),
-            "--timeline", str(acquisition / "timeline_PRIVATE.json"),
-            "--label-reference", str(references["label_reference"]),
-            "--remote-hint", str(references["remote_hint"]),
-            "--remote-duration", str(references["remote_duration"]),
-            "--camera-hint", str(references["camera_hint"]),
-            "--output", str(camera),
-        ])
-        if status != 0:
-            raise ValueError("Camera panel measurement failed")
-    supplements = [camera]
+    outputs = {"camera_panel": camera}
     if options["spike_icon"]:
-        with step("spike_icon"):
-            if spike_icon.main([
-                "--video", str(video),
-                "--timeline", str(acquisition / "timeline_PRIVATE.json"),
-                "--output", str(spike),
-            ]) != 0:
-                raise ValueError("Spike icon measurement failed")
-            supplements.append(spike)
+        outputs["spike_icon"] = spike
     if options["decimal_timer"]:
-        with step("decimal_timer"):
-            if decimal_timer.main([
-                "--video", str(video),
-                "--timeline", str(acquisition / "timeline_PRIVATE.json"),
-                "--output", str(decimal),
-            ]) != 0:
-                raise ValueError("Decimal clock measurement failed")
-            supplements.append(decimal)
+        outputs["decimal_timer"] = decimal
+    with step("display_measurements"):
+        display_measurements.write_supplements(
+            video=video, timeline=acquisition / "timeline_PRIVATE.json",
+            references=references, outputs=outputs,
+        )
+    supplements = list(outputs.values())
     with step("export"):
         manifest = export_application(
             timeline_path=acquisition / "timeline_PRIVATE.json",
