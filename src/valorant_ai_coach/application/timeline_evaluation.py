@@ -50,6 +50,7 @@ from valorant_ai_coach.facts.formal_map_position import FormalMapPositionPromote
 from valorant_ai_coach.facts.reviewed_ally_entry import ReviewedAllyEntryPromoter
 from valorant_ai_coach.facts.reviewed_enemy import ReviewedEnemyPromoter
 from valorant_ai_coach.facts.reviewed_lurk import ReviewedLurkPromoter
+from valorant_ai_coach.facts.reviewed_status import ReviewedStatusPromoter
 from valorant_ai_coach.facts.second_feature_promotion import (
     SecondFeaturePromoter,
     load_frame_refs,
@@ -266,6 +267,7 @@ class TimelineEvaluation:
     enemy_observations: dict[str, Any] | None = None
     ally_entries: dict[str, Any] | None = None
     lurk_context: dict[str, Any] | None = None
+    status_effects: dict[str, Any] | None = None
 
 
 # ----------------------------------------------------------------- segmentation
@@ -769,6 +771,7 @@ def evaluate_timeline(
     enemy_observation_promoter: ReviewedEnemyPromoter | None = None,
     ally_entry_promoter: ReviewedAllyEntryPromoter | None = None,
     lurk_context_promoter: ReviewedLurkPromoter | None = None,
+    status_effect_promoter: ReviewedStatusPromoter | None = None,
 ) -> TimelineEvaluation:
     _require_development_bundle(bundle)
     if not _SAFE_ID.match(match_id):
@@ -794,6 +797,9 @@ def evaluate_timeline(
         raise TimelineEvaluationError("敵観測の昇格には確定Roundの昇格が必要です")
     if ally_entry_promoter is not None and promoter is None:
         raise TimelineEvaluationError("味方進入の昇格には確定Roundの昇格が必要です")
+    if status_effect_promoter is not None and promoter is None:
+        raise TimelineEvaluationError("状態異常の昇格には確定Roundの昇格が必要です")
+    status_report: dict[str, Any] | None = None
     enemy_report: dict[str, Any] | None = None
     if lurk_context_promoter is not None and map_position_promoter is None:
         raise TimelineEvaluationError("ラークの状況には正式Mapの位置が必要です")
@@ -835,6 +841,8 @@ def evaluate_timeline(
             enemy_report = enemy_observation_promoter.augment(bundle, promotion)
         if ally_entry_promoter is not None:
             ally_report = ally_entry_promoter.augment(bundle, promotion)
+        if status_effect_promoter is not None:
+            status_report = status_effect_promoter.augment(bundle, promotion)
         rounds = formal_rounds(rounds, promotion, view)
         if map_position_promoter is not None:
             map_items, map_report = map_position_promoter.promote(bundle, promotion)
@@ -891,6 +899,7 @@ def evaluate_timeline(
         enemy_observations=enemy_report,
         ally_entries=ally_report,
         lurk_context=lurk_report,
+        status_effects=status_report,
     )
 
 
@@ -1166,6 +1175,7 @@ def build_report(
         "enemy_observation_promotion": evaluation.enemy_observations,
         "ally_entry_promotion": evaluation.ally_entries,
         "lurk_context_promotion": evaluation.lurk_context,
+        "status_effect_promotion": evaluation.status_effects,
         "scorability": scorability(evaluation),
         "result_tiers": result_tiers,
         "formal_input_counts": {
@@ -1487,10 +1497,22 @@ def run(
     formal_lurk_context: bool = False,
     formal_lurk_review_path: Path | None = None,
     formal_lurk_catalog_path: Path | None = None,
+    formal_status_effects: bool = False,
+    formal_status_review_path: Path | None = None,
+    formal_status_catalog_path: Path | None = None,
+    formal_status_bank_path: Path | None = None,
 ) -> dict[str, Any]:
     formal_paths = (formal_map_report_path, formal_map_candidates_path,
                     formal_map_evidence_path, formal_map_review_path, formal_map_catalog_path)
     enemy_paths = (formal_enemy_review_path, formal_enemy_catalog_path, formal_enemy_assets_path)
+    status_paths = (formal_status_review_path, formal_status_catalog_path, formal_status_bank_path)
+    if formal_status_effects:
+        if (not all(status_paths) or timeline_path is None or replay_path is not None
+                or not promote):
+            raise TimelineEvaluationError(
+                "正式状態異常にはtimeline、review、catalog、bankと昇格が必要です")
+    elif any(status_paths):
+        raise TimelineEvaluationError("正式状態異常の入力には --formal-status-effects が必要です")
     if formal_enemy_presence:
         if (not all(enemy_paths) or timeline_path is None or replay_path is not None
                 or not promote):
@@ -1522,7 +1544,9 @@ def run(
     map_promoter = None
     enemy_promoter = None
     ally_promoter = None
-    if formal_map_positions or formal_enemy_presence or formal_ally_entry:
+    status_promoter = None
+    if (formal_map_positions or formal_enemy_presence or formal_ally_entry
+            or formal_status_effects):
         from valorant_ai_coach.temporal.lean_bundle import load_lean_bundle
 
         assert timeline_path is not None
@@ -1570,6 +1594,16 @@ def run(
         lurk_promoter = ReviewedLurkPromoter(ReviewedLurkQuality.load(
             formal_lurk_review_path, RecordingCatalog(formal_lurk_catalog_path)),
             timeline_digest)
+    if formal_status_effects:
+        from valorant_ai_coach.facts.status_review import ReviewedStatusQuality
+        from valorant_ai_coach.recordings.catalog import RecordingCatalog
+
+        assert formal_status_review_path is not None and formal_status_catalog_path is not None
+        assert formal_status_bank_path is not None
+        status_quality = ReviewedStatusQuality.load(
+            formal_status_review_path, RecordingCatalog(formal_status_catalog_path),
+            formal_status_bank_path)
+        status_promoter = ReviewedStatusPromoter(status_quality, timeline_digest)
     _require_development_bundle(bundle)
     if output.exists():
         raise TimelineEvaluationError("新しい出力ディレクトリを指定してください")
@@ -1666,6 +1700,7 @@ def run(
         enemy_observation_promoter=enemy_promoter,
         ally_entry_promoter=ally_promoter,
         lurk_context_promoter=lurk_promoter,
+        status_effect_promoter=status_promoter,
     )
     stored_view = None
     if database is not None:
@@ -1799,6 +1834,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                           help="確認済みの味方位置と正式Map位置から、最も近い味方が遠い状況を渡す")
     evaluate.add_argument("--formal-lurk-review", type=Path)
     evaluate.add_argument("--formal-lurk-catalog", type=Path)
+    evaluate.add_argument("--formal-status-effects", action="store_true",
+                          help="画素・暫定ラベル・本人観測を照合済みの負の効果だけ正式昇格する")
+    evaluate.add_argument("--formal-status-review", type=Path)
+    evaluate.add_argument("--formal-status-catalog", type=Path)
+    evaluate.add_argument("--formal-status-bank", type=Path)
     evaluate.add_argument("--spike-plant", type=Path,
                           help="scripts/audio/spike_audio.py run の Round 表（設置の昇格、試験用）")
     evaluate.add_argument("--spike-plant-context", type=Path,
@@ -1853,6 +1893,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         formal_lurk_context=args.formal_lurk_context,
         formal_lurk_review_path=args.formal_lurk_review,
         formal_lurk_catalog_path=args.formal_lurk_catalog,
+        formal_status_effects=args.formal_status_effects,
+        formal_status_review_path=args.formal_status_review,
+        formal_status_catalog_path=args.formal_status_catalog,
+        formal_status_bank_path=args.formal_status_bank,
     )
     print(
         json.dumps(
