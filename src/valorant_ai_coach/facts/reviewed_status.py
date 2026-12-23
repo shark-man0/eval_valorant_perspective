@@ -63,6 +63,8 @@ class ReviewedStatusPromoter:
                     "effect_type": "observed_negative_hud_label", "affected_side": "player",
                     "source_side": "unknown", "duration_sec": None,
                     "literal_subtype": None, "effect_absence_inferred": False,
+                    # Reviewed text only (null = unreadable); never a reader guess.
+                    "reviewed_words_ja": list(point.literal_words),
                     "reviewed_boxes_1080p": [list(box) for box in point.boxes],
                     "evidence_refs": [f"sample:{key}",
                                       f"status-review:{self.quality.receipt_sha256}"],
@@ -84,5 +86,6 @@ class ReviewedStatusPromoter:
                 "status_word_scope": self.quality.word_scope,
                 "quality_review_sha256": self.quality.receipt_sha256,
                 "quality_wilson95_lower": self.quality.lower,
+                "quality_fully_read_wilson95_lower": self.quality.fully_read_lower,
                 "quality_metrics": self.quality.metrics,
                 "independently_qualified": 0, "counts": dict(counts)}

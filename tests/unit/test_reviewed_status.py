@@ -137,7 +137,8 @@ def fixture(tmp_path, monkeypatch, *, positives=40, incorrect=0, unresolved=Fals
     path = tmp_path / "manifest.json"
     write(path, manifest)
     catalog = SimpleNamespace(guard=lambda *args: None, state=SimpleNamespace(recordings={
-        "synthetic": SimpleNamespace(split="DEVELOPMENT", source_sha256="a" * 64, learning={})}))
+        "synthetic": SimpleNamespace(development_authorised=True, source_sha256="a" * 64,
+                                     learning={})}))
     return bundle, path, catalog
 
 
@@ -171,6 +172,7 @@ def test_status_reaches_fact_selector_and_sqlite_without_inventing_a_trigger(tmp
     event = next(e for e in result.packages[0]["events"] if e["type"] == "status_effect")
     assert event["event_id"].startswith("tl-") and event["attributes"]["affected_side"] == "player"
     assert event["attributes"]["literal_subtype"] is None
+    assert event["attributes"]["reviewed_words_ja"] == ["衰弱"]
     assert event["attributes"]["duration_sec"] is None
     assert event["attributes"]["independently_qualified"] == 0
     enriched = FactBuilder().enrich(result.packages[0])
@@ -193,7 +195,7 @@ def test_changed_inputs_and_protected_sources_fail_closed(tmp_path, monkeypatch,
     elif change == "model":
         review.SyntheticStatusBadgeReader.fingerprint = "d" * 64
     else:
-        catalog.state.recordings["synthetic"].split = "QUALIFICATION"
+        catalog.state.recordings["synthetic"].development_authorised = False
         monkeypatch.setattr(review, "SyntheticStatusBadgeReader",
                             lambda *a: pytest.fail("protected-source bank was opened"))
     with pytest.raises(ValueError):
@@ -299,15 +301,22 @@ def repin(tmp_path, path):
     write(path, manifest)
 
 
-def test_missing_a_second_visible_negative_does_not_count_as_an_all_correct_frame(
-    tmp_path, monkeypatch,
-):
+def test_missing_a_second_visible_word_is_reported_and_never_promoted(tmp_path, monkeypatch):
     _, path, catalog = fixture(tmp_path, monkeypatch, positives=35)
     labels = json.loads((tmp_path / "labels.json").read_bytes())
     labels["annotations"]["0"]["visible_words_top_to_bottom"].append("スロウ")
     write(tmp_path / "labels.json", labels)
     repin(tmp_path, path)
-    # 35/35 correct proposals would pass; 34/35 all-correct frames must fail.
+    # "A negative effect is active" holds in 35/35 frames; one frame is not fully read.
+    q = review.ReviewedStatusQuality.load(path, catalog, tmp_path)
+    assert q.metrics["all_correct_frames"] == 35 and q.lower >= .90
+    assert q.metrics["fully_read_frames"] == 34 and q.fully_read_lower < .90
+    assert q.metrics["missed"] == 2  # the added word and the control frame's word
+    assert len(q.points) == 34 and all(p.sec != 30 for p in q.points)
+
+
+def test_a_wrong_proposal_still_fails_the_same_size_of_sample(tmp_path, monkeypatch):
+    _, path, catalog = fixture(tmp_path, monkeypatch, positives=35, incorrect=1)
     with pytest.raises(ValueError, match="Raw status review fails"):
         review.ReviewedStatusQuality.load(path, catalog, tmp_path)
 
@@ -354,7 +363,7 @@ def test_unassigned_recordings_of_the_same_catalog_match_cannot_double_count(
     _, path, catalog = fixture(tmp_path, monkeypatch)
     catalog.state.recordings["synthetic"].physical_match_id = "same-match"
     catalog.state.recordings["second"] = SimpleNamespace(
-        split="DEVELOPMENT", source_sha256="d" * 64, learning={},
+        development_authorised=True, source_sha256="d" * 64, learning={},
         physical_match_id="same-match")
     manifest = json.loads(path.read_bytes())
     cohort = json.loads((tmp_path / "cohort.json").read_bytes())

@@ -3,7 +3,13 @@
 The fixed development cohort may contain a preserved, previously exposed batch
 and a newly labelled batch. Neither is independent certification. Quality is
 computed over every case before filtering ownership or incorrect proposals.
-Passing never admits an unseen frame, an exact effect subtype, or a duration.
+Passing never admits an unseen frame, an inferred effect subtype, or a duration.
+
+Frame quality follows the reviewed enemy option: a frame is all-correct when every
+proposal in it is a visible negative word. A second visible word that was not
+proposed does not make the claim "a negative effect is active" wrong, so it stays
+in ``missed`` and in ``fully_read_frames`` and is reported, but does not fail the
+gate. Such a frame is never promoted: a point needs every visible word read.
 """
 from __future__ import annotations
 
@@ -114,6 +120,7 @@ class ReviewedStatusPoint:
     sample: dict[str, Any]
     native_claims: dict[str, Any]
     boxes: tuple[tuple[int, ...], ...]
+    literal_words: tuple[str | None, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -134,6 +141,12 @@ class ReviewedStatusQuality:
                              self.metrics["resolved_positive_frames"]) or 0.
         return min(proposal, frame)
 
+    @property
+    def fully_read_lower(self) -> float:
+        """Reported only: frames in which no visible negative word was missed either."""
+        return wilson_lower(self.metrics["fully_read_frames"],
+                            self.metrics["resolved_positive_frames"]) or 0.
+
     @classmethod
     def load(cls, path: Path, catalog: RecordingCatalog,
              bank: Path) -> ReviewedStatusQuality:
@@ -147,11 +160,13 @@ class ReviewedStatusQuality:
         declared = manifest["development_recordings"]
         if not declared:
             raise ValueError("Current DEVELOPMENT status sources required")
+        # Protected splits are refused unless the user authorised development use of
+        # that recording; the catalog keeps that decision, not the manifest.
         catalog.guard(list(declared), "development_analysis")
         for rid, sha in declared.items():
             rec = catalog.state.recordings[rid]
-            if rec.split != "DEVELOPMENT" or rec.source_sha256 != sha:
-                raise ValueError("Status review sources must remain current DEVELOPMENT")
+            if not rec.development_authorised or rec.source_sha256 != sha:
+                raise ValueError("Status review sources must remain authorised for development")
         base = path.parent
         scope = manifest.get("word_scope", SEVEN_WORD_SCOPE)
         if scope not in {SEVEN_WORD_SCOPE, WORD_SCOPE}:
@@ -185,6 +200,7 @@ class ReviewedStatusQuality:
         metrics: Counter[str] = Counter(correct=0, incorrect=0, missed=0, unknown=0,
                                         frames=0, positive_frames=0,
                                         resolved_positive_frames=0, all_correct_frames=0,
+                                        fully_read_frames=0,
                                         new_acquisition_not_original=0)
         points = []
         samples: set[str] = set()
@@ -271,9 +287,12 @@ class ReviewedStatusQuality:
                 if agreement.unknown:
                     continue
                 metrics["resolved_positive_frames"] += 1
-                if agreement.incorrect or agreement.missed:
+                if agreement.incorrect:
                     continue
                 metrics["all_correct_frames"] += 1
+                if agreement.missed:
+                    continue
+                metrics["fully_read_frames"] += 1
                 if sample["native_pixel_sha256"] != original["native_pixel_sha256"]:
                     metrics["new_acquisition_not_original"] += 1
                     continue
@@ -281,6 +300,7 @@ class ReviewedStatusQuality:
                     sha, bindings[sha]["timeline_sha256"], bindings[sha]["index_sha256"],
                     sec, number, original, native,
                     tuple(tuple(p["box_1080p"]) for p in result["candidates"]),
+                    tuple(label["visible_words_top_to_bottom"]),
                 ))
         if used_sources != set(bindings):
             raise ValueError("Unused sources cannot inherit status calibration")
