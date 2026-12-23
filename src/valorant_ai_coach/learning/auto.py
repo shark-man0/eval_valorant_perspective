@@ -122,6 +122,11 @@ class Task(ABC):
     def evaluate(self, fitted: Fitted, items: Sequence[Item]) -> dict[str, float]:
         """Unprefixed metrics (``accuracy``, ``abstain_rate``, guards) on ``items``."""
 
+    def apply(self, fitted: Fitted, version_id: str, items: Sequence[Item],
+              out: Path) -> dict[str, Any]:
+        """Write this version's readings of ``items`` to ``out`` (development use)."""
+        raise CycleError(f"{self.name}: この認識器の採用版は、このコマンドでは使えません")
+
     def baseline(self) -> Fitted | None:
         """The version in use before the first cycle (registered first, if any)."""
         return None
@@ -152,15 +157,20 @@ def _register(models: ModelRegistry, task: Task, fitted: Fitted, metrics: dict[s
     return version.version_id
 
 
-def write_active(context: CycleContext, task: Task, models: ModelRegistry) -> Path | None:
-    """Copy the ACTIVE document to ``active/<task>.json`` for development runs."""
-    active = models.active_id(task.name)
+def write_active(workspace: Path, task_name: str, models: ModelRegistry) -> Path | None:
+    """Copy the ACTIVE document to ``active/<task>.json`` for development runs.
+
+    With no ACTIVE version the copy is removed: a version taken out of service must
+    not stay in use through it. The registry keeps the document itself.
+    """
+    active = models.active_id(task_name)
+    path = workspace / "active" / f"{task_name}.json"
     if active is None:
+        path.unlink(missing_ok=True)
         return None
-    path = context.workspace / "active" / f"{task.name}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     doc = models.load_document(active) or {}
-    payload = {**doc, "version_id": active, "task": task.name}
+    payload = {**doc, "version_id": active, "task": task_name}
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=1, default=str),
                     encoding="utf-8")
     return path
@@ -237,12 +247,34 @@ def run_standard(task: Task, context: CycleContext, items: Sequence[Item]) -> di
         report["status"] = "unchanged"
     report.update(candidate=version_id, candidate_metrics=metrics, decision=decision,
                   active_after=models.active_id(task.name))
-    path = write_active(context, task, models)
+    path = write_active(context.workspace, task.name, models)
     report["active_document"] = None if path is None else str(path)
     if context.curve_sizes and task.supports_curve:
         report["curve"] = learning_curve(task, train, validation, context.curve_sizes)
     report["seconds"] = round(time.time() - started, 1)
     return report
+
+
+def apply_active(context: CycleContext, task: Task, items: Sequence[Item], out: Path
+                 ) -> dict[str, Any]:
+    """Run the ACTIVE version of ``task`` on every development recording with its inputs.
+
+    ``items`` come from ``items_from_view``, so FINAL_HOLDOUT and recordings without a
+    development authorisation never reach a task. Output is development-only.
+    """
+    models = context.models
+    active = models.active_id(task.name)
+    if active is None:
+        raise CycleError(f"{task.name}: 採用中の版がありません")
+    pending = [{"source_id": i.source_id, "split": i.split, "reason": reason}
+               for i in items if (reason := task.missing(i)) is not None]
+    skipped = {row["source_id"] for row in pending}
+    usable = [i for i in items if i.source_id not in skipped]
+    if not usable:
+        raise CycleError(f"{task.name}: 入力がそろった録画がありません")
+    summary = task.apply(task.load(models, active), active, usable, out)
+    return {"task": task.name, "version_id": active, "qualified": False, "formal_outputs": 0,
+            "recordings": len(usable), "pending": pending, "summary": summary}
 
 
 def learning_curve(task: Task, train: Sequence[Item], validation: Sequence[Item],

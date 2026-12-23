@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .enemy_review import QUALITY_TARGET, ReviewedEnemyQuality
+from .second_feature_promotion import _event_order
 from .timeline_promotion import FORMAL_QUALIFICATION, PromotionResult
 
 VERSION = "reviewed_enemy_presence_promotion_v1"
@@ -98,7 +99,7 @@ class ReviewedEnemyPromoter:
             pending[point.round_no] = [event]
         for number, events in pending.items():
             rounds[number].events.extend(events)
-            rounds[number].events.sort(key=lambda e: (e["time_sec"], e["event_id"]))
+            rounds[number].events.sort(key=_event_order)
             counts["enemy_spotted"] += len(events)
         return {"version": VERSION, "qualification": FORMAL_QUALIFICATION,
                 "quality_review_sha256": self.quality.receipt_sha256,

@@ -71,6 +71,11 @@ class SpikeSiteAudioTask(Task):
         doc = json.loads(self.baseline_model.read_text(encoding="utf-8"))
         return Fitted("loudness_table_baseline", {"source": self.baseline_model.name}, doc)
 
+    def apply(self, fitted: Fitted, version_id: str, items: Sequence[Item],
+              out: Path) -> dict[str, Any]:
+        return sa.run_document(fitted.document, (self.recording(i) for i in items), out,
+                               model_name=version_id)
+
     def evaluate(self, fitted: Fitted, items: Sequence[Item]) -> dict[str, float]:
         doc = fitted.document
         model = SiteAudioModel.from_json(doc)

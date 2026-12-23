@@ -15,7 +15,7 @@ from valorant_ai_coach.ai import (
     OpenAICoach,
     OpenAIResponseError,
 )
-from valorant_ai_coach.schema_validation import SchemaValidator
+from valorant_ai_coach.schema_validation import AI_OUTPUT_RULES, SchemaValidator
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -565,3 +565,71 @@ def test_fact_confidence_violation_uses_schema_repair_loop() -> None:
     assert len(client.responses.calls) == 2
     repair = json.loads(client.responses.calls[1]["input"][0]["content"][0]["text"])
     assert "参照factの最小confidence" in repair["validation_error"]
+
+
+def test_output_rules_beyond_the_schema_are_sent_with_the_first_request() -> None:
+    client = FakeClient([json.dumps(output(), ensure_ascii=False)])
+
+    coach(client).evaluate(package(), ["AIM-02"])
+
+    sent = json.loads(client.responses.calls[0]["input"][0]["content"][0]["text"])
+    assert sent["requirements"]["output_rules"] == list(AI_OUTPUT_RULES)
+
+
+def test_repair_turn_lists_every_problem_with_its_place_in_the_sent_output() -> None:
+    broken = output()
+    first = broken["evaluations"][0]
+    first["confidence"] = 0.99  # above the cited fact
+    first["evidence"][0]["time_sec"] = 40.0  # outside its own evidence range
+    second = json.loads(json.dumps(first))
+    second.update({"evaluation_id": "eval-007", "clip_id": "clip-007",
+                   "primary_rule_id": "PEEK-04", "fact_refs": ["NOPE"], "confidence": 0.5})
+    second["evidence"][0]["time_sec"] = 30.0
+    # Outside the only analysis window of AIM-02, the other rule has none.
+    first["evidence_range"] = {"start_sec": 34.0, "end_sec": 35.0}
+    first["display_clip"] = {"start_sec": 33.0, "end_sec": 36.0}
+    broken["evaluations"].append(second)
+    client = FakeClient([
+        json.dumps(broken, ensure_ascii=False), json.dumps(output(), ensure_ascii=False)
+    ])
+
+    result = coach(client).evaluate(
+        package(), ["AIM-02", "PEEK-04"], analysis_scopes=_micro_scope()
+    )
+
+    assert len(result["evaluations"]) == 1
+    repair = json.loads(client.responses.calls[1]["input"][0]["content"][0]["text"])
+    lines = repair["validation_error"].splitlines()
+    assert [line.split(": ")[0] for line in lines] == [
+        "evaluations[0]（AIM-02）", "evaluations[0]（AIM-02）", "evaluations[1]（PEEK-04）",
+        "evaluations[0]（AIM-02）",
+    ]
+    for line, words in zip(
+        lines, ("最小confidence", "evidence[0].time_sec(40)", "NOPE", "分析範囲外"), strict=True
+    ):
+        assert words in line
+    previous = json.loads(repair["previous_output"])
+    assert [e["primary_rule_id"] for e in previous["evaluations"]] == ["AIM-02", "PEEK-04"]
+    assert repair["output_rules"] == list(AI_OUTPUT_RULES)
+
+
+def test_repair_positions_follow_the_output_after_local_binding() -> None:
+    """A dropped duplicate moves the later evaluations; the repair turn sees that order."""
+    value = output()
+    duplicate = json.loads(json.dumps(value["evaluations"][0]))
+    duplicate["evaluation_id"] = "eval-dup"
+    wrong = json.loads(json.dumps(value["evaluations"][0]))
+    wrong.update({"evaluation_id": "eval-x", "primary_rule_id": "PEEK-04", "fact_refs": ["NOPE"]})
+    value["evaluations"] += [duplicate, wrong]
+    decision = {"AIM-02": {"rule_id": "AIM-02", "label": "good", "fact_refs": ["F008"],
+                           "confidence": 0.9, "reason": "r", "missing_information": []}}
+    client = FakeClient([
+        json.dumps(value, ensure_ascii=False), json.dumps(output(), ensure_ascii=False)
+    ])
+
+    coach(client).evaluate(package(), ["AIM-02", "PEEK-04"], deterministic_decisions=decision)
+
+    repair = json.loads(client.responses.calls[1]["input"][0]["content"][0]["text"])
+    assert repair["validation_error"].startswith("evaluations[1]（PEEK-04）")
+    previous = json.loads(repair["previous_output"])
+    assert previous["evaluations"][1]["primary_rule_id"] == "PEEK-04"

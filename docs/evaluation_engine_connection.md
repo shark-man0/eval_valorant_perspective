@@ -37,6 +37,28 @@ python -m valorant_ai_coach.application.timeline_evaluation evaluate \
 - `--database` を付けると、GUIが読むのと同じ行に保存し、`aggregate_saved_match` で読み直して実行中の集計と照合する。
 - `check_consistency` が、Roundごとの出力、Round別件数、ルール別件数、Round番号、窓、保存後の集計の一致を確かめる。
 
+#### 録画1本を通しで実行する（開発用）
+
+`scripts/e2e/run_development_match.py` は、録画の取得、共通タイムライン、1秒ごとの特徴量、正式昇格、評価、アプリのデータベースへの保存を1つのコマンドで行う。
+
+```sh
+PYTHONPATH=src python scripts/e2e/run_development_match.py \
+  --catalog CATALOG --recording REC_ID --reader-config screen_PRIVATE.json \
+  --label-reference label.png --remote-hint hint.png --remote-duration bat.png \
+  --camera-hint camera.png --knowledge-cache CACHE \
+  --database APP_DATA/app.db --output NEW_PRIVATE_DIR
+```
+
+- 対象は、録画カタログで `development_analysis` を許可された録画だけ。カタログは読むだけで、書き込まない。
+- タイムラインの作成は、独立評価の経路と同じ関数（`independent_evaluation.run_recording`）と同じオプションを使う。
+- AIは呼ばない。ルールエンジンが決めたもの以外は「採点保留」として保存する。使うのは既定の昇格と `--save-economy-context` で、スパイク設置、電子音、Map、交戦区間の60fps解析は含めない。
+- 結果は `DEV-<録画ID>` として保存し、アプリの履歴に「[開発用]」と表示する。
+- 中断したときは、同じコマンドに `--resume` を付ける。取得は途中の記録から続ける。入力かコードが変わっていれば再開を拒否する。
+- 画面の読み取りは最大4つのプロセスで並べて行う（`--workers` で変更）。カメラ表示、スパイク表示、小数の時計は、1回の復号でまとめて計測する。プロセスの数は速さだけを変え、結果は変えない。Tesseract の呼び出しに失敗した回数は、`acquisition/completion_PRIVATE.json` の `failed_ocr_calls` に残す。
+- 工程ごとの時間、メモリの最大値、出力の容量を `steps_PRIVATE.jsonl` と `receipt_PRIVATE.json` に残す。中断した分の時間も含む。
+- 特徴量の抽出にはPyAV（`pip install av`）が必要。`--knowledge-cache` には、Riot公式画像と、弾数・スコア・スパイクのひな形が入ったフォルダーを渡す。
+- 非公開の読み取り設定が、リポジトリの外にある読み取り用モジュールを指定していることがある。その場合は、置き場所を `PYTHONPATH` に足す。足りないモジュールは、取得を始める前にエラーで示す。
+
 ### 2.2 `RoundTimelineGate`（#31 §6-1）
 
 `RoundAnalyzer(round_timeline_gate=...)` で使う。`report_only`（既定）は出力を変えず、影響を受ける評価を `RoundAnalysis.timeline_gate` に記録する。`unscore_incomplete` は、`requires_round_timeline` のルールのGOOD/IMPROVEを、Round時間軸が完全でないときにUNSCOREDにする（理由コード `missing_required_fact`、`missing_information` に時間軸の状態、confidenceは変えない）。有効にすると設定の指紋に入るので、既存の再開ジョブとは混ざらない。

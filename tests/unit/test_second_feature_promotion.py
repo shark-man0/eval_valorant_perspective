@@ -19,6 +19,7 @@ from valorant_ai_coach.application.timeline_evaluation import (
 from valorant_ai_coach.facts import FactBuilder
 from valorant_ai_coach.facts.second_feature_promotion import (
     SecondFeaturePromoter,
+    _event_order,
     feed_arrivals,
 )
 from valorant_ai_coach.facts.timeline_promotion import PromotionError, TimelinePromoter
@@ -112,6 +113,64 @@ def test_alive_counts_utility_role_and_elimination_order_are_promoted():
     assert facts["first_death_by_player"] == [True]
     assert facts["numbers_state"] and facts["utility_available_count"]
     assert first.round_meta["player_role"] == "initiator"
+
+
+def _late_spectator_bundle() -> dict[str, Any]:
+    """R1: alive to 41, own dead view (life unread) 42-45, spectator from 46."""
+    t = Timeline(140)
+    add_round(t, 1, 0, ally=0, enemy=0, won=False, death_at=45)
+    t.player(42, 45, "UNKNOWN", "SELF")
+    add_round(t, 2, 66, ally=0, enemy=1, won=True)
+    return t.bundle()
+
+
+def test_a_death_is_dated_at_its_elimination_not_at_the_spectator_view():
+    result, report = augment(
+        _late_spectator_bundle(), records(140, lambda s: (5, 5) if s < 42 else (4, 5))
+    )
+    death = next(e for e in result.rounds[0].events if e["type"] == "player_death")
+    assert (death["time_sec"], death["event_id"]) == (42.0, "tl-player_death-R1-42")
+    assert death["attributes"]["spectator_view_sec"] == 46.0
+    assert report.counts["deaths_dated_at_elimination"] == 1
+    assert facts_of(result, 1)["first_death_by_player"] == [True]
+
+
+def test_an_own_kill_in_the_second_of_the_death_stays_before_it():
+    """The enemy falls to the recorder, who dies in the same second; the feed's row for
+    the recorder's kill is read only after the row of the death."""
+    def bar(second: int) -> tuple[int, int]:
+        return (5, 5) if second < 42 else (4, 4)
+
+    died = FeedKill("enemy", "ally", "Sova", False, True)
+    killed = FeedKill("ally", "enemy", "Jett", True, False)
+    feature_records = records(140, bar)
+    for second in range(42, 47):
+        feed = (died,) if second < 44 else (died, killed)
+        feature_records[second] = observation(second, bar=bar(second), feed=feed)
+    t = Timeline(140)
+    add_round(t, 1, 0, ally=0, enemy=0, won=False, death_at=45)
+    t.player(43, 45, "UNKNOWN", "SELF")  # observed alive up to 42
+    add_round(t, 2, 66, ally=0, enemy=1, won=True)
+    result, report = augment(t.bundle(), feature_records)
+
+    events = [e for e in result.rounds[0].events if e["type"] in {"kill", "player_death"}]
+    assert [(e["type"], e["actor"], e["time_sec"]) for e in events] == [
+        ("kill", "player", 42.0), ("player_death", "player", 42.0)]
+    assert report.counts["deaths_after_own_kill_in_one_second"] == 1
+    facts = facts_of(result, 1)
+    assert set(facts["first_death_by_player"]) == {False}
+    assert facts["first_kill_by_player"] == [True]
+    # Sorting again (the spike promoter does) keeps the order.
+    assert sorted(events, key=_event_order) == events
+
+
+def test_a_drop_before_the_last_alive_second_does_not_date_the_death():
+    # The drop at 43 is matched (within 4 s), but the recorder is alive at 44.
+    result, report = augment(two_rounds_bundle(),
+                             records(140, lambda s: (5, 5) if s < 43 else (4, 5)))
+    death = next(e for e in result.rounds[0].events if e["type"] == "player_death")
+    assert death["time_sec"] == 46.0 and "spectator_view_sec" not in death["attributes"]
+    assert report.rejected["death_time_before_last_alive"] == 1
 
 
 def test_an_earlier_enemy_elimination_makes_the_death_not_first():
@@ -589,13 +648,15 @@ def test_full_buy_bound_matches_the_knowledge_base():
 # ----------------------------------------------------------------- shots (#169)
 
 
-def _ammo_bundle(readings: dict[int, tuple[int, int]], weapon: str | None = None,
+def _ammo_bundle(readings: dict[int, tuple[int, int | None]], weapon: str | None = None,
                  spectating: tuple[int, int] | None = None) -> dict[str, Any]:
     t = Timeline(140)
     add_round(t, 1, 0, ally=0, enemy=0, won=False, death_at=45)
     add_round(t, 2, 66, ally=0, enemy=1, won=True)
     for second, (magazine, reserve) in readings.items():
-        t.hud(second, second + 1, ammo_current=magazine, ammo_reserve=reserve)
+        t.hud(second, second + 1, ammo_current=magazine)
+        if reserve is not None:
+            t.hud(second, second + 1, ammo_reserve=reserve)
         if weapon is not None:
             t.hud(second, second + 1, weapon=weapon)
     if spectating is not None:
@@ -938,3 +999,42 @@ def test_enemy_kills_with_sidearms_only_make_an_eco_likely_whatever_the_history(
     result, report = augment(_eco_bundle(False), feature_records(78))
     assert facts_of(result, 2)["enemy_eco_likely"] == [False]
     assert report.counts["enemy_eco_history_vs_kill_feed_agree"] == 1
+
+
+def test_reserve_search_stops_at_a_reload_and_finds_a_switch():
+    # A shot at 92 with its reserve unread, then a reload at 94: the lower reserve
+    # after the reload does not make the shot a weapon switch.
+    readings = {90: (25, 50), 91: (25, 50), 92: (20, None), 94: (25, 45), 95: (25, 45)}
+    result, report = augment(_ammo_bundle(readings), records(140, lambda s: (5, 5)))
+    assert [s["time_sec"] for s in _shots(result)] == [92.0]
+    assert report.rejected["shot_reserve_changed"] == 0
+    # The same drop with another reserve and no reload in between is a switch.
+    readings = {90: (19, 90), 91: (19, 90), 92: (11, None), 93: (11, 50)}
+    result, report = augment(_ammo_bundle(readings), records(140, lambda s: (5, 5)))
+    assert _shots(result) == [] and report.rejected["shot_reserve_changed"] == 1
+
+
+def test_a_count_above_the_magazine_size_is_not_a_reading():
+    readings = {90: (12, 36), 91: (14, 36), 92: (12, 36)}  # a Classic holds 12
+    result, report = augment(_ammo_bundle(readings, weapon="クラシック"),
+                             records(140, lambda s: (5, 5)))
+    assert _shots(result) == [] and report.rejected["ammo_above_magazine_size"] == 1
+    result, _ = augment(_ammo_bundle(readings), records(140, lambda s: (5, 5)))
+    assert [s["attributes"]["rounds_fired"] for s in _shots(result)] == [2]
+
+
+@pytest.mark.parametrize(("reserve", "warned"), [(50, False), (None, True)])
+def test_missing_reserve_readings_are_reported(tmp_path: Path, caplog, reserve, warned):
+    from valorant_ai_coach.application.timeline_evaluation import run
+
+    bundle = two_rounds_bundle()
+    timeline, features = tmp_path / "timeline.json", tmp_path / "features.jsonl"
+    timeline.write_text(json.dumps(bundle), encoding="utf-8")
+    row = {"sec": 90.4, "magazine": 25, "reserve": reserve, "alive": [5, 5],
+           "sample": {"source_sha256": bundle["source"]["source_sha256"],
+                      "pts": 1, "packet_sha256": "p"}}
+    features.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    report = run(timeline_path=timeline, output=tmp_path / "out", match_id="DEV-reserve",
+                 second_features_path=features)
+    assert report["input"]["feature_reserve_readings"] == int(not warned)
+    assert ("予備弾数がありません" in caplog.text) is warned

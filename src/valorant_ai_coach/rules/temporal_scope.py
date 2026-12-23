@@ -20,7 +20,7 @@ from typing import Any
 
 from valorant_ai_coach.models import RuleCandidate
 from valorant_ai_coach.resources import resource_path
-from valorant_ai_coach.schema_validation import ContractValidationError
+from valorant_ai_coach.schema_validation import ContractValidationError, evaluation_location
 
 SCORED_LABELS = frozenset({"good", "improve"})
 _TOLERANCE_SEC = 0.05
@@ -213,19 +213,19 @@ def validate_output_scope_payload(
             for window in scope.get("windows_sec", [])
         )
 
-    for evaluation in output["evaluations"]:
+    problems: list[str] = []
+    for index, evaluation in enumerate(output["evaluations"]):
         if evaluation["label"] not in SCORED_LABELS:
             continue
+        where = evaluation_location(index, evaluation)
         rule_ids = [str(evaluation["primary_rule_id"])]
         rule_ids += [str(rule_id) for rule_id in evaluation.get("related_rule_ids", [])]
         involved = [scopes[rule_id] for rule_id in rule_ids if rule_id in scopes]
-        for rule_id, scope in (
-            (rule_id, scopes[rule_id]) for rule_id in rule_ids if rule_id in scopes
-        ):
-            missing = [str(item) for item in scope.get("missing_context", [])]
+        for rule_id in rule_ids:
+            missing = [str(item) for item in scopes.get(rule_id, {}).get("missing_context", [])]
             if missing:
-                raise ContractValidationError(
-                    f"{rule_id} は必要な文脈({', '.join(missing)})が無いため"
+                problems.append(
+                    f"{where}: {rule_id} は必要な文脈({', '.join(missing)})が無いため"
                     "採点(good/improve)できません"
                 )
         if not involved or any(scope.get("scope") == "whole_round" for scope in involved):
@@ -235,9 +235,9 @@ def validate_output_scope_payload(
             continue
         start, end = float(interval["start_sec"]), float(interval["end_sec"])
         if not any(contains(scope, start, end) for scope in involved):
-            raise ContractValidationError(
-                f"{evaluation['evaluation_id']}.evidence_range が評価ルールの分析範囲外です"
-            )
+            problems.append(f"{where}: evidence_range が評価ルールの分析範囲外です")
+    if problems:
+        raise ContractValidationError("\n".join(problems))
 
 
 def validate_output_scope(output: Mapping[str, Any], scopes: Mapping[str, AnalysisScope]) -> None:

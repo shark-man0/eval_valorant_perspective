@@ -135,7 +135,7 @@ def test_scored_evidence_and_display_ranges_are_cross_validated() -> None:
 
     output = copy.deepcopy(valid_output())
     output["evaluations"][0]["evidence"][0]["time_sec"] = 35  # type: ignore[index]
-    with pytest.raises(ContractValidationError, match="evidence.time_sec がevidence_range外"):
+    with pytest.raises(ContractValidationError, match=r"time_sec\(35\) がevidence_range外"):
         validator.validate_ai_output(output, round_package=package, candidate_rule_ids={"AIM-02"})
 
     output = copy.deepcopy(valid_output())

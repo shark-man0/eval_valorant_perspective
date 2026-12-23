@@ -38,6 +38,8 @@ import gzip
 import hashlib
 import json
 import shutil
+from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime
 from fractions import Fraction
 from pathlib import Path
@@ -245,6 +247,134 @@ def _reuse_acquisition(earlier: Path, rid: str, source_sha256: str,
             "files_sha256": copied}
 
 
+def _untimed(_name: str) -> AbstractContextManager[None]:
+    return nullcontext()
+
+
+def run_recording(
+    work: Path, *, catalog: Any, recording_id: str, purpose: str, options: dict[str, Any],
+    policy: dict[str, Any], reader_config: Path, references: dict[str, Path],
+    reuse_acquisitions: list[Path] | None = None,
+    step: Callable[[str], AbstractContextManager[None]] = _untimed,
+    workers: int | None = None,
+) -> dict[str, Any]:
+    """Acquisition to shared timeline for one recording, in the existing folder ``work``.
+
+    The caller decides the purpose and has already checked it against the catalog;
+    ``SourcePolicy`` checks it again. A finished acquisition in ``work`` is kept, an
+    unfinished one continues from its checkpoint. ``step`` wraps each step by name, so
+    a caller can measure it. The development run (``scripts/e2e/run_development_match.py``)
+    uses the same function, so both routes build the timeline in one way. ``workers``
+    (default: up to 4) changes the speed only, not the result.
+    """
+    from . import display_measurements
+    from .application import export_application
+    from .match import run_match
+    from .screen_cues import ScreenCueObserver
+
+    workers = display_measurements.default_workers() if workers is None else workers
+    record = catalog.state.recordings[recording_id]
+    policy_path = work / "policy_PRIVATE.json"
+    if policy_path.exists():
+        if read_json(policy_path) != policy:
+            raise ValueError("Existing policy differs from this run")
+    else:
+        write_private(policy_path, policy)
+    started_at = datetime.now(UTC).isoformat()
+    acquisition = work / "acquisition"
+    reused = None
+    earlier = next((run for run in reuse_acquisitions or []
+                    if (run / recording_id / "recording_done_PRIVATE.json").exists()), None)
+    if not (acquisition / "completion_PRIVATE.json").exists() and earlier is not None:
+        _set_aside(acquisition)
+        reused = _reuse_acquisition(earlier, recording_id, record.source_sha256, acquisition)
+    if not (acquisition / "completion_PRIVATE.json").exists():
+        _set_aside(acquisition)
+        with step("acquisition"):
+            run_match(
+                policy_path=policy_path,
+                source_id=recording_id,
+                reader_config=reader_config,
+                output=acquisition,
+                observer_factory=ScreenCueObserver,
+                coarse_seconds=Fraction(options["coarse_seconds"]),
+                dense_seconds=Fraction(options["dense_seconds"]),
+                max_refinement_windows=options["max_refinement_windows"],
+                max_refinement_seconds=Fraction(options["max_refinement_seconds"]),
+                refinement_selection_policy=options["refinement_selection_policy"],
+                report_view_bridge=options["report_view_bridge"],
+                buy_clock_expiry=options["buy_clock_expiry"],
+                provisional_map_roles=options["provisional_map_roles"],
+                active_clock_bridge=options["active_clock_bridge"],
+                return_display_tail=options["return_display_tail"],
+                buy_clock_tail=options["buy_clock_tail"],
+                current_hp_return_candidate=options["current_hp_return_candidate"],
+                current_menu_return_candidate=options["current_menu_return_candidate"],
+                practical_visual_state=options["practical_visual_state"],
+                evidence_continuity=options["evidence_continuity"],
+                checkpoint_dir=work / "checkpoint",
+                admission_purpose=purpose,
+                workers=workers,
+            )
+    location = record.locations.get("managed") or record.locations.get("original")
+    video = catalog.local_path(location["path"])
+    camera = work / "camera_panel_PRIVATE.json"
+    spike = work / "spike_icon_PRIVATE.json"
+    decimal = work / "decimal_timer_PRIVATE.json"
+    timeline = work / "timeline"
+    _set_aside(camera)
+    _set_aside(spike)
+    _set_aside(decimal)
+    _set_aside(timeline)
+    outputs = {"camera_panel": camera}
+    if options["spike_icon"]:
+        outputs["spike_icon"] = spike
+    if options["decimal_timer"]:
+        outputs["decimal_timer"] = decimal
+    with step("display_measurements"):
+        display_measurements.write_supplements(
+            video=video, timeline=acquisition / "timeline_PRIVATE.json",
+            references=references, outputs=outputs, workers=workers,
+        )
+    supplements = list(outputs.values())
+    with step("export"):
+        manifest = export_application(
+            timeline_path=acquisition / "timeline_PRIVATE.json",
+            receipt_path=acquisition / "completion_PRIVATE.json",
+            policy_path=policy_path,
+            output=timeline,
+            supplements=supplements,
+            provisional_map_roles=options["provisional_map_roles"],
+            active_clock_bridge=options["active_clock_bridge"],
+            return_display_tail=options["return_display_tail"],
+            buy_clock_tail=options["buy_clock_tail"],
+            current_hp_return_candidate=options["current_hp_return_candidate"],
+            current_menu_return_candidate=options["current_menu_return_candidate"],
+            practical_visual_state=options["practical_visual_state"],
+            evidence_continuity=options["evidence_continuity"],
+            measured_view_precedence=options["measured_view_precedence"],
+            admission_purpose=purpose,
+        )
+    with step("compact"):
+        compacted = [
+            _compact(path)
+            for folder in (acquisition, timeline)
+            for path in sorted(folder.glob("*.json"))
+            if path.stat().st_size >= COMPACT_MIN_BYTES
+        ]
+    result = {
+        "recording_id": recording_id,
+        "source_sha256": record.source_sha256,
+        "started_at": started_at,
+        "finished_at": datetime.now(UTC).isoformat(),
+        "output_sha256s": manifest["output_sha256s"],
+        "compacted": compacted,
+    }
+    if reused is not None:
+        result["acquisition_reused"] = reused
+    return result
+
+
 def execute(
     *, plan_path: Path, approval_note: str, output: Path, resume: bool = False,
     reuse_acquisitions: list[Path] | None = None,
@@ -275,11 +405,6 @@ def execute(
             "version": VERSION, "plan_sha256": plan_sha, "approval_note": approval_note,
             "started_at": datetime.now(UTC).isoformat(),
         })
-    from . import camera_panel, decimal_timer, spike_icon
-    from .application import export_application
-    from .match import run_match
-    from .screen_cues import ScreenCueObserver
-
     options, purpose = plan["options"], plan["purpose"]
     refs = {name: Path(b["path"]) for name, b in plan["references"].items()}
     results = []
@@ -291,122 +416,15 @@ def execute(
             results.append(read_json(done))
             continue
         work.mkdir(exist_ok=resume)
-        policy_path = work / "policy_PRIVATE.json"
-        policy = {
-            "catalog": plan["catalog"], "path_map": plan.get("path_map") or {},
-            "allowed_recording_ids": [rid], "purpose": purpose,
-        }
-        if policy_path.exists():
-            if read_json(policy_path) != policy:
-                raise ValueError("Existing policy differs from the plan")
-        else:
-            write_private(policy_path, policy)
-        started_at = datetime.now(UTC).isoformat()
-        acquisition = work / "acquisition"
-        reused = None
-        earlier = next((run for run in reuse_acquisitions or []
-                        if (run / rid / "recording_done_PRIVATE.json").exists()), None)
-        if not (acquisition / "completion_PRIVATE.json").exists() and earlier is not None:
-            _set_aside(acquisition)
-            reused = _reuse_acquisition(earlier, rid, row["source_sha256"], acquisition)
-        if not (acquisition / "completion_PRIVATE.json").exists():
-            _set_aside(acquisition)
-            run_match(
-                policy_path=policy_path,
-                source_id=rid,
-                reader_config=Path(plan["reader_config"]["path"]),
-                output=acquisition,
-                observer_factory=ScreenCueObserver,
-                coarse_seconds=Fraction(options["coarse_seconds"]),
-                dense_seconds=Fraction(options["dense_seconds"]),
-                max_refinement_windows=options["max_refinement_windows"],
-                max_refinement_seconds=Fraction(options["max_refinement_seconds"]),
-                refinement_selection_policy=options["refinement_selection_policy"],
-                report_view_bridge=options["report_view_bridge"],
-                buy_clock_expiry=options["buy_clock_expiry"],
-                provisional_map_roles=options["provisional_map_roles"],
-                active_clock_bridge=options["active_clock_bridge"],
-                return_display_tail=options["return_display_tail"],
-                buy_clock_tail=options["buy_clock_tail"],
-                current_hp_return_candidate=options["current_hp_return_candidate"],
-                current_menu_return_candidate=options["current_menu_return_candidate"],
-                practical_visual_state=options["practical_visual_state"],
-                evidence_continuity=options["evidence_continuity"],
-                checkpoint_dir=work / "checkpoint",
-                admission_purpose=purpose,
-            )
-        record = catalog.state.recordings[rid]
-        location = record.locations.get("managed") or record.locations.get("original")
-        video = catalog.local_path(location["path"])
-        camera = work / "camera_panel_PRIVATE.json"
-        spike = work / "spike_icon_PRIVATE.json"
-        decimal = work / "decimal_timer_PRIVATE.json"
-        timeline = work / "timeline"
-        _set_aside(camera)
-        _set_aside(spike)
-        _set_aside(decimal)
-        _set_aside(timeline)
-        status = camera_panel.main([
-            "--video", str(video),
-            "--timeline", str(acquisition / "timeline_PRIVATE.json"),
-            "--label-reference", str(refs["label_reference"]),
-            "--remote-hint", str(refs["remote_hint"]),
-            "--remote-duration", str(refs["remote_duration"]),
-            "--camera-hint", str(refs["camera_hint"]),
-            "--output", str(camera),
-        ])
-        if status != 0:
-            raise ValueError("Camera panel measurement failed")
-        supplements = [camera]
-        if options["spike_icon"]:
-            if spike_icon.main([
-                "--video", str(video),
-                "--timeline", str(acquisition / "timeline_PRIVATE.json"),
-                "--output", str(spike),
-            ]) != 0:
-                raise ValueError("Spike icon measurement failed")
-            supplements.append(spike)
-        if options["decimal_timer"]:
-            if decimal_timer.main([
-                "--video", str(video),
-                "--timeline", str(acquisition / "timeline_PRIVATE.json"),
-                "--output", str(decimal),
-            ]) != 0:
-                raise ValueError("Decimal clock measurement failed")
-            supplements.append(decimal)
-        manifest = export_application(
-            timeline_path=acquisition / "timeline_PRIVATE.json",
-            receipt_path=acquisition / "completion_PRIVATE.json",
-            policy_path=policy_path,
-            output=timeline,
-            supplements=supplements,
-            provisional_map_roles=options["provisional_map_roles"],
-            active_clock_bridge=options["active_clock_bridge"],
-            return_display_tail=options["return_display_tail"],
-            buy_clock_tail=options["buy_clock_tail"],
-            current_hp_return_candidate=options["current_hp_return_candidate"],
-            current_menu_return_candidate=options["current_menu_return_candidate"],
-            practical_visual_state=options["practical_visual_state"],
-            evidence_continuity=options["evidence_continuity"],
-            measured_view_precedence=options["measured_view_precedence"],
-            admission_purpose=purpose,
+        result = run_recording(
+            work, catalog=catalog, recording_id=rid, purpose=purpose, options=options,
+            policy={
+                "catalog": plan["catalog"], "path_map": plan.get("path_map") or {},
+                "allowed_recording_ids": [rid], "purpose": purpose,
+            },
+            reader_config=Path(plan["reader_config"]["path"]), references=refs,
+            reuse_acquisitions=reuse_acquisitions,
         )
-        compacted = [
-            _compact(path)
-            for folder in (acquisition, timeline)
-            for path in sorted(folder.glob("*.json"))
-            if path.stat().st_size >= COMPACT_MIN_BYTES
-        ]
-        result = {
-            "recording_id": rid,
-            "source_sha256": row["source_sha256"],
-            "started_at": started_at,
-            "finished_at": datetime.now(UTC).isoformat(),
-            "output_sha256s": manifest["output_sha256s"],
-            "compacted": compacted,
-        }
-        if reused is not None:
-            result["acquisition_reused"] = reused
         write_private(done, result)
         results.append(result)
         shutil.rmtree(work / "checkpoint", ignore_errors=True)
