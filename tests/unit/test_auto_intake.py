@@ -275,6 +275,7 @@ def test_launchd_agent_is_printed_not_installed(tmp_path: Path) -> None:
     assert arguments[2:] == ["run", "--config", str(config_path.resolve()),
                              "--max-hours", "18"]
     assert agent["StandardOutPath"] == str(tmp_path / "ws" / "intake" / "launchd.log")
+    assert (tmp_path / "ws" / "intake").is_dir()  # launchd does not create it
 
 
 def _builtin_config(tmp_path: Path) -> intake.IntakeConfig:

@@ -755,8 +755,13 @@ LAUNCHD_LABEL = "com.valorant-ai-coach.auto-intake"
 
 def launchd_plist(config_path: Path, *, hour: int = 3, minute: int = 0,
                   max_hours: float = 20.0, python: str | None = None) -> bytes:
-    """A LaunchAgent that starts one intake run every day (not installed here)."""
+    """A LaunchAgent that starts one intake run every day (not installed here).
+
+    launchd does not create the folder of ``StandardOutPath``, so it is made here: the
+    first scheduled run would otherwise lose its log.
+    """
     workspace = IntakeConfig.load(config_path).state
+    workspace.mkdir(parents=True, exist_ok=True)
     script = REPO / "scripts" / "learning" / "auto_intake.py"
     body = {
         "Label": LAUNCHD_LABEL,
