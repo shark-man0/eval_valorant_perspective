@@ -9,6 +9,7 @@ from typing import Any
 
 from .ally_entry_review import QUALITY_TARGET, ReviewedAllyEntryQuality
 from .reviewed_enemy import _native_claim, _own_active
+from .second_feature_promotion import _event_order
 from .timeline_promotion import FORMAL_QUALIFICATION, PromotionResult
 
 VERSION = "reviewed_ally_entry_promotion_v1"
@@ -90,7 +91,7 @@ class ReviewedAllyEntryPromoter:
             }
         for number, event in pending.items():
             rounds[number].events.append(event)
-            rounds[number].events.sort(key=lambda e: (e["time_sec"], e["event_id"]))
+            rounds[number].events.sort(key=_event_order)
             counts["ally_entry_start"] += 1
         return {"version": VERSION, "qualification": FORMAL_QUALIFICATION,
                 "quality_review_sha256": self.quality.receipt_sha256,

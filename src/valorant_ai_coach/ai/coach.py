@@ -14,7 +14,11 @@ from pathlib import Path
 from typing import Any, Protocol, cast
 
 from valorant_ai_coach.rules.temporal_scope import validate_output_scope_payload
-from valorant_ai_coach.schema_validation import ContractValidationError, SchemaValidator
+from valorant_ai_coach.schema_validation import (
+    AI_OUTPUT_RULES,
+    ContractValidationError,
+    SchemaValidator,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -216,6 +220,7 @@ class OpenAICoach:
                 "fact_backed_confidence_not_above_weakest_fact": True,
                 "scored_output_must_respect_analysis_scopes": True,
                 "missing_required_context_must_be_unscored": True,
+                "output_rules": list(AI_OUTPUT_RULES),
             },
         }
         content: list[dict[str, str]] = [
@@ -244,14 +249,9 @@ class OpenAICoach:
                     bound = self._apply_local_authority(
                         cached, round_package, deterministic_decisions or {}
                     )
-                    validated = self.validator.validate_ai_output(
-                        bound,
-                        round_package=round_package,
-                        candidate_rule_ids=set(selected_ids),
-                    )
-                    validate_output_scope_payload(validated, analysis_scopes or {})
-                    self._validate_deterministic_alignment(
-                        validated, deterministic_decisions or {}
+                    validated = self._validate_output(
+                        bound, round_package, selected_ids,
+                        deterministic_decisions or {}, analysis_scopes or {},
                     )
                     self._record_usage('cache_hit', cache_hit=True)
                     return validated
@@ -270,8 +270,14 @@ class OpenAICoach:
                         "type": "input_text",
                         "text": json.dumps(
                             {
-                                "repair_request": "直前のJSONだけをSchema準拠へ修正してください",
+                                "repair_request": (
+                                    "previous_output を、Schema と output_rules を満たすように"
+                                    "修正してください。validation_error の1行が誤り1件で、"
+                                    "evaluations[番号] は previous_output の並び順（0始まり）です。"
+                                    "すべての行を直し、誤りのない評価は変えないでください"
+                                ),
                                 "validation_error": previous_error,
+                                "output_rules": list(AI_OUTPUT_RULES),
                                 "previous_output": previous_text,
                                 "required_identity": {
                                     "match_id": round_package["match_id"],
@@ -317,13 +323,13 @@ class OpenAICoach:
                 parsed = self._apply_local_authority(
                     parsed, round_package, deterministic_decisions or {}
                 )
-                validated = self.validator.validate_ai_output(
-                    parsed,
-                    round_package=round_package,
-                    candidate_rule_ids=set(selected_ids),
+                # The errors name evaluations by position, and binding the local fields
+                # can move them: the repair turn must see the output that was checked.
+                previous_text = json.dumps(parsed, ensure_ascii=False)
+                validated = self._validate_output(
+                    parsed, round_package, selected_ids,
+                    deterministic_decisions or {}, analysis_scopes or {},
                 )
-                validate_output_scope_payload(validated, analysis_scopes or {})
-                self._validate_deterministic_alignment(validated, deterministic_decisions or {})
                 if self.cache is not None:
                     try:
                         self.cache.put_ai_cache(cache_key, copy.deepcopy(validated))
@@ -351,6 +357,33 @@ class OpenAICoach:
         raise OpenAIResponseError(
             f"OpenAI出力を{self.max_repair_attempts}回修復しても検証できませんでした"
         ) from last_error
+
+    def _validate_output(
+        self,
+        value: dict[str, Any],
+        round_package: dict[str, Any],
+        rule_ids: Sequence[str],
+        decisions: Mapping[str, Mapping[str, Any]],
+        scopes: Mapping[str, Mapping[str, Any]],
+    ) -> dict[str, Any]:
+        """Run every check and report all problems at once, one per line."""
+        # The JSON Schema comes first: the other checks need its structure.
+        self.validator.validate_ai_output(value)
+        problems: list[str] = []
+        for check in (
+            lambda: self.validator.validate_ai_output(
+                value, round_package=round_package, candidate_rule_ids=set(rule_ids)
+            ),
+            lambda: validate_output_scope_payload(value, scopes),
+            lambda: self._validate_deterministic_alignment(value, decisions),
+        ):
+            try:
+                check()
+            except ContractValidationError as exc:
+                problems.append(str(exc))
+        if problems:
+            raise ContractValidationError("\n".join(problems))
+        return value
 
     def _create_response(self, content: list[dict[str, str]]) -> Any:
         return self.client.responses.create(
@@ -450,7 +483,8 @@ class OpenAICoach:
     ) -> str:
         digest = hashlib.sha256()
         payload = {
-            "cache_contract": 3,
+            "cache_contract": 4,
+            "output_rules": AI_OUTPUT_RULES,
             "model": self.model,
             "system_instructions": SYSTEM_INSTRUCTIONS,
             "round_package": _stable_package_for_remote(round_package),

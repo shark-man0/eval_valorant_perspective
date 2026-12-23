@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,31 @@ from .resources import resource_path
 
 class ContractValidationError(ValueError):
     """Raised when data violates a canonical schema or cross-field contract."""
+
+
+# What ``validate_ai_output`` and the analysis-scope check require beyond the JSON
+# Schema. The coach sends these lines with every request: keep them in step with the checks.
+AI_OUTPUT_RULES: tuple[str, ...] = (
+    "primary_rule_id と related_rule_ids には candidate_rule_ids のルールだけを使う。",
+    "fact_refs には round_package.deterministic_facts にある fact_id だけを書く。",
+    "confidence は、fact_refs で参照した fact の confidence の最小値を超えない。",
+    "evidence_range と display_clip は round_window の内側に収め、end_sec > start_sec にする。",
+    "evidence の time_sec は、すべて evidence_range の内側（両端を含む）に収める。"
+    "ラベルが unscored でも、evidence を書くなら evidence_range が必要。"
+    "evidence_range を null にするなら evidence は空にする。",
+    "good と improve では evidence_range と display_clip が必須で、"
+    "display_clip は evidence_range 全体を含む。",
+    "analysis_scopes の scope が event_windows のルールを good か improve にするときは、"
+    "evidence_range 全体を windows_sec のどれか1つの内側に収める。",
+    "analysis_scopes の missing_context が空でないルールは good や improve にせず、"
+    "unscored にする。related_rule_ids に入れる場合も同じ。",
+    "evaluation_id と clip_id は、評価ごとに違う値にする。",
+)
+
+
+def evaluation_location(index: int, evaluation: Mapping[str, Any]) -> str:
+    """Names one evaluation by its position, which the model can find in its own output."""
+    return f"evaluations[{index}]（{evaluation.get('primary_rule_id')}）"
 
 
 def _load_json(path: Path) -> dict[str, Any]:
@@ -320,96 +346,107 @@ class SchemaValidator:
         facts_by_id = {
             str(item["fact_id"]): item for item in round_package["deterministic_facts"]
         }
-        fact_ids = set(facts_by_id)
         round_start = float(round_package["round_window"]["start_sec"])
         round_end = float(round_package["round_window"]["end_sec"])
         seen_evaluation_ids: set[str] = set()
         seen_clip_ids: set[str] = set()
-        for evaluation in value["evaluations"]:
-            evaluation_id = str(evaluation["evaluation_id"])
-            if evaluation_id in seen_evaluation_ids:
-                raise ContractValidationError(f"evaluation_idが重複しています: {evaluation_id}")
-            seen_evaluation_ids.add(evaluation_id)
-            primary = str(evaluation["primary_rule_id"])
-            if candidate_rule_ids is not None and primary not in candidate_rule_ids:
-                raise ContractValidationError(f"候補外ルールが出力されました: {primary}")
-            if candidate_rule_ids is not None:
-                unknown_related = set(evaluation["related_rule_ids"]) - candidate_rule_ids
-                if unknown_related:
-                    raise ContractValidationError(
-                        f"候補外related_rule_idsが出力されました: {sorted(unknown_related)}"
-                    )
-            fact_refs = [str(fact_id) for fact_id in evaluation["fact_refs"]]
-            unknown_facts = set(fact_refs) - fact_ids
-            if unknown_facts:
-                raise ContractValidationError(
-                    f"{evaluation_id} が未知のfact_idを参照しています: {sorted(unknown_facts)}"
-                )
-            if fact_refs:
-                maximum_confidence = min(
-                    float(facts_by_id[fact_id]["confidence"]) for fact_id in fact_refs
-                )
-                if float(evaluation["confidence"]) > maximum_confidence + 1e-9:
-                    raise ContractValidationError(
-                        f"{evaluation_id}.confidenceが参照factの最小confidence"
-                        f"({maximum_confidence:.3f})を超えています"
-                    )
-            for key in ("evidence_range", "display_clip"):
-                interval = evaluation[key]
-                if interval is None:
-                    continue
-                interval_start = float(interval["start_sec"])
-                interval_end = float(interval["end_sec"])
-                if not math.isfinite(interval_start) or not math.isfinite(interval_end):
-                    raise ContractValidationError(
-                        f"{evaluation_id}.{key} は有限値である必要があります"
-                    )
-                if interval_end <= interval_start:
-                    raise ContractValidationError(f"{evaluation_id}.{key} の終了<=開始です")
-                if interval_start < round_start - 0.05 or interval_end > round_end + 0.05:
-                    raise ContractValidationError(f"{evaluation_id}.{key} がラウンド範囲外です")
-            evidence_range = evaluation["evidence_range"]
-            display_clip = evaluation["display_clip"]
-            if evaluation["label"] in {"good", "improve"}:
-                if evidence_range is None or display_clip is None:
-                    raise ContractValidationError(
-                        f"{evaluation_id} の採点済み評価にはevidence_rangeとdisplay_clipが必要です"
-                    )
-                if (
-                    float(display_clip["start_sec"]) > float(evidence_range["start_sec"]) + 0.05
-                    or float(display_clip["end_sec"]) < float(evidence_range["end_sec"]) - 0.05
-                ):
-                    raise ContractValidationError(
-                        f"{evaluation_id}.evidence_range がdisplay_clipに含まれていません"
-                    )
-            for evidence in evaluation["evidence"]:
-                evidence_time = float(evidence["time_sec"])
-                if not math.isfinite(evidence_time):
-                    raise ContractValidationError(
-                        f"{evaluation_id}.evidence.time_sec は有限値である必要があります"
-                    )
-                if not round_start <= evidence_time <= round_end:
-                    raise ContractValidationError(
-                        f"{evaluation_id}.evidence.time_sec がラウンド範囲外です"
-                    )
-                if evidence_range is None or not (
-                    float(evidence_range["start_sec"])
-                    <= evidence_time
-                    <= float(evidence_range["end_sec"])
-                ):
-                    raise ContractValidationError(
-                        f"{evaluation_id}.evidence.time_sec がevidence_range外です"
-                    )
-            clip_id = evaluation["clip_id"]
-            if clip_id is not None:
-                if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,95}", str(clip_id)):
-                    raise ContractValidationError(
-                        f"{evaluation_id}.clip_id に使用できない文字が含まれています"
-                    )
-                if clip_id in seen_clip_ids:
-                    raise ContractValidationError(f"clip_idが重複しています: {clip_id}")
-                seen_clip_ids.add(clip_id)
+        # Every problem is collected with its position, so one repair turn can fix them all.
+        problems: list[str] = []
+        for index, evaluation in enumerate(value["evaluations"]):
+            found: list[str] = []
+            self._check_evaluation(
+                evaluation, found, facts_by_id=facts_by_id,
+                round_window=(round_start, round_end), candidate_rule_ids=candidate_rule_ids,
+                seen_evaluation_ids=seen_evaluation_ids, seen_clip_ids=seen_clip_ids,
+            )
+            where = evaluation_location(index, evaluation)
+            problems += [f"{where}: {problem}" for problem in found]
+        if problems:
+            raise ContractValidationError("\n".join(problems))
         return value
+
+    @staticmethod
+    def _check_evaluation(
+        evaluation: dict[str, Any],
+        problems: list[str],
+        *,
+        facts_by_id: dict[str, dict[str, Any]],
+        round_window: tuple[float, float],
+        candidate_rule_ids: set[str] | None,
+        seen_evaluation_ids: set[str],
+        seen_clip_ids: set[str],
+    ) -> None:
+        """Append every rule this evaluation breaks (``AI_OUTPUT_RULES`` states them)."""
+        round_start, round_end = round_window
+        evaluation_id = str(evaluation["evaluation_id"])
+        if evaluation_id in seen_evaluation_ids:
+            problems.append(f"evaluation_idが重複しています: {evaluation_id}")
+        seen_evaluation_ids.add(evaluation_id)
+        primary = str(evaluation["primary_rule_id"])
+        if candidate_rule_ids is not None:
+            if primary not in candidate_rule_ids:
+                problems.append(f"候補外ルールが出力されました: {primary}")
+            unknown_related = set(evaluation["related_rule_ids"]) - candidate_rule_ids
+            if unknown_related:
+                problems.append(
+                    f"候補外related_rule_idsが出力されました: {sorted(unknown_related)}"
+                )
+        fact_refs = [str(fact_id) for fact_id in evaluation["fact_refs"]]
+        unknown_facts = set(fact_refs) - set(facts_by_id)
+        if unknown_facts:
+            problems.append(f"未知のfact_idを参照しています: {sorted(unknown_facts)}")
+        known_refs = [fact_id for fact_id in fact_refs if fact_id in facts_by_id]
+        if known_refs:
+            maximum_confidence = min(
+                float(facts_by_id[fact_id]["confidence"]) for fact_id in known_refs
+            )
+            if float(evaluation["confidence"]) > maximum_confidence + 1e-9:
+                problems.append(
+                    f"confidenceが参照factの最小confidence({maximum_confidence:.3f})を超えています"
+                )
+        for key in ("evidence_range", "display_clip"):
+            interval = evaluation[key]
+            if interval is None:
+                continue
+            interval_start = float(interval["start_sec"])
+            interval_end = float(interval["end_sec"])
+            if interval_end <= interval_start:
+                problems.append(f"{key} の終了<=開始です")
+            if interval_start < round_start - 0.05 or interval_end > round_end + 0.05:
+                problems.append(
+                    f"{key} がラウンド範囲外です（{round_start:g}〜{round_end:g}秒）"
+                )
+        evidence_range = evaluation["evidence_range"]
+        display_clip = evaluation["display_clip"]
+        if evaluation["label"] in {"good", "improve"}:
+            if evidence_range is None or display_clip is None:
+                problems.append("採点済み評価にはevidence_rangeとdisplay_clipが必要です")
+            elif (
+                float(display_clip["start_sec"]) > float(evidence_range["start_sec"]) + 0.05
+                or float(display_clip["end_sec"]) < float(evidence_range["end_sec"]) - 0.05
+            ):
+                problems.append("evidence_range がdisplay_clipに含まれていません")
+        for number, evidence in enumerate(evaluation["evidence"]):
+            evidence_time = float(evidence["time_sec"])
+            if not round_start <= evidence_time <= round_end:
+                problems.append(
+                    f"evidence[{number}].time_sec({evidence_time:g}) がラウンド範囲外です"
+                )
+            elif evidence_range is None or not (
+                float(evidence_range["start_sec"])
+                <= evidence_time
+                <= float(evidence_range["end_sec"])
+            ):
+                problems.append(
+                    f"evidence[{number}].time_sec({evidence_time:g}) がevidence_range外です"
+                )
+        clip_id = evaluation["clip_id"]
+        if clip_id is not None:
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,95}", str(clip_id)):
+                problems.append("clip_id に使用できない文字が含まれています")
+            if clip_id in seen_clip_ids:
+                problems.append(f"clip_idが重複しています: {clip_id}")
+            seen_clip_ids.add(clip_id)
 
     def validate_assertions(self, value: dict[str, Any]) -> dict[str, Any]:
         self._validate_finite_numbers(value, "Test Assertion")

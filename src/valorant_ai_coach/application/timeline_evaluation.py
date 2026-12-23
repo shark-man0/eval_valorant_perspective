@@ -35,6 +35,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 import os
 import re
 from collections import Counter
@@ -94,6 +95,8 @@ DEVELOPMENT_MATCH_PREFIX = "DEV-"
 REPORT_KIND = "development_timeline_match_evaluation"
 _STATE_DOMAINS: tuple[str, ...] = ("round_state", "life_state", "camera_state")
 _SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
+
+LOGGER = logging.getLogger(__name__)
 
 
 class TimelineEvaluationError(ValueError):
@@ -1617,11 +1620,17 @@ def run(
 
         promoter = TimelinePromoter(PromotionPolicy.load(promotion_policy))
     features = None
+    reserve_readings = None
     if second_features_path is not None:
-        features = (
-            load_records(second_features_path, ammo_path, feed_path),
-            records_source_sha256(second_features_path),
-        )
+        records = load_records(second_features_path, ammo_path, feed_path)
+        features = (records, records_source_sha256(second_features_path))
+        # Features written before the reserve was read need --ammo for it.
+        reserve_readings = sum(1 for record in records if record.reserve is not None)
+        if not reserve_readings:
+            LOGGER.warning(
+                "特徴量に予備弾数がありません（古い特徴量には --ammo が必要です）。"
+                "武器の持ち替えを射撃と誤るおそれがあります"
+            )
     plants = None
     if (spike_plant_path is None) != (spike_plant_context_path is None):
         raise TimelineEvaluationError(
@@ -1717,6 +1726,7 @@ def run(
     report["input"] = {
         "kind": "replay_projection" if replay_path is not None else "application_bundle",
         "projection": bundle.get("projection"),
+        "feature_reserve_readings": reserve_readings,
         "coach": type(coach).__name__ if coach is not None else "MissingFactAbstentionCoach(Mock)",
     }
     output.mkdir(parents=True, mode=0o700)

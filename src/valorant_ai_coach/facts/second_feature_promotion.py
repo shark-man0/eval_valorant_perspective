@@ -63,6 +63,7 @@ from valorant_ai_coach.rules.side import ATTACK, SideObservation, infer_sides
 from .enemy_economy import EcoEstimate, RoundHistory, estimate_half, weapon_evidence
 from .timeline_promotion import (
     _OBSERVED,
+    EVENT_ID_PREFIX,
     FORMAL_QUALIFICATION,
     PromotionError,
     PromotionResult,
@@ -466,6 +467,7 @@ class SecondFeaturePromoter:
             self._recover_deaths(view, by_second, item, report, stats)
             self._eliminations(view, by_second, feed_new, item, report, stats)
             self._revives_and_downed(view, by_second, item, report, stats)
+            self._date_deaths(item, report)
             self._shots(view, by_second, item, agent, report, stats)
             self._engagements(item, report)
             self._utility_uses(view, by_second, item, agent, report, stats)
@@ -1238,6 +1240,48 @@ class SecondFeaturePromoter:
     def _recorder_live(self, view: TimelineView, low: int, high: int) -> bool:
         return any(self._own_live(view.row(s)) for s in range(max(0, low - 3), high + 1))
 
+    def _date_deaths(self, item: RoundPromotion, report: SecondFeatureReport) -> None:
+        """Move each matched recorder death to the second of its elimination.
+
+        ``TimelinePromoter`` dates a death at the first spectator second, which comes
+        after the death camera: 2 to 5 seconds late. The top-bar drop matched to the
+        death is the first second the lower count is read, so the death happened by
+        then. The spectator second is kept as ``spectator_view_sec``. A drop before
+        the last second the recorder was observed alive cannot be this death: the
+        time stays. Runs after the revive check, which looks past the spectator view.
+
+        A kill by the recorder may then share the second. The recorder was observed
+        alive up to that second, so the kill came first, also when the kill feed's
+        entry for it was read later than the death's (``ordered_after``).
+        """
+        own_kills = [
+            e for e in item.events if e["type"] == "kill" and e["actor"] == "player"
+        ]
+        for death in (e for e in item.events if e["type"] == "player_death"):
+            attributes = death["attributes"]
+            eliminated = attributes["evidence_provenance"].get("elimination_sec")
+            if eliminated is None or eliminated >= death["time_sec"]:
+                continue
+            if eliminated < attributes["last_self_alive_sec"]:
+                report.rejected["death_time_before_last_alive"] += 1
+                continue
+            attributes["spectator_view_sec"] = death["time_sec"]
+            death["time_sec"] = float(eliminated)
+            death["event_id"] = f"{EVENT_ID_PREFIX}player_death-R{item.round_no}-{eliminated}"
+            report.counts["deaths_dated_at_elimination"] += 1
+            before = [
+                kill for kill in own_kills
+                if kill["time_sec"] == eliminated <= attributes["last_self_alive_sec"]
+            ]
+            if before:
+                last = max(before, key=_event_order)
+                attributes["evidence_provenance"]["ordered_after"] = {
+                    "event_id": last["event_id"],
+                    "feed_sec": last["attributes"].get("feed_sec"),
+                    "feed_row": last["attributes"].get("feed_row", 0),
+                }
+                report.counts["deaths_after_own_kill_in_one_second"] += 1
+
     # -- shots (#169) -------------------------------------------------------------------
 
     def _ammo_reading(self, row: SecondView | None) -> tuple[int, int | None, str] | None:
@@ -1279,6 +1323,17 @@ class SecondFeaturePromoter:
         }
         return next(iter(names)) if len(names) == 1 else None
 
+    def _magazine_size(self, view: TimelineView, second: int) -> int | None:
+        """The magazine size of the weapon named in this second, or named the same in
+        the seconds on both sides of it."""
+        name = self._weapon_at(view.row(second))
+        if name is None:
+            name = self._weapon_at(view.row(second - 1))
+            if name is None or name != self._weapon_at(view.row(second + 1)):
+                return None
+        weapon = self.knowledge.weapon(name)
+        return None if weapon is None else weapon.magazine_size
+
     def _shots(
         self, view: TimelineView, by_second: Mapping[int, Observation],
         item: RoundPromotion, agent: str | None, report: SecondFeatureReport,
@@ -1306,6 +1361,7 @@ class SecondFeaturePromoter:
                 obs is not None and obs.hud_present and obs.viewed_agent is not None
                 and agent is not None and obs.viewed_agent != agent
             )
+            capacity = self._magazine_size(view, second) if own else None
             reading = self._ammo_reading(row) if own else None
             source = "timeline"
             if reading is None and own and self._own_hud(obs, agent) \
@@ -1315,6 +1371,10 @@ class SecondFeaturePromoter:
                 magazine, reserve = self._ammo_by_second[second]
                 reading = (magazine, reserve, self._refs.get(second, ""))
                 source = "features"
+            if reading is not None and capacity is not None and reading[0] > capacity:
+                # More rounds than the named weapon holds: the count was misread.
+                report.rejected["ammo_above_magazine_size"] += 1
+                reading = None
             sources.append(source if reading is not None else "")
             records.append(SecondRecord(
                 Observation(float(second), True, agent, 1.0, (0.0, 0.0, 0.0, 0.0), None, None),
@@ -1593,7 +1653,8 @@ class SecondFeaturePromoter:
 
         The weapon read at (or one second outside) each end must not differ, and the
         reserve, taken at each end or from the nearest reading within 3 s outside
-        the interval, must not differ either.
+        the interval, must not differ either. That search stops where the magazine
+        rises: past a reload the reserve differs although the weapon is the same.
         """
         def weapon(indices: Sequence[int]) -> str | None:
             for index in indices:
@@ -1603,17 +1664,24 @@ class SecondFeaturePromoter:
                         return name
             return None
 
-        def reserve(indices: Sequence[int]) -> int | None:
-            for index in indices:
-                if 0 <= index < len(records) and records[index].reserve is not None:
-                    return int(records[index].reserve)  # type: ignore[arg-type]
+        def reserve(index: int, step: int) -> int | None:
+            magazine = records[index].magazine
+            for position in range(index, index + 4 * step, step):
+                if not 0 <= position < len(records):
+                    break
+                record = records[position]
+                if record.magazine is not None and magazine is not None:
+                    if (record.magazine - magazine) * step > 0:
+                        break
+                    magazine = record.magazine
+                if record.reserve is not None:
+                    return int(record.reserve)
             return None
 
         w_before, w_after = weapon((before, before - 1)), weapon((after, after + 1))
         if w_before is not None and w_after is not None and w_before != w_after:
             return "shot_weapon_changed"
-        r_before = reserve([before - k for k in range(4)])
-        r_after = reserve([after + k for k in range(4)])
+        r_before, r_after = reserve(before, -1), reserve(after, 1)
         if r_before is not None and r_after is not None and r_before != r_after:
             return "shot_reserve_changed"
         return None
@@ -1943,12 +2011,16 @@ def _event_order(event: Mapping[str, Any]) -> tuple[float, float, int, int]:
     """Time order; a death matched to a top-bar drop sits at that drop's second, so
     FactBuilder reads the elimination order from the list order. Within one second
     an elimination with an assigned kill-feed entry is ordered by that entry (its
-    read, then its row in that read)."""
+    read, then its row in that read), and a death known to follow the recorder's own
+    kill (``ordered_after``) right after that kill."""
     attributes = event.get("attributes") or {}
     provenance = attributes.get("evidence_provenance") or {}
     when = float(provenance.get("elimination_sec", event["time_sec"]))
     feed = provenance.get("feed_sec", attributes.get("feed_sec"))
     row = int(provenance.get("feed_row", attributes.get("feed_row", 0)))
+    if (after := provenance.get("ordered_after")) is not None:
+        feed, row = after["feed_sec"], int(after["feed_row"])
+        return when, float(feed) if feed is not None else math.inf, row, 4
     rank = {"round_start": 0, "buy_phase": 1, "player_death": 2, "kill": 3}.get(
         str(event["type"]), 4 if event["type"] != "round_end" else 9
     )
