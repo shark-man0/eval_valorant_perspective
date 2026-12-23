@@ -423,7 +423,23 @@ def test_buy_phase_carries_the_displayed_credits_and_the_purchases():
         {"time_sec": 80.0, "credits": 4700},
     ]
     assert attributes["displayed_credits_scope"] == "viewed_hud_unattributed"
-    # Rising credits (a payout, a sale) are no purchase.
+    # 5400 at 60 s is the last Round's value; rising credits (a payout, a sale) are no
+    # purchase.
     assert attributes["purchase_intervals"] == [
         {"from_sec": 67.0, "to_sec": 72.0, "credits_before": 5700, "credits_after": 4200}]
     assert attributes["last_buy_sec"] == 85.0
+
+
+def test_a_second_read_active_inside_the_start_bracket_does_not_hide_the_buy_phase():
+    t = Timeline(140)
+    add_round(t, 1, 0, ally=0, enemy=0, won=False, death_at=45)
+    add_round(t, 2, 66, ally=0, enemy=1, won=True)
+    for row in t.rows[66:86]:  # no number is read before the Round starts
+        row["round_number"] = {"value": None, "status": "UNKNOWN", "candidates": []}
+    t.phase(85, 86, "ACTIVE", None)
+    for event in t.events.values():
+        if event["kind"] == "round_start" and event["upper_timestamp"] == 86:
+            event["lower_timestamp"] = 84.0
+    item, event = _buy_event(t.bundle(), 2)
+    assert item.start.time_sec == 86 and item.start.bracket[0] == 84
+    assert item.window[0] == 66 and event["attributes"]["last_buy_sec"] == 84.0

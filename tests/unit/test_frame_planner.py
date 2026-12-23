@@ -108,4 +108,53 @@ def test_many_moments_share_the_budget() -> None:
         _candidate("MOV-02", "micro", "shot"), _candidate("UTL-01", "local", "player_death"),
     )
     assert len(times) <= 22
-    assert {294.4, 295.0}.issubset(times) and 210.47 in times
+    assert {293.0, 294.4}.issubset(times)
+    assert all(round(t + 0.38, 3) in times for t in range(210, 290, 10))
+
+
+def _first_shot(second: float, frame: float) -> dict:
+    return {"type": "shot", "time_sec": second,
+            "attributes": {"first_shot": True, "first_shot_frame_sec": frame}}
+
+
+def test_every_fight_the_death_and_the_smoke_keep_images_in_a_crowded_round() -> None:
+    smoke = {"type": "utility_used", "time_sec": 218.0, "attributes": {
+        "promotion_rule": "own_hud_smoke_charge_fell", "reading_interval_sec": [217.5, 218.5]}}
+    fights = [_first_shot(second, second + 0.5) for second in (224.0, 237.0, 245.0, 266.0)]
+    death = {"type": "player_death", "time_sec": 270.0,
+             "attributes": {"evidence_provenance": {"feed_sec": 270.4}}}
+    times = _plan(
+        [smoke, *fights, death],
+        _candidate("MOV-02", "micro", "shot"),
+        _candidate("ROLE-02", "local", "utility_used", "player_death"),
+    )
+    for fight in fights:
+        frame = fight["attributes"]["first_shot_frame_sec"]
+        assert {round(frame - 0.12, 3), round(frame - 0.4, 3)}.issubset(times)
+    assert {217.5, 220.0, 268.4, 269.8}.issubset(times)
+
+
+def test_a_kill_feed_entry_far_from_the_death_does_not_move_its_images() -> None:
+    death = {"type": "player_death", "time_sec": 270.0,
+             "attributes": {"evidence_provenance": {"feed_sec": 272.6}}}
+    times = _plan([death], _candidate("UTL-01", "local", "player_death"))
+    assert 269.4 in times and max(times) == 270.0
+
+
+def test_no_image_shows_the_time_after_the_death_or_before_the_buy_phase() -> None:
+    events = [
+        {"type": "buy_phase", "time_sec": 204.0, "attributes": {"last_buy_sec": 230.0}},
+        _first_shot(250.0, 250.2),
+        {"type": "player_death", "time_sec": 260.0, "attributes": {}},
+        {"type": "kill", "time_sec": 280.0, "attributes": {}},
+        {"type": "round_end", "time_sec": 292.0, "attributes": {}},
+    ]
+    value = {"round_window": {"start_sec": 200, "end_sec": 300}, "events": events}
+    candidates = [_candidate("DEC-01", "round", "kill", "shot"),
+                  _candidate("ECO-01", "cross_round", "buy_phase")]
+    times = [frame.time_sec for frame in FramePlanner().plan(value, candidates)]
+    assert min(times) == 204.0 and max(times) == 260.0
+    # A shot after the death: the player was revived, so the Round goes on for them.
+    value["events"] = [*events, _first_shot(285.0, 285.1)]
+    times = [frame.time_sec for frame in FramePlanner().plan(value, candidates)]
+    assert max(times) == 292.0

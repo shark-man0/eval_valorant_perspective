@@ -31,8 +31,10 @@ def cmp(vals,op,val):
     return False
 
 def candidates(data):
-    evtypes={e['type'] for e in data['events']}; fm=f_map(data); out=[]
+    fm=f_map(data); out=[]
     for rid,r in triggers['rules'].items():
+        want=r.get('trigger_event_attributes',{})
+        evtypes={e['type'] for e in data['events'] if all(e.get('attributes',{}).get(k)==v for k,v in want.get(e['type'],{}).items())}
         if r['trigger_event_types'] and not (evtypes & set(r['trigger_event_types'])): continue
         ok=True
         for p in r.get('required_state_predicates',[]):

@@ -1617,15 +1617,16 @@ class SecondFeaturePromoter:
 
         Spending one of two smoke charges leaves a middle value, which ``_utility_uses``
         does not call a use. The use lies between the last full reading and the first
-        fallen one; where the smoke stands and whom it covers are not known.
+        fallen one; where the smoke stands and whom it covers are not known. Full
+        readings of the buy phase count, since a smoke often follows the start at once.
         """
-        assert item.start is not None and item.end is not None
+        assert item.window is not None and item.start is not None and item.end is not None
         if agent not in SMOKE_CHECKED_AGENTS:
             return
         known = self.knowledge.agent(agent)
         ability = None if known is None else known.abilities.get("E")
         reads = [
-            (second, obs) for second in range(item.start.time_sec, item.end.time_sec + 1)
+            (second, obs) for second in range(item.window[0], item.end.time_sec + 1)
             if self._own_or_remote(view.row(second))
             and self._own_hud(obs := by_second.get(second), agent)
             and obs is not None
@@ -1633,7 +1634,7 @@ class SecondFeaturePromoter:
         full, low = SMOKE_FULL_CHARGE, SMOKE_FALLEN_CHARGE
         for i in range(2, len(reads) - 1):
             (_, a1), (_, a2), (second, b1), (_, b2) = reads[i - 2:i + 2]
-            if not (
+            if second < item.start.time_sec or not (
                 a1.charges[2] >= full and a2.charges[2] >= full
                 and self.policy.utility_spent_charge < b1.charges[2] <= low
                 and b2.charges[2] <= low

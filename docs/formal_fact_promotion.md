@@ -37,7 +37,8 @@ Round の勝敗（`round_meta.round_result`）は、開始前と終了後のス�
   - ADV-06：`enemy_eco_likely` が true のときだけ候補にする。
   - INFO-03：人数差が一つ残らず8秒未満で終わった Round（`numbers_imbalance_only_brief`）では候補にしない。人数差の終わりは、次に違う人数を読んだ秒か、本人の死亡とする。8秒は開発用の1録画で決めた値で、候補から外れる Round では最長でも6秒、ほかの Round では最長の人数差が17秒以上だった。
   - この条件のように、Fact がなければ何も言わない条件は `missing_policy: ignore` で書く。
-- 画像は `FramePlanner` が選ぶ。初弾のフレーム（`first_shot_frame_sec`）、最後の購入、スモークの使用、本人の死亡の前後を先に選び、残りを Event の秒から選ぶ。
+- 画像は `FramePlanner` が選ぶ。初弾のフレーム（`first_shot_frame_sec`）、最後の購入、スモークの使用、本人の死亡の前後を先に選び、残りを Event の秒から選ぶ。場面が多い Round では、どの場面にも1枚ずつ、次に2枚目ずつと割り当てる。購入フェーズより前、本人の死亡より後、Round 終了より後の画像は送らない（死亡後に撃っていれば、復活したとみて Round 終了まで送る）。
+- Event の種類だけでは起動できないルールは、`trigger_event_attributes` に必要な属性を書く。DEC-03 の `utility_used` は、`affects_player_area` が true のものだけで起動する（本人のスモークは、本人の不利にならないため）。
 - `--coach openai` で本番のAIコーチを使える（OpenAI APIキーが必要）。
 
 ## 修正した潜在不具合
@@ -264,7 +265,7 @@ FactBuilder は、最初の撃破かどうかを次の順序で決める。
   - Event の根拠参照は、`hold_trace` のすべての根拠フレームです。
   - 8秒以内に戻るアイコン（強調表示、HUDの減光、誤読）は使用にしません（`utility_use_not_held`）。2回使えるスキルの2回目のように中間の値になるものは、推測せず見送ります。
   - 購入フェーズはRound開始より前なので、購入や売却は使用に数えません。
-- 2回使えるスモークの1回目は、例外として `utility_used`（`promotion_rule` は `own_hud_smoke_charge_fell`）にします。対象は、本人のHUDのE枠で、0.8以上の読みが2回続いたあと、0.65以下の読みが2回続いた場所です。使った時刻は、最後の高い読みと最初の低い読みの間（`reading_interval_sec`）です。画面で確かめたアストラだけに使います（開発用の1録画で、見た8か所すべてがネビュラ、低下との差は0.1秒以内）。
+- 2回使えるスモークの1回目は、例外として `utility_used`（`promotion_rule` は `own_hud_smoke_charge_fell`）にします。対象は、本人のHUDのE枠で、0.8以上の読みが2回続いたあと、0.65以下の読みが2回続いた場所です。使った時刻は、最後の高い読みと最初の低い読みの間（`reading_interval_sec`）です。高い読みは購入フェーズのものも使いますが、Round 開始より前の使用は出しません。画面で確かめたアストラだけに使います（開発用の1録画で、見た8か所すべてがネビュラ、低下との差は0.1秒以内）。
 - アルティメットの枠の `utility_used` から、FactBuilder が `ultimate_used` を作ります。ADV-08 は、これがある Round だけで候補になります。
 - スキル使用ごとに、直前のアルティメットの状態を `ability_state`（スロット3）として記録し、FactBuilder が `ultimate_available` を作ります。
 - Event Source Contract の `engagement_start` と `utility_used` を、上記のHUD由来でも作れるように `hud_or_visual_analyzer` に変えました。敵・味方のスキルとその効果範囲は対象外です。

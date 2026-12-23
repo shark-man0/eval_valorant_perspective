@@ -401,6 +401,11 @@
         "engagement_end",
         "position_change"
       ],
+      "trigger_event_attributes": {
+        "utility_used": {
+          "affects_player_area": true
+        }
+      },
       "required_state_predicates": [
         {
           "fact_key": "disadvantageous_effect_active",

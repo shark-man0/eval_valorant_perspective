@@ -845,7 +845,9 @@ class TimelinePromoter:
             row = view.row(start - 1)
             if row is None:
                 break
-            if row.round_value not in {"BUY", "UNKNOWN"}:
+            if row.round_value not in {"BUY", "UNKNOWN"} and row.index <= item.start.bracket[0]:
+                # Inside the bracket the Round had not started for certain; a second read
+                # ACTIVE there does not end the buy phase before it.
                 break
             others = {c for c in row.round_candidates if c != item.round_no}
             if row.round_value == "BUY" and item.round_no in row.round_candidates:
@@ -903,7 +905,7 @@ class TimelinePromoter:
             item.abstentions["buy_phase_insufficient_observed_seconds"] += 1
             return
         first = rows[0]
-        displayed, purchases = self._displayed_credits(view, item)
+        displayed, purchases = self._displayed_credits(view, item, first.index)
         item.events.append(
             self._event(
                 "buy_phase",
@@ -929,9 +931,10 @@ class TimelinePromoter:
         )
 
     def _displayed_credits(
-        self, view: TimelineView, item: RoundPromotion
+        self, view: TimelineView, item: RoundPromotion, first_buy: int
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        """Credits read on the HUD up to the Round start, and when they fell.
+        """Credits read on the HUD from the first buy second to the Round start, and
+        when they fell. Before that second the HUD still shows the last Round's value.
 
         The credits display is hidden while the shop is open, so the last reading before
         a purchase can lie just before the window.
@@ -951,7 +954,7 @@ class TimelinePromoter:
             if len(values) != 1:
                 continue
             value = values.pop()
-            if row.index >= low:
+            if row.index >= first_buy:
                 if last is not None and value < last[1]:
                     purchases.append({
                         "from_sec": float(last[0]), "to_sec": float(row.index),

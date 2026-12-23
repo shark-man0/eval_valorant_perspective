@@ -886,6 +886,15 @@ def test_one_of_two_smoke_charges_spent_is_a_use_of_a_checked_agent():
     assert len(_uses(augment(_ammo_bundle({}), _smoke_records(quick))[0])) == 1
 
 
+def test_a_smoke_right_after_the_round_start_is_seen_but_none_before_it():
+    # R2 starts at 86: only one full reading lies in the combat.
+    early = {s: 0.48 for s in range(87, 140)}
+    (use,) = _uses(augment(_ammo_bundle({}), _smoke_records(early))[0])
+    assert use["time_sec"] == 87.0
+    before = {s: 0.48 for s in range(80, 140)}
+    assert _uses(augment(_ammo_bundle({}), _smoke_records(before))[0]) == []
+
+
 def test_a_single_low_reading_or_an_unchecked_agent_is_no_smoke():
     assert _uses(augment(_ammo_bundle({}), _smoke_records({100: 0.48}))[0]) == []
     fallen = {s: 0.48 for s in range(100, 140)}

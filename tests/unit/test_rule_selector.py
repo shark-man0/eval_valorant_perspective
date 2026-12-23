@@ -120,3 +120,16 @@ def test_numbers_rule_skips_rounds_whose_differences_were_all_brief() -> None:
     assert "INFO-03" in _candidates(["kill"], {**state, "numbers_imbalance_only_brief": False})
     # The condition only rules a scene out: without the fact nothing counts as missing.
     assert _candidates(["kill"], state)["INFO-03"].missing_fact_keys == ()
+
+
+def test_the_players_own_smoke_is_no_disadvantage() -> None:
+    def ids(*events: dict) -> list[str]:
+        return RuleSelector(REGISTRY).select_ids(
+            {"events": list(events), "deterministic_facts": [
+                {"key": "player_role", "value": "controller"}]})
+
+    smoke = {"type": "utility_used", "actor": "player", "attributes": {"slot": 2}}
+    assert "ROLE-02" in ids(smoke) and "DEC-03" not in ids(smoke)
+    hit = {"type": "utility_used", "actor": "enemy", "attributes": {"affects_player_area": True}}
+    assert "DEC-03" in ids(hit)
+    assert "DEC-03" in ids(smoke, {"type": "engagement_start"})

@@ -15,11 +15,15 @@ class PlannedFrame:
     purpose: str
 
 
-# Seconds around a moment whose time is known more finely than its Event's second.
-_FIRST_SHOT_OFFSETS = (-0.4, -0.25, -0.12, -0.03, 0.1)  # the stop shows just before it
-_DEATH_OFFSETS = (-2.0, -1.2, -0.6, 0.0)
+# Seconds around a moment whose time is known more finely than its Event's second, the
+# most telling first: a crowded Round keeps only the first ones of every moment.
+_FIRST_SHOT_OFFSETS = (-0.12, -0.4, 0.6, -0.03, -0.25, 1.2, 0.1)  # the stop, then the fight
+_FIRST_SHOT_SECOND_OFFSETS = (0.0, -1.0)  # its frame is unknown
+_DEATH_OFFSETS = (-0.6, -2.0, -1.2, 0.0)
 _BUY_END_OFFSETS = (-6.0, -2.0)
-_AFTER_SMOKE_OFFSETS = (0.3, 1.5, 3.0, 4.5)  # who moves behind it, and when
+_AFTER_SMOKE_OFFSETS = (1.5, 0.3, 4.5, 3.0)  # the smoke, and who moves behind it
+_MAX_FEED_DELAY_SEC = 1.0
+_SAME_MOMENT_SEC = 0.2
 
 
 class FramePlanner:
@@ -28,7 +32,8 @@ class FramePlanner:
     An Event carries a whole second, but some rules are decided inside it. Where an
     Event says when its moment lies (the frame of a first shot, the interval of a
     purchase or of a spent smoke charge), images are placed there first, at most
-    ``max_key`` of the dense budget; the rest is planned from the Event seconds.
+    ``max_key`` of the dense budget and shared by all such moments; the rest is planned
+    from the Event seconds. Sparse images cover the time the player could act in.
     """
 
     _DENSE_OFFSETS: dict[str, tuple[float, ...]] = {
@@ -59,11 +64,13 @@ class FramePlanner:
         dense_times: set[float] = set()
         dense_centers: set[float] = set()
         events = round_package.get("events", [])
+        played_from, played_to = self._played_span(events, start, end)
         for candidate in candidates:
             relevant = [
                 float(event["time_sec"])
                 for event in events
                 if event["type"] in candidate.matched_event_types
+                and float(event["time_sec"]) <= played_to
             ]
             if not relevant:
                 continue
@@ -73,15 +80,19 @@ class FramePlanner:
             for center in relevant:
                 dense_centers.add(self._clamp(round(center, 3), start, end))
                 for offset in offsets:
-                    dense_times.add(self._clamp(round(center + offset, 3), start, end))
+                    dense_times.add(
+                        self._clamp(round(center + offset, 3), played_from, played_to)
+                    )
         key = self._key_times(events, candidates, start, end)
-        centers = self._evenly_limit(
-            sorted(dense_centers - set(key)), self.max_dense - len(key)
-        )
+        unseen = [
+            value for value in sorted(dense_centers)
+            if all(abs(value - moment) > _SAME_MOMENT_SEC for moment in key)
+        ]
+        centers = self._evenly_limit(unseen, self.max_dense - len(key))
         remaining = max(0, self.max_dense - len(key) - len(centers))
         surrounding = sorted(dense_times - set(centers) - set(key))
         dense = sorted(key + centers + self._evenly_limit(surrounding, remaining))
-        sparse = self._sparse_times(start, end, self.max_sparse)
+        sparse = self._sparse_times(played_from, played_to, self.max_sparse)
 
         # Keep candidate evidence when a sparse point lands on the same timestamp.
         result = [PlannedFrame(value, "dense_candidate_context") for value in dense]
@@ -100,23 +111,40 @@ class FramePlanner:
         start: float,
         end: float,
     ) -> list[float]:
-        """Whole groups of images, taking turns between kinds until the budget is used."""
+        """One image of every moment, then the second of every moment, up to the budget."""
         wanted = {kind for candidate in candidates for kind in candidate.matched_event_types}
-        kinds: dict[str, list[tuple[float, ...]]] = {}
+        groups = [
+            group for event in events
+            if event["type"] in wanted and (group := self._key_group(event))
+        ]
+        chosen: dict[float, None] = {}
+        for turn in zip_longest(*groups):
+            for item in turn:
+                if item is None or not start <= (value := round(item, 3)) <= end:
+                    continue
+                if len(chosen) < self.max_key:
+                    chosen.setdefault(value)
+        return list(chosen)
+
+    @staticmethod
+    def _played_span(
+        events: Iterable[Mapping[str, Any]], start: float, end: float
+    ) -> tuple[float, float]:
+        """From the first buy second to the player's death or the Round's end.
+
+        The window also holds the last Round's banner, what teammates do once the player
+        is dead, and the next Round's shop: nothing the player is judged by.
+        """
+        times: dict[str, list[float]] = {}
         for event in events:
-            group = self._key_group(event) if event["type"] in wanted else None
-            if group:
-                kinds.setdefault(str(event["type"]), []).append(group)
-        chosen: list[float] = []
-        for turn in zip_longest(*kinds.values()):
-            for group in turn:
-                times = [
-                    value for value in (round(item, 3) for item in group or ())
-                    if start <= value <= end and value not in chosen
-                ]
-                if len(chosen) + len(times) <= self.max_key:
-                    chosen.extend(dict.fromkeys(times))
-        return chosen
+            times.setdefault(str(event["type"]), []).append(float(event["time_sec"]))
+        low = max(start, min(times.get("buy_phase", [start])))
+        high = min(end, max(times.get("round_end", [end])))
+        deaths = times.get("player_death", [])
+        # Shots after a death mean that the player was revived.
+        if deaths and max(deaths) >= max(times.get("shot", [low])):
+            high = min(high, max(deaths))
+        return (low, high) if high > low else (start, end)
 
     @staticmethod
     def _key_group(event: Mapping[str, Any]) -> tuple[float, ...] | None:
@@ -125,7 +153,13 @@ class FramePlanner:
         if event["type"] == "shot" and attributes.get("first_shot_frame_sec") is not None:
             shot = float(attributes["first_shot_frame_sec"])
             return tuple(shot + offset for offset in _FIRST_SHOT_OFFSETS)
+        if event["type"] == "shot" and attributes.get("first_shot") is True:
+            return tuple(time_sec + offset for offset in _FIRST_SHOT_SECOND_OFFSETS)
         if event["type"] == "player_death":
+            # The kill feed names the frame; one that shows up much later does not.
+            feed = (attributes.get("evidence_provenance") or {}).get("feed_sec")
+            if feed is not None and 0 <= float(feed) - time_sec <= _MAX_FEED_DELAY_SEC:
+                time_sec = float(feed)
             return tuple(time_sec + offset for offset in _DEATH_OFFSETS)
         if event["type"] == "buy_phase":
             purchases = attributes.get("purchase_intervals") or []
@@ -141,7 +175,8 @@ class FramePlanner:
             attributes.get("promotion_rule") == SMOKE_FALL_RULE
         ):
             low, high = (float(value) for value in attributes["reading_interval_sec"])
-            return (low, (low + high) / 2, *(high + offset for offset in _AFTER_SMOKE_OFFSETS))
+            shown, *later = (high + offset for offset in _AFTER_SMOKE_OFFSETS)
+            return (shown, low, *later, (low + high) / 2)
         return None
 
     @staticmethod

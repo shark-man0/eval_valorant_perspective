@@ -27,14 +27,23 @@ class RuleSelector:
         )
 
     def select(self, round_package: dict[str, Any]) -> list[RuleCandidate]:
-        event_types = {str(event["type"]) for event in round_package.get("events", [])}
+        events = round_package.get("events", [])
         facts: dict[str, list[Any]] = defaultdict(list)
         for fact in round_package.get("deterministic_facts", []):
             facts[str(fact["key"])].append(fact.get("value"))
         ranked: list[tuple[tuple[int, int, int, int, str], RuleCandidate]] = []
         for rule_id, config in self.registry["rules"].items():
             triggers = set(config.get("trigger_event_types", []))
-            matched = tuple(sorted(event_types & triggers))
+            # An Event type can trigger a rule only under some attributes: the player's own
+            # smoke is a ``utility_used`` too, but puts them at no disadvantage (DEC-03).
+            wanted = config.get("trigger_event_attributes", {})
+            matched = tuple(sorted({
+                str(event["type"]) for event in events
+                if event["type"] in triggers and all(
+                    (event.get("attributes") or {}).get(key) == value
+                    for key, value in wanted.get(event["type"], {}).items()
+                )
+            }))
             if triggers and not matched:
                 continue
             missing: list[str] = []
