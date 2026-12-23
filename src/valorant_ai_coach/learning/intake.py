@@ -589,7 +589,7 @@ def _run_locked(config: IntakeConfig, journal: Journal, max_hours: float | None,
             status = stage_status(config, recording)[stage.name]
             if status != "todo":
                 continue
-            if max_hours is not None and time.monotonic() - began > max_hours * 3600:
+            if max_hours is not None and time.monotonic() - began >= max_hours * 3600:
                 stopped = "time_budget"
                 break
             if free_gb(config.runs) < config.min_free_gb:
