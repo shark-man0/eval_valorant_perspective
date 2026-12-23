@@ -185,12 +185,12 @@ the result in the resume fingerprint, so an updated application never continues 
 analysis that another build started. Practical Mode reads the same sources to identify its
 recognition code. The packaged smoke test fails if any of these are missing.
 
-Expected names for version `0.1.0` are:
+Expected names for version `0.1.1` are:
 
-- `VALORANT-AI-Coach-0.1.0-windows-x64.zip`
-- `VALORANT-AI-Coach-Setup-0.1.0-x64.exe`
+- `VALORANT-AI-Coach-0.1.1-windows-x64.zip`
+- `VALORANT-AI-Coach-Setup-0.1.1-x64.exe`
 
-A release tag must be exactly `v<project-version>`, for example `v0.1.0`.
+A release tag must be exactly `v<project-version>`, for example `v0.1.1`.
 
 ## Building a release
 
@@ -234,8 +234,8 @@ smoke tests.
 PowerShell verification example:
 
 ```powershell
-Get-FileHash .\VALORANT-AI-Coach-0.1.0-windows-x64.zip -Algorithm SHA256
-Get-FileHash .\VALORANT-AI-Coach-Setup-0.1.0-x64.exe -Algorithm SHA256
+Get-FileHash .\VALORANT-AI-Coach-0.1.1-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\VALORANT-AI-Coach-Setup-0.1.1-x64.exe -Algorithm SHA256
 ```
 
 Compare the values with `SHA256SUMS.txt` from the same release.
