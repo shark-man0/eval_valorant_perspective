@@ -5,10 +5,10 @@
 「何ルール成立したか」は **正式経路で評価できるルール数** の1つだけで言う。
 
 - 正式経路で評価できる：トリガーの Event のうち1つ以上と、必須 Fact のすべてを、正式経路が `tl-` の Event・Fact として昇格させる。`config/rule_producer_status_v2.json` の `formal` 欄（`none` / `option` / `default`）から `rules/coverage.py` が数える。`option` は、計測や評価で明示的なオプション（例 `--spike-plant`）を渡したときだけ昇格する入力。
-- 現在の値：**38/44**（既定 21・オプションが要るもの 17）。2026-12-17 の開発用25試合・確定371Roundの計測で確認した。
-  - オプションが要るもの：ADV-04、ADV-05、ADV-07、DEC-04、DEC-05、ECO-02、INFO-02、INFO-04、MOV-03、MOV-04、OBJ-03、POS-01、POS-03、POS-04、ROLE-06、ROLE-08、TEAM-02。
-  - DEC-04（[確認済みの敵存在](reviewed_enemy_presence.md)）、TEAM-02・ADV-05（[確認済みの味方の進入](reviewed_ally_entry.md)）、ADV-04（[確認済みのラーク](reviewed_lurk_context.md)）は、個別に目視で確認した場面だけが対象。未確認の時刻や別の録画へは一般化しない。Map由来のルールの条件は [正式Map位置](formal_map_positions.md) を参照。
-  - 残り6ルール：DEC-03（状態異常の読み取りの品質条件を満たしていない）、MOV-01・PEEK-01・PEEK-02・PEEK-04・PEEK-05（移動とピークの正解を確かめる手段がなく、2026-12-19 に作業を止めた）。必要な証拠は [残り6ルールの入力確認](remaining6_input_checks.md) を参照。
+- 現在の値：**39/44**（既定 21・オプションが要るもの 18）。2026-12-23 の開発用25試合・確定371Roundの計測で確認した。
+  - オプションが要るもの：ADV-04、ADV-05、ADV-07、DEC-03、DEC-04、DEC-05、ECO-02、INFO-02、INFO-04、MOV-03、MOV-04、OBJ-03、POS-01、POS-03、POS-04、ROLE-06、ROLE-08、TEAM-02。
+  - DEC-04（[確認済みの敵存在](reviewed_enemy_presence.md)）、TEAM-02・ADV-05（[確認済みの味方の進入](reviewed_ally_entry.md)）、ADV-04（[確認済みのラーク](reviewed_lurk_context.md)）、DEC-03（[確認済みの負のHUD効果](reviewed_negative_status.md)）は、個別に目視で確認した場面だけが対象。未確認の時刻や別の録画へは一般化しない。Map由来のルールの条件は [正式Map位置](formal_map_positions.md) を参照。
+  - 残り5ルール：MOV-01・PEEK-01・PEEK-02・PEEK-04・PEEK-05（移動とピークの正解を確かめる手段がなく、2026-12-19 に作業を止めた）。必要な証拠は [残り6ルールの入力確認](remaining6_input_checks.md) を参照。
   - この数は「評価に回せるルール数」で、採点の正しさや独立認定を表さない。独立認定は0件。配布アプリの解析は正式昇格を通らないので、アプリで評価されるルール数でもない。
 - 実録画での確認：`formal_measurement` に最後の計測の実装コミット、入力、オプション、評価可能なルール一覧を記録する。Mapなどのオプションの計測は、同じ `evaluate_timeline` と `scorability` を呼ぶ非公開ラッパーで再実行した。単体テストが「コードから数えた一覧＝記録した計測の一覧」を確かめるので、正式経路の数を動かす変更は、同じ差分で `formal` 欄と計測の記録を更新する。計測できない場合は `formal_measurement.unmeasured` にルールと理由を書く。
 - 以前の「開発観測22」は、開発用の経路で入力が観測できたかという別の物差しで、正式な数ではない。参考として `development` 欄に残す。v1 にあった `before` と `baseline_commit` はやめた。差分は git で比べる。

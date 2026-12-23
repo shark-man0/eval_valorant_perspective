@@ -13,9 +13,9 @@
   "default": "Promoted to a tl- Event/Fact by the formal path without extra options."
  },
  "formal_measurement": {
-  "source": "Private 25-DEVELOPMENT wrapper: evaluate_timeline + scorability; opt-in Map baseline, individually reviewed enemy presence, individually reviewed ally entries and fully reviewed lurk-context frames (12 sources, 44 frames), same 371 confirmed Rounds. Without --formal-lurk-context every per-rule count equals the previous measurement. No API scoring or independent qualification. See docs/reviewed_lurk_context.md.",
-  "commit": "67fbf977a2a1f9d0279e4dcf3b69902a2e111659",
-  "date": "2026-12-17",
+  "source": "Private 25-DEVELOPMENT wrapper: evaluate_timeline + scorability; opt-in Map baseline, individually reviewed enemy presence, ally entries, lurk-context frames and negative HUD effects including the Fade mark (3 fixed batches, 115 images), same 371 confirmed Rounds. Without --formal-status-effects every per-rule count equals the previous measurement. Measured before the death-time and shot fixes of #252 were merged in. No API scoring or independent qualification. See docs/reviewed_negative_status.md.",
+  "commit": "05789045cd7d16bb548252a856a8fc28525c809b",
+  "date": "2026-12-23",
   "inputs": 25,
   "rounds_confirmed": 371,
   "options": [
@@ -25,7 +25,8 @@
    "--formal-map-positions",
    "--formal-enemy-presence",
    "--formal-ally-entry",
-   "--formal-lurk-context"
+   "--formal-lurk-context",
+   "--formal-status-effects"
   ],
   "rules_evaluable": [
    "ADV-01",
@@ -42,6 +43,7 @@
    "AIM-04",
    "DEC-01",
    "DEC-02",
+   "DEC-03",
    "DEC-04",
    "DEC-05",
    "ECO-01",
@@ -287,7 +289,10 @@
   "disadvantageous_effect_active": {
    "development": "contract",
    "producer": "hud status_effect",
-   "formal": "none"
+   "formal": "option",
+   "formal_producer": "facts/builder.py on facts/reviewed_status.py formal events",
+   "formal_option": "--formal-status-effects",
+   "formal_scope": "Reviewed points only; own-HUD negative badges including the Fade mark; provisional AI labels; independently qualified=0"
   },
   "enemy_eco_likely": {
    "development": "none",
