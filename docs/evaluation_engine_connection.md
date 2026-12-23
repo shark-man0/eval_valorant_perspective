@@ -42,7 +42,7 @@ python -m valorant_ai_coach.application.timeline_evaluation evaluate \
 `scripts/e2e/run_development_match.py` は、録画の取得、共通タイムライン、1秒ごとの特徴量、正式昇格、評価、アプリのデータベースへの保存を1つのコマンドで行う。
 
 ```sh
-python scripts/e2e/run_development_match.py \
+PYTHONPATH=src python scripts/e2e/run_development_match.py \
   --catalog CATALOG --recording REC_ID --reader-config screen_PRIVATE.json \
   --label-reference label.png --remote-hint hint.png --remote-duration bat.png \
   --camera-hint camera.png --knowledge-cache CACHE \
@@ -55,7 +55,8 @@ python scripts/e2e/run_development_match.py \
 - 結果は `DEV-<録画ID>` として保存し、アプリの履歴に「[開発用]」と表示する。
 - 中断したときは、同じコマンドに `--resume` を付ける。取得は途中の記録から続ける。入力かコードが変わっていれば再開を拒否する。
 - 工程ごとの時間、メモリの最大値、出力の容量を `steps_PRIVATE.jsonl` と `receipt_PRIVATE.json` に残す。中断した分の時間も含む。
-- 特徴量の抽出にはPyAV（`pip install av`）が必要。
+- 特徴量の抽出にはPyAV（`pip install av`）が必要。`--knowledge-cache` には、Riot公式画像と、弾数・スコア・スパイクのひな形が入ったフォルダーを渡す。
+- 非公開の読み取り設定が、リポジトリの外にある読み取り用モジュールを指定していることがある。その場合は、置き場所を `PYTHONPATH` に足す。足りないモジュールは、取得を始める前にエラーで示す。
 
 ### 2.2 `RoundTimelineGate`（#31 §6-1）
 

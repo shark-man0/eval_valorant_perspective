@@ -14,6 +14,9 @@ decided it, the rest is stored as unscored. The recording must be admitted for
 the same command with ``--resume`` to continue; a run whose inputs or code changed
 is refused.
 
+Run it with ``src`` on PYTHONPATH. A private reader configuration can name reader
+modules outside this repository; add their folders to PYTHONPATH too.
+
 Usage::
 
     python scripts/e2e/run_development_match.py \\
@@ -47,7 +50,8 @@ from valorant_ai_coach.temporal.replay import file_sha, read_json, write_private
 
 VERSION = "development_match_run_v1"
 PURPOSE = "development_analysis"
-FEATURES_SCRIPT = Path(__file__).resolve().parents[1] / "knowledge" / "extract_second_features.py"
+REPOSITORY = Path(__file__).resolve().parents[2]
+FEATURES_SCRIPT = REPOSITORY / "scripts" / "knowledge" / "extract_second_features.py"
 MINIMUM_FREE_BYTES = 12 * 2**30
 
 
@@ -59,6 +63,23 @@ def _load_features_module() -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _reader_fingerprint(reader_config: Path) -> str:
+    """Build the screen reader once, so a missing part surfaces before the long run."""
+    # The timeline package imports ``scripts.diagnostics``; the command must work with
+    # only ``src`` on PYTHONPATH.
+    if str(REPOSITORY) not in sys.path:
+        sys.path.insert(0, str(REPOSITORY))
+    from valorant_ai_coach.temporal.screen_cues import ScreenCueObserver
+
+    try:
+        return str(ScreenCueObserver(reader_config).fingerprint)
+    except ModuleNotFoundError as error:
+        raise ValueError(
+            f"The reader configuration needs the module {error.name!r}, which is not part of "
+            "this repository; add its folder to PYTHONPATH"
+        ) from error
 
 
 def _peak_memory() -> dict[str, int | None]:
@@ -118,6 +139,7 @@ def _inputs(record: Any, reader_config: Path, references: dict[str, Path],
         "source_sha256": record.source_sha256,
         "options": timeline_path.FROZEN_OPTIONS,
         "reader_config_sha256": file_sha(reader_config),
+        "reader_fingerprint": _reader_fingerprint(reader_config),
         "references_sha256": {name: file_sha(path) for name, path in sorted(references.items())},
         "knowledge_cache_sha256": {
             path.relative_to(knowledge_cache).as_posix(): file_sha(path)

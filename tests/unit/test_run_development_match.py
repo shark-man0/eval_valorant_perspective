@@ -18,6 +18,7 @@ from valorant_ai_coach.temporal import (
     camera_panel,
     decimal_timer,
     match,
+    screen_cues,
     spike_icon,
 )
 from valorant_ai_coach.temporal import independent_evaluation as ie
@@ -92,6 +93,8 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(decimal_timer, "main", supplement("decimal_timer"))
     monkeypatch.setattr(application, "export_application", fake_export)
     monkeypatch.setattr(ie, "COMPACT_MIN_BYTES", 10)
+    monkeypatch.setattr(screen_cues, "ScreenCueObserver",
+                        lambda config: SimpleNamespace(fingerprint="reader"))
     monkeypatch.setattr(runner, "_load_features_module", lambda: SimpleNamespace(
         Readers=lambda cache: object(), run=fake_features))
 
@@ -161,3 +164,13 @@ def test_missing_disk_space_is_refused(setup):
     with pytest.raises(ValueError, match="disk"):
         setup.run(minimum_free_bytes=2**62)
     assert setup.calls == []
+
+
+def test_a_reader_module_outside_the_repository_is_named_before_the_run(setup, monkeypatch):
+    def missing(config):
+        raise ModuleNotFoundError("No module named 'private_reader'", name="private_reader")
+
+    monkeypatch.setattr(screen_cues, "ScreenCueObserver", missing)
+    with pytest.raises(ValueError, match="private_reader.*PYTHONPATH"):
+        setup.run()
+    assert setup.calls == [] and not (setup.tmp_path / "run").exists()
