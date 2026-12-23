@@ -556,3 +556,44 @@ def test_the_active_copy_goes_away_with_the_version(tmp_path: Path) -> None:
     assert not path.exists()
     with pytest.raises(CycleError):
         ThresholdTask({}).apply(Fitted("f", {}, {}), "v", [], tmp_path)
+
+
+def test_export_scratch_is_removed_even_when_the_export_fails(tmp_path: Path,
+                                                               monkeypatch) -> None:
+    import gzip
+    import signal
+
+    from valorant_ai_coach.learning import temporal_tuning
+    from valorant_ai_coach.temporal import application
+
+    acquisition = tmp_path / "runs" / "rec_a" / "acquisition"
+    acquisition.mkdir(parents=True)
+    with gzip.open(acquisition / "timeline_PRIVATE.json.gz", mode="wb") as handle:
+        handle.write(b"{}")
+    (acquisition / "completion_PRIVATE.json").write_text("{}", encoding="utf-8")
+    output = tmp_path / "cache" / "rec_a" / "key.work"
+    scratch = output.with_name("key.work.tmp")
+    scratch.mkdir(parents=True)
+    (scratch / "left_by_a_stopped_worker").write_text("x", encoding="utf-8")
+    seen: list[Path] = []
+
+    def failing_export(**arguments):
+        seen.append(arguments["timeline_path"])
+        assert scratch.is_dir()
+        assert not (scratch / "left_by_a_stopped_worker").exists()
+        raise RuntimeError("stopped")
+
+    monkeypatch.setattr(application, "export_application", failing_export)
+    runner = temporal_tuning.ExportRunner(tmp_path / "runs", tmp_path / "policy.json")
+    with pytest.raises(RuntimeError):
+        runner("rec_a", output)
+    assert seen == [scratch / "timeline_PRIVATE.json"]
+    assert not scratch.exists()
+
+    previous = signal.getsignal(signal.SIGTERM)
+    try:
+        temporal_tuning._exit_on_terminate()
+        with pytest.raises(SystemExit):
+            signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+    finally:
+        signal.signal(signal.SIGTERM, previous)
