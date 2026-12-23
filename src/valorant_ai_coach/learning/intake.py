@@ -447,11 +447,13 @@ def stage_command(config: IntakeConfig, recording: Recording, stage: Stage) -> l
 
 
 def _child_env() -> dict[str, str]:
+    """The stage environment: this repository only on PYTHONPATH.
+
+    An inherited PYTHONPATH (a shell profile, another project) can shadow the
+    repository's packages, such as ``tests``, so it is not passed on.
+    """
     env = dict(os.environ)
-    paths = [str(REPO / "src"), str(REPO)]
-    if env.get("PYTHONPATH"):
-        paths.append(env["PYTHONPATH"])
-    env["PYTHONPATH"] = os.pathsep.join(paths)
+    env["PYTHONPATH"] = os.pathsep.join([str(REPO / "src"), str(REPO)])
     return env
 
 

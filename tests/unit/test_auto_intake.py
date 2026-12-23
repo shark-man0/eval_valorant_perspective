@@ -415,3 +415,9 @@ def test_sigterm_stops_the_running_stage_without_counting_a_failure(tmp_path: Pa
     assert not (state / "lock.json").exists()
     log = (state / "stage_logs" / "r1.slow.log").read_text(encoding="utf-8")
     assert "interrupted" in log
+
+
+def test_stages_do_not_inherit_another_pythonpath(monkeypatch) -> None:
+    monkeypatch.setenv("PYTHONPATH", "/elsewhere/with/its/own/tests")
+    paths = intake._child_env()["PYTHONPATH"].split(os.pathsep)
+    assert paths == [str(intake.REPO / "src"), str(intake.REPO)]
