@@ -865,6 +865,24 @@ def test_a_held_spent_slot_in_own_combat_is_a_utility_use_with_ultimate_state():
     assert report.counts["utility_used_ability"] == 1
 
 
+def _ultimate_records(ready_from: int) -> list[SecondRecord]:
+    return [
+        observation(s, charges=(1.0, 1.0, 0.0, 0.97 if ready_from <= s < 100 else 0.0))
+        for s in range(140)
+    ]
+
+
+def test_an_ultimate_read_ready_only_for_a_moment_is_no_use():
+    result, report = augment(_ammo_bundle({}), _ultimate_records(98))
+    assert _uses(result) == []
+    assert report.rejected["ultimate_use_not_ready_before"] == 1
+    (use,) = _uses(augment(_ammo_bundle({}), _ultimate_records(95))[0])
+    assert use["attributes"]["semantic_role"] == "ultimate" and use["time_sec"] == 100.0
+    # Ready since before the Round, used at once: nothing speaks against it.
+    early = [observation(s, charges=(1.0, 1.0, 0.0, 0.97 if s < 88 else 0.0)) for s in range(140)]
+    assert [u["time_sec"] for u in _uses(augment(_ammo_bundle({}), early)[0])] == [88.0]
+
+
 def _smoke_records(values: dict[int, float], agent: str = "Astra") -> list[SecondRecord]:
     return [
         observation(s, agent=agent, charges=(1.0, 1.0, values.get(s, 0.94), 0.0))

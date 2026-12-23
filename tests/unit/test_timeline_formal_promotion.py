@@ -437,6 +437,7 @@ def test_a_second_read_active_inside_the_start_bracket_does_not_hide_the_buy_pha
     for row in t.rows[66:86]:  # no number is read before the Round starts
         row["round_number"] = {"value": None, "status": "UNKNOWN", "candidates": []}
     t.phase(85, 86, "ACTIVE", None)
+    t.rows[85]["round_number"] = {"value": None, "status": "AMBIGUOUS", "candidates": [1, 2]}
     for event in t.events.values():
         if event["kind"] == "round_start" and event["upper_timestamp"] == 86:
             event["lower_timestamp"] = 84.0

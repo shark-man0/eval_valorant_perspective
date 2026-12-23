@@ -257,7 +257,7 @@ FactBuilder は、最初の撃破かどうかを次の順序で決める。
 
 - `engagement_start`：昇格した射撃のうち初弾（Round最初、または3秒以上空いた後）ごとに1件作ります。時刻は初弾の秒で、60fpsフレームで特定できた時刻を `start_sec` に記録します。分かるのは「本人が撃ち始めた」ことだけです。属性 `observed` は `recorder_started_firing` で、`not_inferred` に敵の視認、ピーク、プリエイム、交戦終了、相手を挙げます。敵の人数や味方のトレード距離の属性は持たないため、FactBuilder は `tradeable_ally_nearby` や `preaim_lead_sec` を作りません。
 - `utility_used`：確定Roundの交戦中、本人視点・本人のHUDの秒で、スキル枠（C・Q・E・X）の #155 の充填の読み取りが変わったときに作ります。条件は次のとおりです。
-  - 直前の2回の読み取りがはっきり使用可能（0.6以上、Xはさらに `ultimate_ready_charge` 以上）。
+  - 直前の2回の読み取りがはっきり使用可能（0.6以上、Xはさらに `ultimate_ready_charge` 以上）。Xは、使用の前5秒（`ultimate_ready_hold_sec`）にそれより低い読みがあれば使用にしません（`ultimate_use_not_ready_before`）。一度たまったウルトは使うまで減らないためです。開発用25試合の11件のうち、明るい床をアイコンと読み違えた1件は直前の2秒だけ、画面で使用を確かめた10件は15秒以上続いていました。
   - その後 `utility_spent_hold_sec`（8秒）のすべての読み取り（4回以上）がはっきり使用済み（0.1以下）。
   - 使用可能の最初の読み取りから保持の終わりまで、すべての秒を `hold_trace` に記録します。各秒は秒、状態（available・spent・missing）、充填値、根拠フレームを持ちます。
   - 読み取りのない秒と、共通タイムラインで視点が観測されていない秒は `missing` として記録し、`missing_seconds` に並べます。視点が観測されていない秒は `view: unobserved` を付け、読み取りがあっても使いません。値は補いません。2秒続けて欠けたら証明できないとして見送ります（`utility_hold_missing_readings`）。

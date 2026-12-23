@@ -158,3 +158,12 @@ def test_no_image_shows_the_time_after_the_death_or_before_the_buy_phase() -> No
     value["events"] = [*events, _first_shot(285.0, 285.1)]
     times = [frame.time_sec for frame in FramePlanner().plan(value, candidates)]
     assert max(times) == 292.0
+
+
+def test_a_smoke_just_before_the_death_places_no_image_after_it() -> None:
+    smoke = {"type": "utility_used", "time_sec": 258.0, "attributes": {
+        "promotion_rule": "own_hud_smoke_charge_fell", "reading_interval_sec": [257.6, 258.6]}}
+    death = {"type": "player_death", "time_sec": 260.0,
+             "attributes": {"evidence_provenance": {"feed_sec": 260.4}}}
+    times = _plan([smoke, death], _candidate("ROLE-02", "local", "utility_used", "player_death"))
+    assert {257.6, 258.9, 259.8}.issubset(times) and max(times) == 260.4

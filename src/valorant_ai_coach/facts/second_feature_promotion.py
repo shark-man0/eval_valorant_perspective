@@ -245,6 +245,7 @@ class SecondFeaturePolicy:
     shot_pause_sec: float
     utility_used_confidence: float
     ultimate_ready_charge: float
+    ultimate_ready_hold_sec: int
     utility_available_charge: float
     utility_spent_charge: float
     utility_spent_hold_sec: int
@@ -286,6 +287,7 @@ class SecondFeaturePolicy:
             shot_pause_sec=float(raw["shot_pause_sec"]),
             utility_used_confidence=float(raw["utility_used_confidence"]),
             ultimate_ready_charge=float(raw["ultimate_ready_charge"]),
+            ultimate_ready_hold_sec=int(raw["ultimate_ready_hold_sec"]),
             utility_available_charge=float(raw["utility_available_charge"]),
             utility_spent_charge=float(raw["utility_spent_charge"]),
             utility_spent_hold_sec=int(raw["utility_spent_hold_sec"]),
@@ -1524,7 +1526,9 @@ class SecondFeaturePromoter:
         recorder's own throughout, at most one missing reading in a row, all inside
         the Round. An icon that comes back within the hold
         (a highlight, a dimmed HUD, a misread) is not a use; a second charge of a
-        two-charge ability is missed rather than guessed. Buying and selling happen
+        two-charge ability is missed rather than guessed. A ready ultimate stays ready, so
+        no reading of the ``ultimate_ready_hold_sec`` before its use may be lower (a bright
+        floor behind the icon reads ready for a moment). Buying and selling happen
         before the Round starts, so only spending is seen here. Each use also
         records, as an ``ability_state``, whether the ultimate was ready just before
         it (``ultimate_available``).
@@ -1552,6 +1556,12 @@ class SecondFeaturePromoter:
                 a1, a2, b1 = seconds[i - 2], seconds[i - 1], seconds[i]
                 if not (values[i - 2] >= ready and values[i - 1] >= ready
                         and values[i] <= spent_limit):
+                    continue
+                if key == "X" and any(
+                    values[j] < ready for j in range(i)
+                    if seconds[j] >= b1 - self.policy.ultimate_ready_hold_sec
+                ):
+                    report.rejected["ultimate_use_not_ready_before"] += 1
                     continue
                 trace, why = self._hold_trace(
                     view, by_second, agent, slot, a1, b1, b1 + hold, end, ready

@@ -83,7 +83,7 @@ class FramePlanner:
                     dense_times.add(
                         self._clamp(round(center + offset, 3), played_from, played_to)
                     )
-        key = self._key_times(events, candidates, start, end)
+        key = self._key_times(events, candidates, start, played_to)
         unseen = [
             value for value in sorted(dense_centers)
             if all(abs(value - moment) > _SAME_MOMENT_SEC for moment in key)
@@ -128,9 +128,9 @@ class FramePlanner:
                     chosen.setdefault(value)
         return list(chosen)
 
-    @staticmethod
+    @classmethod
     def _played_span(
-        events: Iterable[Mapping[str, Any]], start: float, end: float
+        cls, events: Iterable[Mapping[str, Any]], start: float, end: float
     ) -> tuple[float, float]:
         """From the first buy second to the player's death or the Round's end.
 
@@ -139,7 +139,7 @@ class FramePlanner:
         """
         times: dict[str, list[float]] = {}
         for event in events:
-            times.setdefault(str(event["type"]), []).append(float(event["time_sec"]))
+            times.setdefault(str(event["type"]), []).append(cls._moment(event))
         low = max(start, min(times.get("buy_phase", [start])))
         high = min(end, max(times.get("round_end", [end])))
         deaths = times.get("player_death", [])
@@ -149,7 +149,19 @@ class FramePlanner:
         return (low, high) if high > low else (start, end)
 
     @staticmethod
-    def _key_group(event: Mapping[str, Any]) -> tuple[float, ...] | None:
+    def _moment(event: Mapping[str, Any]) -> float:
+        """The Event's time; of a death, the kill feed's frame unless it came much later."""
+        time_sec = float(event["time_sec"])
+        feed = ((event.get("attributes") or {}).get("evidence_provenance") or {}).get("feed_sec")
+        if (
+            event["type"] == "player_death" and feed is not None
+            and 0 <= float(feed) - time_sec <= _MAX_FEED_DELAY_SEC
+        ):
+            return float(feed)
+        return time_sec
+
+    @classmethod
+    def _key_group(cls, event: Mapping[str, Any]) -> tuple[float, ...] | None:
         attributes = event.get("attributes") or {}
         time_sec = float(event["time_sec"])
         if event["type"] == "shot" and attributes.get("first_shot_frame_sec") is not None:
@@ -158,11 +170,8 @@ class FramePlanner:
         if event["type"] == "shot" and attributes.get("first_shot") is True:
             return tuple(time_sec + offset for offset in _FIRST_SHOT_SECOND_OFFSETS)
         if event["type"] == "player_death":
-            # The kill feed names the frame; one that shows up much later does not.
-            feed = (attributes.get("evidence_provenance") or {}).get("feed_sec")
-            if feed is not None and 0 <= float(feed) - time_sec <= _MAX_FEED_DELAY_SEC:
-                time_sec = float(feed)
-            return tuple(time_sec + offset for offset in _DEATH_OFFSETS)
+            moment = cls._moment(event)
+            return tuple(moment + offset for offset in _DEATH_OFFSETS)
         if event["type"] == "buy_phase":
             purchases = attributes.get("purchase_intervals") or []
             if purchases:

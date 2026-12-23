@@ -845,12 +845,13 @@ class TimelinePromoter:
             row = view.row(start - 1)
             if row is None:
                 break
-            if row.round_value not in {"BUY", "UNKNOWN"} and row.index <= item.start.bracket[0]:
-                # Inside the bracket the Round had not started for certain; a second read
-                # ACTIVE there does not end the buy phase before it.
+            # Inside the bracket the Round had not started for certain; a second read ACTIVE
+            # there does not end the buy phase before it.
+            starting = row.index > item.start.bracket[0]
+            if row.round_value not in {"BUY", "UNKNOWN"} and not starting:
                 break
             others = {c for c in row.round_candidates if c != item.round_no}
-            if row.round_value == "BUY" and item.round_no in row.round_candidates:
+            if (row.round_value == "BUY" or starting) and item.round_no in row.round_candidates:
                 # An ambiguous number between the last Round and this one: a buy phase
                 # always belongs to the Round that follows it.
                 others.discard(item.round_no - 1)
