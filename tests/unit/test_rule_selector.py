@@ -122,14 +122,13 @@ def test_numbers_rule_skips_rounds_whose_differences_were_all_brief() -> None:
     assert _candidates(["kill"], state)["INFO-03"].missing_fact_keys == ()
 
 
-def test_the_players_own_smoke_is_no_disadvantage() -> None:
-    def ids(*events: dict) -> list[str]:
-        return RuleSelector(REGISTRY).select_ids(
-            {"events": list(events), "deterministic_facts": [
-                {"key": "player_role", "value": "controller"}]})
-
-    smoke = {"type": "utility_used", "actor": "player", "attributes": {"slot": 2}}
-    assert "ROLE-02" in ids(smoke) and "DEC-03" not in ids(smoke)
-    hit = {"type": "utility_used", "actor": "enemy", "attributes": {"affects_player_area": True}}
-    assert "DEC-03" in ids(hit)
-    assert "DEC-03" in ids(smoke, {"type": "engagement_start"})
+def test_the_players_own_smoke_alone_is_no_disadvantage() -> None:
+    controller = {"player_role": "controller"}
+    alone = _candidates(["utility_used"], controller)
+    assert "ROLE-02" in alone and "DEC-03" not in alone
+    with_fight = _candidates(["utility_used", "engagement_start"], controller)
+    assert with_fight["DEC-03"].matched_event_types == ("engagement_start",)
+    # Under an effect that was read, what the player used is part of the decision.
+    under_effect = _candidates(
+        ["utility_used"], {**controller, "disadvantageous_effect_active": True})
+    assert under_effect["DEC-03"].matched_event_types == ("utility_used",)

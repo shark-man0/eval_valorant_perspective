@@ -27,23 +27,14 @@ class RuleSelector:
         )
 
     def select(self, round_package: dict[str, Any]) -> list[RuleCandidate]:
-        events = round_package.get("events", [])
+        event_types = {str(event["type"]) for event in round_package.get("events", [])}
         facts: dict[str, list[Any]] = defaultdict(list)
         for fact in round_package.get("deterministic_facts", []):
             facts[str(fact["key"])].append(fact.get("value"))
         ranked: list[tuple[tuple[int, int, int, int, str], RuleCandidate]] = []
         for rule_id, config in self.registry["rules"].items():
             triggers = set(config.get("trigger_event_types", []))
-            # An Event type can trigger a rule only under some attributes: the player's own
-            # smoke is a ``utility_used`` too, but puts them at no disadvantage (DEC-03).
-            wanted = config.get("trigger_event_attributes", {})
-            matched = tuple(sorted({
-                str(event["type"]) for event in events
-                if event["type"] in triggers and all(
-                    (event.get("attributes") or {}).get(key) == value
-                    for key, value in wanted.get(event["type"], {}).items()
-                )
-            }))
+            matched = tuple(sorted(event_types & triggers))
             if triggers and not matched:
                 continue
             missing: list[str] = []
@@ -69,6 +60,13 @@ class RuleSelector:
                     satisfied += 1
             if excluded:
                 continue
+            if missing:
+                # Some Events are a scene of the rule only next to its fact: the player's
+                # own smoke says nothing about being at a disadvantage (DEC-03).
+                needing = set(config.get("trigger_event_types_needing_facts", []))
+                matched = tuple(kind for kind in matched if kind not in needing)
+                if triggers and not matched:
+                    continue
             supporting = tuple(
                 key for key in config.get("supporting_fact_keys", []) if key in facts
             )
