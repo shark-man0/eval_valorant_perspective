@@ -57,7 +57,8 @@ PYTHONPATH=src python scripts/e2e/run_development_match.py \
 - 画面の読み取りは最大4つのプロセスで並べて行う（`--workers` で変更）。カメラ表示、スパイク表示、小数の時計は、1回の復号でまとめて計測する。プロセスの数は速さだけを変え、結果は変えない。Tesseract の呼び出しに失敗した回数は、`acquisition/completion_PRIVATE.json` の `failed_ocr_calls` に残す。
 - 工程ごとの時間、メモリの最大値、出力の容量を `steps_PRIVATE.jsonl` と `receipt_PRIVATE.json` に残す。中断した分の時間も含む。
 - 特徴量の抽出にはPyAV（`pip install av`）が必要。`--knowledge-cache` には、Riot公式画像と、弾数・スコア・スパイクのひな形が入ったフォルダーを渡す。
-- 非公開の読み取り設定が、リポジトリの外にある読み取り用モジュールを指定していることがある。その場合は、置き場所を `PYTHONPATH` に足す。足りないモジュールは、取得を始める前にエラーで示す。
+- 視点、購入画面、Round の形の読み取り器は `temporal/view_readers/` にある。設定ファイルの `parent_observer` には `valorant_ai_coach.temporal.view_readers.purchase_view:PurchaseViewObserver` を書く。学習済みモデル、ひな形画像、OCR のデータはリポジトリに入れず、設定ファイルのパスで渡す。以前の設定にあった `feature_module` は使わないので外す。
+- 古い設定がリポジトリの外のモジュールを指定している場合は、置き場所を `PYTHONPATH` に足す。足りないモジュールは、取得を始める前にエラーで示す。設定を切り替えると読み取り器の指紋が変わるので、途中の取得は再開できない。
 
 ### 2.2 `RoundTimelineGate`（#31 §6-1）
 

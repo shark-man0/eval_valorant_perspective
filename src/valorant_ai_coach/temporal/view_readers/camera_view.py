@@ -5,7 +5,6 @@ from __future__ import annotations
 import csv
 import io
 import math
-import subprocess
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -14,7 +13,7 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from valorant_ai_coach.hud.templates import TesseractTextReader
+from valorant_ai_coach.hud.templates import TesseractTextReader, run_ocr
 
 from ..evidence import digest
 from ..match_observer import ProfileHudObserver
@@ -89,11 +88,12 @@ class CameraViewPixels:
         ok, png = cv2.imencode(".png", enlarged)
         if not ok:
             raise ValueError("Combat report OCR encoding failed")
-        process = subprocess.run(
+        process = run_ocr(
             [self.executable, "stdin", "stdout", "--tessdata-dir", str(self.tessdata),
              "-l", "jpn", "--psm", "6", "-c", "tessedit_create_tsv=1"],
-            input=png.tobytes(), capture_output=True, timeout=5, check=True,
+            png.tobytes(),
         )
+        process.check_returncode()
         lines: defaultdict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
         words: list[dict[str, Any]] = []
         for row in csv.DictReader(io.StringIO(process.stdout.decode("utf-8")), delimiter="\t"):
