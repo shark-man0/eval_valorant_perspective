@@ -114,6 +114,35 @@ def test_alive_counts_utility_role_and_elimination_order_are_promoted():
     assert first.round_meta["player_role"] == "initiator"
 
 
+def _late_spectator_bundle() -> dict[str, Any]:
+    """R1: alive to 41, own dead view (life unread) 42-45, spectator from 46."""
+    t = Timeline(140)
+    add_round(t, 1, 0, ally=0, enemy=0, won=False, death_at=45)
+    t.player(42, 45, "UNKNOWN", "SELF")
+    add_round(t, 2, 66, ally=0, enemy=1, won=True)
+    return t.bundle()
+
+
+def test_a_death_is_dated_at_its_elimination_not_at_the_spectator_view():
+    result, report = augment(
+        _late_spectator_bundle(), records(140, lambda s: (5, 5) if s < 42 else (4, 5))
+    )
+    death = next(e for e in result.rounds[0].events if e["type"] == "player_death")
+    assert (death["time_sec"], death["event_id"]) == (42.0, "tl-player_death-R1-42")
+    assert death["attributes"]["spectator_view_sec"] == 46.0
+    assert report.counts["deaths_dated_at_elimination"] == 1
+    assert facts_of(result, 1)["first_death_by_player"] == [True]
+
+
+def test_a_drop_before_the_last_alive_second_does_not_date_the_death():
+    # The drop at 43 is matched (within 4 s), but the recorder is alive at 44.
+    result, report = augment(two_rounds_bundle(),
+                             records(140, lambda s: (5, 5) if s < 43 else (4, 5)))
+    death = next(e for e in result.rounds[0].events if e["type"] == "player_death")
+    assert death["time_sec"] == 46.0 and "spectator_view_sec" not in death["attributes"]
+    assert report.rejected["death_time_before_last_alive"] == 1
+
+
 def test_an_earlier_enemy_elimination_makes_the_death_not_first():
     def bar(second: int) -> tuple[int, int]:
         if second < 30:
@@ -589,13 +618,15 @@ def test_full_buy_bound_matches_the_knowledge_base():
 # ----------------------------------------------------------------- shots (#169)
 
 
-def _ammo_bundle(readings: dict[int, tuple[int, int]], weapon: str | None = None,
+def _ammo_bundle(readings: dict[int, tuple[int, int | None]], weapon: str | None = None,
                  spectating: tuple[int, int] | None = None) -> dict[str, Any]:
     t = Timeline(140)
     add_round(t, 1, 0, ally=0, enemy=0, won=False, death_at=45)
     add_round(t, 2, 66, ally=0, enemy=1, won=True)
     for second, (magazine, reserve) in readings.items():
-        t.hud(second, second + 1, ammo_current=magazine, ammo_reserve=reserve)
+        t.hud(second, second + 1, ammo_current=magazine)
+        if reserve is not None:
+            t.hud(second, second + 1, ammo_reserve=reserve)
         if weapon is not None:
             t.hud(second, second + 1, weapon=weapon)
     if spectating is not None:
@@ -938,3 +969,25 @@ def test_enemy_kills_with_sidearms_only_make_an_eco_likely_whatever_the_history(
     result, report = augment(_eco_bundle(False), feature_records(78))
     assert facts_of(result, 2)["enemy_eco_likely"] == [False]
     assert report.counts["enemy_eco_history_vs_kill_feed_agree"] == 1
+
+
+def test_reserve_search_stops_at_a_reload_and_finds_a_switch():
+    # A shot at 92 with its reserve unread, then a reload at 94: the lower reserve
+    # after the reload does not make the shot a weapon switch.
+    readings = {90: (25, 50), 91: (25, 50), 92: (20, None), 94: (25, 45), 95: (25, 45)}
+    result, report = augment(_ammo_bundle(readings), records(140, lambda s: (5, 5)))
+    assert [s["time_sec"] for s in _shots(result)] == [92.0]
+    assert report.rejected["shot_reserve_changed"] == 0
+    # The same drop with another reserve and no reload in between is a switch.
+    readings = {90: (19, 90), 91: (19, 90), 92: (11, None), 93: (11, 50)}
+    result, report = augment(_ammo_bundle(readings), records(140, lambda s: (5, 5)))
+    assert _shots(result) == [] and report.rejected["shot_reserve_changed"] == 1
+
+
+def test_a_count_above_the_magazine_size_is_not_a_reading():
+    readings = {90: (12, 36), 91: (14, 36), 92: (12, 36)}  # a Classic holds 12
+    result, report = augment(_ammo_bundle(readings, weapon="クラシック"),
+                             records(140, lambda s: (5, 5)))
+    assert _shots(result) == [] and report.rejected["ammo_above_magazine_size"] == 1
+    result, _ = augment(_ammo_bundle(readings), records(140, lambda s: (5, 5)))
+    assert [s["attributes"]["rounds_fired"] for s in _shots(result)] == [2]

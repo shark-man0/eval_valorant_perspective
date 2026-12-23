@@ -35,6 +35,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 import os
 import re
 from collections import Counter
@@ -94,6 +95,8 @@ DEVELOPMENT_MATCH_PREFIX = "DEV-"
 REPORT_KIND = "development_timeline_match_evaluation"
 _STATE_DOMAINS: tuple[str, ...] = ("round_state", "life_state", "camera_state")
 _SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
+
+LOGGER = logging.getLogger(__name__)
 
 
 class TimelineEvaluationError(ValueError):
@@ -1613,6 +1616,10 @@ def run(
         promoter = TimelinePromoter(PromotionPolicy.load(promotion_policy))
     features = None
     if second_features_path is not None:
+        if ammo_path is None:
+            LOGGER.warning(
+                "予備弾数（--ammo）がありません。武器の持ち替えを射撃と誤るおそれがあります"
+            )
         features = (
             load_records(second_features_path, ammo_path, feed_path),
             records_source_sha256(second_features_path),
@@ -1712,6 +1719,7 @@ def run(
     report["input"] = {
         "kind": "replay_projection" if replay_path is not None else "application_bundle",
         "projection": bundle.get("projection"),
+        "reserve_ammo": ammo_path is not None,
         "coach": type(coach).__name__ if coach is not None else "MissingFactAbstentionCoach(Mock)",
     }
     output.mkdir(parents=True, mode=0o700)
