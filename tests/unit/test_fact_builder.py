@@ -150,7 +150,7 @@ def test_equal_readings_are_not_added_up_and_conflicts_stay_separate() -> None:
 
 
 def test_fact_supplied_with_the_package_keeps_its_own_bound() -> None:
-    # rounds/builder.py writes zone Facts with a deliberately lower confidence bound.
+    # A stored Fact is not lifted by a later reading (e.g. zone Facts of older packages).
     given = {
         "fact_id": "MZ0001", "key": "weapon", "value": "vandal", "time_sec": 5.0,
         "confidence": 0.4, "source": "visual", "provenance_event_ids": [],

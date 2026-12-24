@@ -990,22 +990,71 @@ def test_legacy_package_without_source_confidence_is_conservative_not_high(tmp_p
     assert derived and all(f["confidence"] == 0.0 for f in derived)
 
 
-def test_known_limitation_thinning_keeps_the_first_reading_of_an_unchanged_state(
+def confidences_by_time(package: dict[str, Any], field: str = "ally_alive") -> dict[float, float]:
+    return {s["time_sec"]: s["source_confidence"][field] for s in package["state_snapshots"]}
+
+
+def readings(tmp_path: Path, *rows: tuple[float, float]) -> dict[str, Any]:
+    return build(tmp_path, [hud_observation(t, c, timer=c) for t, c in rows])
+
+
+def test_first_confident_reading_of_an_unchanged_state_is_kept_at_its_own_time(
     tmp_path: Path,
 ) -> None:
-    """Characterisation: a later, higher-confidence reading of the same state is dropped.
+    """L-2: 0.70 then 0.99 keeps both, each with the confidence of its own second."""
+    package = readings(tmp_path, (1.0, 0.70), (1.5, 0.99))
+    assert confidences_by_time(package) == {1.0: 0.70, 1.5: 0.99}
+    facts = FactBuilder().enrich(package)["deterministic_facts"]
+    numbers = {f["time_sec"]: f["confidence"] for f in facts if f["key"] == "numbers_state"}
+    assert numbers == {1.0: 0.70, 1.5: 0.99}  # nothing is raised at 1.0
 
-    Conservative only: the kept snapshot's confidence is that of the observation it came from
-    (never raised), but the better reading cannot lift the fact over the 0.90 gate.
-    """
-    low_first = build(
-        tmp_path, [hud_observation(1.0, 0.70, timer=0.70), hud_observation(1.5, 0.99, timer=0.99)]
+
+@pytest.mark.parametrize(
+    ("rows", "kept"),
+    [
+        # A weaker reading after a confident one adds nothing.
+        (((1.0, 0.99), (1.5, 0.70)), {1.0: 0.99}),
+        # No gate lies between 0.70 and 0.89, and none above 0.90.
+        (((1.0, 0.70), (1.5, 0.89)), {1.0: 0.70}),
+        (((1.0, 0.91), (1.5, 0.99)), {1.0: 0.91}),
+        # Only the first confident reading, whatever wavers after it.
+        (((1.0, 0.70), (1.2, 0.95), (1.4, 0.70), (1.6, 0.99)), {1.0: 0.70, 1.2: 0.95}),
+        # A reading below the admission floor is no snapshot and carries nothing over.
+        (((1.0, 0.70), (1.2, 0.60), (1.4, 0.95)), {1.0: 0.70, 1.4: 0.95}),
+        # The two-second rhythm still counts from the reading that opened the state.
+        (((1.0, 0.70), (2.0, 0.95), (2.8, 0.95), (3.0, 0.70), (3.5, 0.95)),
+         {1.0: 0.70, 2.0: 0.95, 3.0: 0.70, 3.5: 0.95}),
+    ],
+)
+def test_thinning_keeps_only_what_reaches_the_gate_for_the_first_time(
+    tmp_path: Path, rows: tuple[tuple[float, float], ...], kept: dict[float, float]
+) -> None:
+    assert confidences_by_time(readings(tmp_path, *rows)) == kept
+
+
+def test_a_confident_reading_is_not_credited_to_another_state_or_view(tmp_path: Path) -> None:
+    low, high = hud_observation(1.0, 0.70, timer=0.70), hud_observation(1.5, 0.99, timer=0.99)
+    high["values"]["enemy_alive"] = low["values"]["enemy_alive"] - 1
+    changed = build(tmp_path, [low, high])["state_snapshots"]
+    assert [(s["enemy_alive"], s["source_confidence"]["enemy_alive"]) for s in changed] == [
+        (low["values"]["enemy_alive"], 0.70), (high["values"]["enemy_alive"], 0.99),
+    ]
+    watching = hud_observation(1.5, 0.99, timer=0.99)
+    watching["primary_state"] = "spectator_first_person"
+    watching["view_context"]["is_player_world_view_trustworthy"] = False
+    watching["values"].update(
+        player_specific_hud_valid=False, hp=None, armor=None, ammo_current=None,
+        ammo_reserve=None, weapon_text=None, ability_slots=[],
     )
-    assert [s["source_confidence"]["ally_alive"] for s in low_first["state_snapshots"]] == [0.70]
-    high_first = build(
-        tmp_path, [hud_observation(1.0, 0.99, timer=0.99), hud_observation(1.5, 0.70, timer=0.70)]
-    )
-    assert [s["source_confidence"]["ally_alive"] for s in high_first["state_snapshots"]] == [0.99]
+    own, other = build(tmp_path, [low, watching])["state_snapshots"]
+    assert (own["time_sec"], own["source_confidence"]["ally_alive"]) == (1.0, 0.70)
+    assert (other["time_sec"], other["hp"], other["weapon"]) == (1.5, None, None)
+
+
+def test_the_snapshot_gate_is_the_rule_engines_gate() -> None:
+    from valorant_ai_coach.rounds.builder import CONFIDENT_READING
+
+    assert DeterministicRuleEngine.minimum_confidence == CONFIDENT_READING
 
 
 def test_known_limitation_hp_fact_uses_its_own_value_score_and_snapshot_hp_has_no_source(
@@ -1092,27 +1141,29 @@ def zone_package(tmp_path: Path) -> dict[str, Any]:
     )[0]
 
 
-def test_known_limitation_zone_fact_is_capped_by_the_package_aggregate_never_raised(
+def test_zone_fact_carries_the_resolvers_confidence_not_the_package_aggregate(
     tmp_path: Path,
 ) -> None:
-    """Characterisation: the package aggregate only ever *lowers* the zone fact.
-
-    The snapshot records the resolver's own ``zone_confidence`` (0.90) but the zone fact the
-    builder emits is ``min(zone_confidence, package visual_confidence)``. With no visual
-    observations the aggregate is 0.0, so a 0.90 resolution becomes a 0.0 fact. Safe
-    direction; whether the aggregate should cap at all is a provenance decision.
-    """
+    """L-1: with no visual observation the aggregate is 0.0; the resolution stays 0.90."""
     package = zone_package(tmp_path)
-    zones = [s for s in package["state_snapshots"] if s["player_location"]["zone_id"]]
-    assert zones
-    source = {s["source_confidence"]["player_location"] for s in zones}
-    assert source == {0.9}
-    aggregate = package["observation_quality"]["visual_confidence"]
+    assert package["observation_quality"]["visual_confidence"] == 0.0
+    source = {
+        s["time_sec"]: s["source_confidence"]["player_location"]
+        for s in package["state_snapshots"] if s["player_location"]["zone_id"]
+    }
+    assert set(source.values()) == {0.9}
     facts = [
         f for f in FactBuilder().enrich(package)["deterministic_facts"] if f["key"] == "zone_id"
     ]
-    assert facts
-    for fact in facts:
-        assert fact["confidence"] <= max(source) + 1e-9  # never above the resolver's own value
-        assert fact["confidence"] == pytest.approx(min(max(source), aggregate))
-    assert aggregate < max(source)  # the situation in which the limitation shows
+    assert {f["time_sec"]: f["confidence"] for f in facts} == source
+
+
+def test_zone_fact_of_an_old_package_keeps_its_stored_confidence(tmp_path: Path) -> None:
+    package = zone_package(tmp_path)
+    for fact in package["deterministic_facts"]:
+        if fact["key"] == "zone_id":
+            fact["confidence"] = 0.0  # as stored before L-1 was changed
+    assert {
+        f["confidence"] for f in FactBuilder().enrich(package)["deterministic_facts"]
+        if f["key"] == "zone_id"
+    } == {0.0}
