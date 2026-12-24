@@ -21,6 +21,7 @@ from valorant_ai_coach.application.timeline_video_processor import (
     TimelineVideoProcessor,
 )
 from valorant_ai_coach.clips import ClipService
+from valorant_ai_coach.config_trust import check_reading_configuration
 from valorant_ai_coach.events import EventSourceContract
 from valorant_ai_coach.facts import FactBuilder
 from valorant_ai_coach.hud import HudAnalyzer, MockHudAnalyzer, RealHudAnalyzer
@@ -135,6 +136,12 @@ def build_services(
             raise RuntimeError(
                 "実HUDモードには校正済みhud_layout.jsonが必要です。設定画面で選択してください"
             )
+        # The analyzer reads the profile beside the layout when none is selected.
+        check_reading_configuration(
+            Path(selected.hud_template_profile_path).expanduser()
+            if selected.hud_template_profile_path.strip()
+            else layout_path.with_name(f"{layout_path.stem}.templates.json")
+        )
         real_hud = RealHudAnalyzer(
             layout_path, role_resolver=role_resolver,
             template_profile_path=(

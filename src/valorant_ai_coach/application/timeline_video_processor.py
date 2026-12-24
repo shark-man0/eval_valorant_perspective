@@ -21,6 +21,7 @@ from threading import Event
 from typing import Any
 
 from valorant_ai_coach.build_identity import build_identity
+from valorant_ai_coach.config_trust import check_reading_configuration
 from valorant_ai_coach.file_io import write_json_atomic
 from valorant_ai_coach.video import VideoMetadata
 
@@ -85,6 +86,7 @@ class TimelineAssets:
         missing += [str(item) for item in folders if not item.is_dir()]
         if missing:
             raise ValueError("共通タイムラインの素材が見つかりません: " + "、".join(missing))
+        check_reading_configuration(files["reader_config"])
         return cls(path, files, folders[0], folders[1] if len(folders) > 1 else None)
 
     def fingerprint(self) -> dict[str, str]:
