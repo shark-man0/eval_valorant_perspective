@@ -212,6 +212,7 @@ def test_backend_forwards_video_probe_cancellation(tmp_path: Path) -> None:
             "has_audio": True,
             "file_size": 123,
             "audio_tracks": (AudioTrackMetadata(1, "aac", "jpn", "Japanese", True),),
+            "container_start_sec": 2.977,
         },
     )()
 
@@ -225,6 +226,7 @@ def test_backend_forwards_video_probe_cancellation(tmp_path: Path) -> None:
     assert observed == [cancel]
     assert result.duration_sec == 10.0
     assert result.audio_tracks == (AudioTrackMetadata(1, "aac", "jpn", "Japanese", True),)
+    assert result.container_start_sec == 2.977
 
 
 def test_windows_tool_behind_symbolic_link_resolves_to_its_target(

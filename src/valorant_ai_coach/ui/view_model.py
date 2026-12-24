@@ -13,7 +13,8 @@ from typing import Any
 
 from valorant_ai_coach.application.timeline_video_processor import ANALYSIS_ORIGIN
 
-from .contracts import EvaluationView
+from .contracts import EvaluationView, RoundPartitionView, SourceJump
+from .wording import completeness_text, context_text, incomplete_reason_text
 
 SCORED_LABELS = frozenset({"good", "improve"})
 _LABELS = ("good", "improve", "unscored")
@@ -93,7 +94,6 @@ def format_match_summary(
     completeness = value.get("completeness") or {}
     rounds = value.get("rounds") or []
     rules = value.get("rules") or []
-    refs = value.get("evaluations") or []
     counts = {label: sum(int(r["label_counts"][label]) for r in rounds
                          if r.get("status") == "included") for label in _LABELS}
     verdicts = value.get("match_verdicts") or []
@@ -107,9 +107,9 @@ def format_match_summary(
     parts = [
         f"Match集計: {len(rounds)} Round / GOOD {counts['good']} / "
         f"IMPROVE {counts['improve']} / UNSCORED {counts['unscored']}",
-        f"完全性: {completeness.get('status', 'unknown')} "
-        f"(未評価 {len(completeness.get('rounds_not_evaluated', []))} / "
-        f"除外 {len(completeness.get('rounds_excluded_invalid', []))})",
+        f"ラウンドのそろい具合: {completeness_text(str(completeness.get('status', '不明')))}"
+        f" / 未評価 {len(completeness.get('rounds_not_evaluated', []))}"
+        f" / 除外 {len(completeness.get('rounds_excluded_invalid', []))}",
     ]
     for verdict in verdicts:
         parts.append(
@@ -129,7 +129,9 @@ def format_match_summary(
             parts.append(f"他 {len(rules) - 8} RuleはJSON参照")
     blockers = completeness.get("blocking_reasons") or []
     if blockers:
-        parts.append("不完全の理由: " + ", ".join(str(x) for x in blockers[:8]))
+        parts.append(
+            "不完全の理由: " + "、".join(incomplete_reason_text(str(x)) for x in blockers[:8])
+        )
     missing = sorted({
         str(item)
         for rule in rules
@@ -137,7 +139,7 @@ def format_match_summary(
         for item in ctx.get("missing_context", [])
     })
     if missing:
-        parts.append("不足文脈: " + ", ".join(missing[:8]))
+        parts.append("足りない情報: " + "、".join(context_text(x) for x in missing[:8]))
     summaries = [
         row for row in value.get("occurrence_summaries") or [] if row.get("summary_required")
     ]
@@ -149,10 +151,6 @@ def format_match_summary(
                 f"{row['rule_id']} {row['occurrences']}件（Round {len(row.get('rounds', []))}）"
                 for row in summaries[:8]
             )
-        )
-    if refs:
-        parts.append(
-            "根拠参照: " + ", ".join(str(x.get("evaluation_id")) for x in refs[:8])
         )
     return "\n".join(parts)
 
@@ -193,6 +191,7 @@ def match_verdict_view(
     lines: list[str] = []
     improvements: list[str] = []
     clips: list[tuple[str, str]] = []
+    jumps: list[SourceJump] = []
     for row in examples:
         span = parse_time_range(row.get("evidence_range"))
         place = f"Round {row.get('round_no')}" + (f" {format_clock(span[0])}" if span else "")
@@ -202,6 +201,10 @@ def match_verdict_view(
         path = (row.get("clip") or {}).get("file_path")
         if path:
             clips.append((f"{place} のクリップを再生", str(path)))
+        moment = evidence_moment(row)
+        if moment is not None:
+            text = f"元動画で Round {row.get('round_no')} の場面を見る（{format_clock(moment)}）"
+            jumps.append(SourceJump(text, moment))
     missing: tuple[str, ...] = ()
     if label == "unscored":
         reason = "試合全体で判定するには、判断できた場面が足りません。"
@@ -239,6 +242,7 @@ def match_verdict_view(
         needs_review=False,
         unscored_reason_code=str(verdict["status"]) if label == "unscored" else None,
         example_clips=tuple(clips),
+        source_jumps=tuple(jumps),
     )
 
 
@@ -257,6 +261,78 @@ def parse_time_range(value: object) -> tuple[float, float] | None:
             return None
     assert isinstance(start, int | float) and isinstance(end, int | float)
     return (float(start), float(end)) if end >= start else None
+
+
+def _usable_time(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return float(value) if math.isfinite(value) and value >= 0 else None
+
+
+def evidence_moment(row: Mapping[str, Any]) -> float | None:
+    """Where to open the source recording for a stored evaluation, in its own seconds.
+
+    The start of the evidence range; without a usable range, the earliest evidence time.
+    The display clip is not used: it says how long to show, not where the evidence is.
+    """
+    span = parse_time_range(row.get("evidence_range"))
+    if span is not None and span[0] >= 0:
+        return span[0]
+    times = [
+        moment for item in row.get("evidence") or [] if isinstance(item, Mapping)
+        if (moment := _usable_time(item.get("time_sec"))) is not None
+    ]
+    return min(times, default=None)
+
+
+def source_jumps(
+    row: Mapping[str, Any], partition: RoundPartitionView | None = None
+) -> tuple[SourceJump, ...]:
+    """The evidence in the source recording, or else the start of the evaluation's Round."""
+    moment = evidence_moment(row)
+    if moment is not None:
+        return (SourceJump(f"元動画で根拠の場面を見る（{format_clock(moment)}）", moment),)
+    start = None if partition is None else _usable_time(partition.start_sec)
+    if partition is None or start is None:
+        return ()
+    name = "区間" if partition.is_practical else " Round"
+    return (SourceJump(
+        f"元動画で{name} {partition.round_no} の始まりを見る（{format_clock(start)}）", start
+    ),)
+
+
+def display_count_note(shown: int, stored: int) -> str:
+    """Why fewer evaluations are on the screen than were stored."""
+    if shown >= stored:
+        return ""
+    return (
+        f"保存した{stored}件のうち、代表の{shown}件を出しています。"
+        "同じルールの評価は数件だけ選び、試合全体で判定するルールは1件にまとめます。"
+        "すべての評価は「レポート出力」で確認できます。"
+    )
+
+
+def result_video_note(*, has_clips: bool, has_jumps: bool, source_found: bool) -> str:
+    """What to say in the video area while nothing is being played."""
+    lines = []
+    if not has_clips:
+        lines.append(
+            "この試合にはクリップがありません。\n"
+            "クリップは、GOODか改善が付いた場面から作ります。"
+        )
+    if not source_found:
+        lines.append(
+            "元動画が見つからないため、元動画の場面は再生できません。\n"
+            "移動や削除をしていないか確かめてください。"
+        )
+    playable = [
+        name for name, usable in (
+            ("根拠クリップ", has_clips), ("元動画の場面", has_jumps and source_found),
+        ) if usable
+    ]
+    if playable:
+        lines.append(f"評価カードのボタンを押すと、{'や'.join(playable)}をここで再生します。")
+    return "\n\n".join(lines)
 
 
 def time_range_text(time_range: tuple[float, float] | None) -> str | None:
@@ -312,6 +388,8 @@ def clip_status(evaluation: EvaluationView) -> str:
 __all__ = [
     "SCORED_LABELS",
     "clip_status",
+    "display_count_note",
+    "evidence_moment",
     "filter_evaluations",
     "limit_per_round",
     "match_verdict_view",
@@ -325,5 +403,7 @@ __all__ = [
     "label_counts",
     "local_time_text",
     "parse_time_range",
+    "result_video_note",
+    "source_jumps",
     "time_range_text",
 ]

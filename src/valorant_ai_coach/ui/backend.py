@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from threading import Event
 from typing import Any
@@ -30,7 +30,13 @@ from .contracts import (
     UiSettings,
     VideoMetadataView,
 )
-from .view_model import is_experimental, match_verdict_view, parse_time_range
+from .view_model import (
+    is_experimental,
+    match_verdict_view,
+    parse_time_range,
+    source_jumps,
+)
+from .wording import evidence_source_text, fact_names, readable_text
 
 LOGGER = logging.getLogger(__name__)
 
@@ -146,6 +152,7 @@ class BackendFacade:
             has_audio=value.has_audio,
             file_size=value.file_size,
             audio_tracks=value.audio_tracks,
+            container_start_sec=value.container_start_sec,
         )
 
     def analyze_video(
@@ -210,7 +217,25 @@ class BackendFacade:
         experimental = is_experimental(match.get("metadata"))
         packages = self.services.repository.list_round_packages(match_id)
         round_meta = packages[0].get("round_meta", {}) if packages else {}
-        evaluations = tuple(self._evaluation_view(item) for item in stored["evaluations"])
+        partitions = tuple(
+            self._round_partition_view(package, game_rounds=experimental) for package in packages
+        )
+        partition_by_round = {item.round_no: item for item in partitions}
+        fact_keys = {
+            int(package["round_no"]): {
+                str(fact["fact_id"]): str(fact["key"])
+                for fact in package.get("deterministic_facts", [])
+            }
+            for package in packages
+        }
+
+        def view_of(item: dict[str, Any]) -> EvaluationView:
+            round_no = int(item.get("round_no") or 0)
+            return self._evaluation_view(
+                item, partition_by_round.get(round_no), fact_keys.get(round_no)
+            )
+
+        evaluations = tuple(view_of(item) for item in stored["evaluations"])
         checkpoint = self.services.repository.get_job_checkpoint(match_id)
         diagnostics = (checkpoint or {}).get("checkpoint", {}).get("hud_diagnostics", [])
         match_aggregation: dict[str, Any] | None = None
@@ -235,7 +260,7 @@ class BackendFacade:
         display_evaluations = (
             *(view for view in views if view is not None),
             *(
-                self._evaluation_view(item)
+                view_of(item)
                 for item in self.services.pipeline.aggregator.select_display_exemplars(
                     [
                         item for item in stored["evaluations"]
@@ -258,10 +283,7 @@ class BackendFacade:
             experimental=experimental,
             player_agent=round_meta.get("player_agent"),
             diagnostics=tuple(str(item) for item in diagnostics),
-            round_partitions=tuple(
-                self._round_partition_view(package, game_rounds=experimental)
-                for package in packages
-            ),
+            round_partitions=partitions,
             match_aggregation=match_aggregation,
             match_aggregation_error=match_aggregation_error,
         )
@@ -316,7 +338,12 @@ class BackendFacade:
     def get_api_usage(self, prices: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         return self.non_video.usage(prices)
 
-    def _evaluation_view(self, item: dict[str, Any]) -> EvaluationView:
+    def _evaluation_view(
+        self,
+        item: dict[str, Any],
+        partition: RoundPartitionView | None = None,
+        fact_keys: Mapping[str, str] | None = None,
+    ) -> EvaluationView:
         confidence = float(item.get("confidence", 0.0))
         evidence_lines = tuple(self._format_evidence(value) for value in item.get("evidence", []))
         clip = item.get("clip") or {}
@@ -328,7 +355,9 @@ class BackendFacade:
             related_rule_ids=tuple(str(value) for value in item.get("related_rule_ids", [])),
             situation=str(item.get("situation", "観測された場面")),
             evidence=evidence_lines,
-            missing_information=tuple(str(value) for value in item.get("missing_information", [])),
+            missing_information=tuple(
+                readable_text(str(value)) for value in item.get("missing_information", [])
+            ),
             reason=str(item.get("reason", "")),
             improvement=item.get("improvement"),
             confidence=confidence,
@@ -343,6 +372,10 @@ class BackendFacade:
             unscored_reason_code=item.get("unscored_reason_code"),
             fact_refs=tuple(str(value) for value in item.get("fact_refs", [])),
             time_range=parse_time_range(item.get("evidence_range")),
+            fact_names=fact_names(
+                (str(value) for value in item.get("fact_refs", [])), fact_keys or {}
+            ),
+            source_jumps=source_jumps(item, partition),
         )
 
     @staticmethod
@@ -351,8 +384,8 @@ class BackendFacade:
             return str(value)
         seconds = float(value.get("time_sec", 0.0))
         minutes, remainder = divmod(max(0, round(seconds)), 60)
-        fact = str(value.get("fact", "観測事実"))
-        source = str(value.get("source", "unknown"))
+        fact = readable_text(str(value.get("fact", "観測事実")))
+        source = evidence_source_text(str(value.get("source", "不明")))
         return f"{minutes:02d}:{remainder:02d}  {fact}（{source}）"
 
 

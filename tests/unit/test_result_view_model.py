@@ -15,17 +15,30 @@ from valorant_ai_coach.resources import resource_path
 from valorant_ai_coach.rules import MockEvaluator
 from valorant_ai_coach.settings import AppSettings, SettingsStore
 from valorant_ai_coach.ui.backend import BackendFacade
-from valorant_ai_coach.ui.contracts import EvaluationView
+from valorant_ai_coach.ui.contracts import EvaluationView, RoundPartitionView, SourceJump
 from valorant_ai_coach.ui.view_model import (
     clip_status,
+    display_count_note,
+    evidence_moment,
     filter_evaluations,
     format_clock,
+    format_match_summary,
     history_label,
     initial_label_filter,
     label_counts,
     local_time_text,
     parse_time_range,
+    result_video_note,
+    source_jumps,
     time_range_text,
+)
+from valorant_ai_coach.ui.wording import (
+    completeness_text,
+    fact_name,
+    fact_names,
+    incomplete_reason_text,
+    readable_text,
+    unscored_reason_text,
 )
 
 
@@ -261,3 +274,132 @@ def test_a_match_without_scores_opens_on_its_unscored_evaluations() -> None:
     assert initial_label_filter([]) == "scored"
     assert initial_label_filter([view("unscored")]) == "unscored"
     assert initial_label_filter([view("unscored"), view("improve")]) == "scored"
+
+
+# --- jump to the source recording ---------------------------------------------------------
+
+
+def partition(start_sec: float, *, practical: bool = False) -> RoundPartitionView:
+    return RoundPartitionView(3, start_sec, start_sec + 90, "confirmed", "confirmed", (), practical)
+
+
+def test_the_jump_uses_the_raw_start_of_the_evidence_range_not_the_display_clip() -> None:
+    row = {
+        "evidence_range": {"start_sec": 754.321, "end_sec": 756.0},
+        "display_clip": {"start_sec": 749.0, "end_sec": 761.0},
+        "evidence": [{"time_sec": 755.0}],
+    }
+    assert evidence_moment(row) == 754.321
+    assert source_jumps(row, partition(700.0)) == (
+        SourceJump("元動画で根拠の場面を見る（12:34）", 754.321),
+    )
+
+
+@pytest.mark.parametrize("bad_range", [
+    None, {"start_sec": 31, "end_sec": 30}, {"start_sec": math.nan, "end_sec": 3},
+    {"start_sec": -5, "end_sec": 3}, {"start_sec": "1", "end_sec": 3},
+])
+def test_an_unusable_range_falls_back_to_the_earliest_usable_evidence_time(
+    bad_range: object,
+) -> None:
+    times = [{"time_sec": value} for value in (40.5, 12.25, -1, math.inf, True, None)]
+    assert evidence_moment({"evidence_range": bad_range, "evidence": times}) == 12.25
+    assert evidence_moment({"evidence_range": bad_range, "evidence": []}) is None
+
+
+def test_without_evidence_the_jump_is_the_start_of_the_round_and_says_so() -> None:
+    row = {"evidence_range": None, "evidence": []}
+    assert source_jumps(row, partition(492.5)) == (
+        SourceJump("元動画で Round 3 の始まりを見る（08:12）", 492.5),
+    )
+    assert "区間 3 の始まり" in source_jumps(row, partition(5.0, practical=True))[0].text
+    assert source_jumps(row) == ()
+    assert source_jumps(row, partition(math.nan)) == ()
+
+
+def test_stored_results_carry_their_jumps_and_fact_names(tmp_path: Path) -> None:
+    result, package = stored_result(tmp_path, "TC-029", "M-VM-5")
+    for item in result.evaluations:
+        assert item.time_range is not None
+        assert [jump.time_sec for jump in item.source_jumps] == [item.time_range[0]]
+        assert item.fact_names
+        assert not set(item.fact_names) & {
+            fact["key"] for fact in package["deterministic_facts"]
+        }
+    result, package = stored_result(tmp_path / "unscored", "TC-025", "M-VM-6")
+    unscored = [item for item in result.evaluations if item.label == "unscored"]
+    assert [jump.time_sec for item in unscored for jump in item.source_jumps] == [
+        package["round_window"]["start_sec"]
+    ] * len(unscored)
+
+
+# --- wording ------------------------------------------------------------------------------
+
+
+def test_every_stored_code_shown_on_the_screen_has_wording() -> None:
+    from valorant_ai_coach.application.match_aggregation import COMPLETENESS_BLOCKING
+
+    schema = json.loads(
+        resource_path("schemas/ai_coach_output_schema_v3.json").read_text(encoding="utf-8")
+    )
+    codes = schema["$defs"]["evaluation"]["properties"]["unscored_reason_code"]["enum"]
+    assert all(unscored_reason_text(code) != code for code in codes if code)
+    assert all(incomplete_reason_text(code) != code for code in COMPLETENESS_BLOCKING)
+    assert all(
+        completeness_text(code) != code
+        for code in ("verified_complete", "incomplete", "unverifiable")
+    )
+    registry = json.loads(
+        resource_path("config/rule_trigger_registry_v2.json").read_text(encoding="utf-8")
+    )
+    for rule in registry["rules"].values():
+        keys = [item["fact_key"] for item in rule.get("required_state_predicates", [])]
+        assert all(fact_name(key) != key for key in (*keys, *rule["supporting_fact_keys"]))
+
+
+def test_fact_keys_in_a_stored_sentence_become_names_and_other_text_stays() -> None:
+    assert readable_text("utility_available_count を観測できません") == (
+        "残っているアビリティの数を観測できません"
+    )
+    assert readable_text("weapon を観測できません") == "武器を観測できません"
+    assert readable_text("numbers_stateが不明") == "人数の状況が不明"
+    gate = readable_text("round_timeline_not_complete:partial")
+    assert gate == "ラウンド全体を観測できていません"
+    for text in ("weapon swap", "my_numbers_state_x", "new_code を観測できません"):
+        assert readable_text(text) == text
+    assert unscored_reason_text("new_code") == "new_code"
+    assert fact_names(("a", "b", "c", "x"), {"a": "weapon", "b": "side", "c": "weapon"}) == (
+        "武器", "攻守",
+    )
+
+
+def test_the_match_summary_shows_neither_codes_nor_evaluation_ids() -> None:
+    text = format_match_summary({
+        "completeness": {
+            "status": "incomplete", "rounds_not_evaluated": [2], "rounds_excluded_invalid": [],
+            "blocking_reasons": ["round_not_evaluated", "round_number_gap"],
+        },
+        "rules": [{
+            "rule_id": "ADV-01", "counts": {"good": 0, "improve": 0, "unscored": 1},
+            "context_by_round": [{"missing_context": ["previous_round_context"]}],
+        }],
+        "evaluations": [{"evaluation_id": "abstain-M-20261223-000000-R1-ADV-01"}],
+    })
+    assert "abstain-" not in text
+    assert "一部のラウンドが不完全です / 未評価 1 / 除外 0" in text
+    assert "不完全の理由: 評価していないラウンドがある、ラウンド番号が飛んでいる" in text
+    assert "足りない情報: 前のラウンドの情報" in text
+
+
+def test_the_count_note_appears_only_when_some_evaluations_are_not_shown() -> None:
+    assert display_count_note(5, 5) == ""
+    assert "保存した47件のうち、代表の9件を出しています" in display_count_note(9, 47)
+
+
+def test_the_video_area_says_why_it_is_empty_and_what_can_be_played() -> None:
+    none = result_video_note(has_clips=False, has_jumps=True, source_found=True)
+    assert "この試合にはクリップがありません" in none and "元動画の場面をここで再生" in none
+    lost = result_video_note(has_clips=True, has_jumps=True, source_found=False)
+    assert "元動画が見つからない" in lost and "根拠クリップをここで再生" in lost
+    nothing = result_video_note(has_clips=False, has_jumps=True, source_found=False)
+    assert "ここで再生します" not in nothing

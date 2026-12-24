@@ -44,18 +44,25 @@ from .non_video_dialog import NonVideoDialog
 from .settings_dialog import SettingsDialog
 from .view_model import (
     clip_status,
+    display_count_note,
     filter_evaluations,
+    format_clock,
     format_match_summary,
     history_label,
     initial_label_filter,
     limit_per_round,
     local_time_text,
+    result_video_note,
     status_text,
     time_range_text,
 )
+from .wording import unscored_reason_text
 from .workers import AnalysisWorker, VideoProbeWorker
 
 LOGGER = logging.getLogger(__name__)
+
+# How long to wait for the source recording to open before saying that it did not.
+SOURCE_OPEN_TIMEOUT_MS = 15_000
 
 
 class _AudioProbeSignals(QObject):
@@ -113,6 +120,14 @@ class MainWindow(QMainWindow):
         self._current_media_path: Path | None = None
         self._pending_audio_track_index: int | None = None
         self._player_audio_source_ready = False
+        # First timestamp of each probed file: the player counts its position from there.
+        self._container_starts: dict[Path, float] = {}
+        self._result_source_path = ""
+        self._pending_jump: tuple[Path, float] | None = None
+        self._source_open_timer = QTimer(self)
+        self._source_open_timer.setSingleShot(True)
+        self._source_open_timer.timeout.connect(self._source_open_timed_out)
+        self._replay_position = 0
         self._audio_track_refresh_attempts = 0
         self._audio_track_combos: list[QComboBox] = []
         self._close_after_worker = False
@@ -300,6 +315,11 @@ class MainWindow(QMainWindow):
         header.addWidget(self.export_result_button)
         root.addLayout(header)
 
+        self.count_note = QLabel()
+        self.count_note.setObjectName("muted")
+        self.count_note.setWordWrap(True)
+        self.count_note.setVisible(False)
+        root.addWidget(self.count_note)
         self.result_diagnostics = QLabel()
         self.result_diagnostics.setWordWrap(True)
         self.result_diagnostics.setObjectName("muted")
@@ -348,18 +368,31 @@ class MainWindow(QMainWindow):
         video_layout = QVBoxLayout(video_box)
         self.result_player = QVideoWidget()
         self.result_player.setMinimumSize(420, 260)
-        video_layout.addWidget(self.result_player, 1)
+        self.result_video_note = QLabel()
+        self.result_video_note.setObjectName("videoNote")
+        self.result_video_note.setWordWrap(True)
+        self.result_video_note.setTextFormat(Qt.TextFormat.PlainText)
+        self.result_video_note.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.result_video_area = QStackedWidget()
+        self.result_video_area.addWidget(self.result_video_note)
+        self.result_video_area.addWidget(self.result_player)
+        video_layout.addWidget(self.result_video_area, 1)
+        self.result_media_label = QLabel()
+        self.result_media_label.setObjectName("muted")
+        self.result_media_label.setWordWrap(True)
+        self.result_media_label.setTextFormat(Qt.TextFormat.PlainText)
+        video_layout.addWidget(self.result_media_label)
         controls = QHBoxLayout()
         play = QPushButton("再生 / 一時停止")
         play.clicked.connect(self._toggle_playback)
-        replay = QPushButton("先頭から")
-        replay.clicked.connect(self._replay)
+        self.replay_button = QPushButton("先頭から")
+        self.replay_button.clicked.connect(self._replay)
         self.result_seek = QSlider(Qt.Orientation.Horizontal)
         self.result_seek.sliderMoved.connect(self.player.setPosition)
         self.result_time = QLabel("00:00 / 00:00")
         self.result_audio_track = self._new_audio_track_combo()
         controls.addWidget(play)
-        controls.addWidget(replay)
+        controls.addWidget(self.replay_button)
         controls.addWidget(self.result_seek, 1)
         controls.addWidget(self.result_audio_track)
         controls.addWidget(self.result_time)
@@ -392,6 +425,7 @@ class MainWindow(QMainWindow):
             self.audio_probe_worker.cancel()
         self._audio_probe_request_id = None
         self._clear_audio_track_metadata()
+        self._cancel_source_jump()
         self.player.stop()
         self._player_audio_source_ready = False
         self._current_media_path = None
@@ -433,6 +467,7 @@ class MainWindow(QMainWindow):
         source = self.video_path.resolve()
         self._current_media_path = source
         self._audio_track_cache[source] = tuple(getattr(metadata, "audio_tracks", ()) or ())
+        self._container_starts[source] = float(getattr(metadata, "container_start_sec", 0.0))
         self._player_audio_source_ready = False
         self.player.setSource(QUrl.fromLocalFile(str(self.video_path)))
         self._set_audio_track_metadata(self._audio_track_cache[source])
@@ -638,8 +673,10 @@ class MainWindow(QMainWindow):
             LOGGER.exception("Could not open match result %s", match_id)
             QMessageBox.critical(self, "解析結果を開けません", sanitize_text(str(exc)))
             return
+        self._cancel_source_jump()
         self.player.stop()
         self._player_audio_source_ready = False
+        self._current_media_path = None
         self.player.setSource(QUrl())
         if self.audio_probe_worker is not None:
             self.audio_probe_worker.cancel()
@@ -674,6 +711,17 @@ class MainWindow(QMainWindow):
             f"UNSCORED {result.unscored_count}"
             f"（画面表示 {len(self.current_evaluations)} / 保存 {len(result.evaluations)}）{suffix}"
         )
+        count_note = display_count_note(len(self.current_evaluations), len(result.evaluations))
+        self.count_note.setText(count_note)
+        self.count_note.setVisible(bool(count_note))
+        self._result_source_path = str(result.source_video_path)
+        self._set_replay_position(0)
+        shown = (*result.evaluations, *self.current_evaluations)
+        self._show_video_note(result_video_note(
+            has_clips=any(item.clip_path or item.example_clips for item in shown),
+            has_jumps=any(item.source_jumps for item in shown),
+            source_found=self._source_problem() is None,
+        ))
         diagnostics = getattr(result, "diagnostics", ())
         self.result_diagnostics.setText("\n".join(diagnostics[:8]))
         self.result_diagnostics.setVisible(bool(diagnostics))
@@ -805,13 +853,14 @@ class MainWindow(QMainWindow):
         meta.setObjectName("muted")
         meta.setWordWrap(True)
         layout.addWidget(meta)
+        fact_text = "、".join(evaluation.fact_names) or f"{len(evaluation.fact_refs)}件"
         provenance = [
             line
             for line in (
                 f"該当時刻: {time_range_text(evaluation.time_range)}"
                 if evaluation.time_range
                 else None,
-                f"使用したfact: {', '.join(evaluation.fact_refs)}"
+                f"使った事実: {fact_text}"
                 if evaluation.fact_refs
                 else None,
                 clip_status(evaluation),
@@ -821,6 +870,8 @@ class MainWindow(QMainWindow):
         provenance_label = QLabel(" / ".join(provenance))
         provenance_label.setObjectName("muted")
         provenance_label.setWordWrap(True)
+        if evaluation.fact_refs:
+            provenance_label.setToolTip("Fact ID: " + ", ".join(evaluation.fact_refs))
         layout.addWidget(provenance_label)
         if evaluation.needs_review:
             review = QLabel("要確認: 信頼度0.75未満の参考評価です")
@@ -848,8 +899,12 @@ class MainWindow(QMainWindow):
             missing.setWordWrap(True)
             layout.addWidget(missing)
         if evaluation.unscored_reason_code:
-            code = QLabel(f"診断コード: {evaluation.unscored_reason_code}")
+            code = QLabel(
+                f"採点しなかった理由: {unscored_reason_text(evaluation.unscored_reason_code)}"
+            )
             code.setObjectName("muted")
+            code.setWordWrap(True)
+            code.setToolTip(f"診断コード: {evaluation.unscored_reason_code}")
             layout.addWidget(code)
         if evaluation.requires_round_context:
             context = QLabel("この評価は短いクリップだけでなくラウンド全体の文脈を参照しています")
@@ -901,6 +956,12 @@ class MainWindow(QMainWindow):
                 lambda _checked=False, path=clip_path: self._play_clip(path)
             )
             layout.addWidget(example, 0, Qt.AlignmentFlag.AlignLeft)
+        for jump in evaluation.source_jumps:
+            show = QPushButton(jump.text)
+            show.clicked.connect(
+                lambda _checked=False, moment=jump.time_sec: self._play_source_at(moment)
+            )
+            layout.addWidget(show, 0, Qt.AlignmentFlag.AlignLeft)
         return card
 
     def _save_card_feedback(self, evaluation_id: str, verdict: str, memo: str) -> None:
@@ -950,21 +1011,130 @@ class MainWindow(QMainWindow):
                 self, "クリップを再生できません", "クリップファイルが見つかりません"
             )
             return
+        self._cancel_source_jump()
+        self._open_result_media(clip)
+        self._show_result_video("根拠クリップを再生しています")
+        self._set_replay_position(0)
+        self.player.play()
+
+    def _open_result_media(self, path: Path) -> None:
         self.player.setVideoOutput(self.result_player)
-        self._current_media_path = clip.resolve()
+        self._current_media_path = path.resolve()
         self._player_audio_source_ready = False
-        self.player.setSource(QUrl.fromLocalFile(str(clip)))
+        self.player.setSource(QUrl.fromLocalFile(str(path)))
         cached_tracks = self._audio_track_cache.get(self._current_media_path)
         if cached_tracks is None:
             self._clear_audio_track_metadata()
-            self._start_audio_probe(clip)
+            self._start_audio_probe(path)
         else:
             self._set_audio_track_metadata(cached_tracks)
+
+    def _show_video_note(self, text: str) -> None:
+        """Use the video area for a sentence instead of an empty black picture."""
+        self.result_video_note.setText(text)
+        self.result_video_area.setCurrentWidget(self.result_video_note)
+        self.result_media_label.setText("")
+
+    def _show_result_video(self, caption: str) -> None:
+        self.result_media_label.setText(caption)
+        self.result_video_area.setCurrentWidget(self.result_player)
+
+    def _uncover_result_video(self) -> None:
+        """A note must not cover the picture of a file that is about to play."""
+        if self._current_media_path is not None:
+            self.result_video_area.setCurrentWidget(self.result_player)
+
+    def _set_replay_position(self, position: int) -> None:
+        self._replay_position = position
+        self.replay_button.setText("この場面の頭から" if position else "先頭から")
+
+    def _source_problem(self) -> str | None:
+        """Why the source recording cannot be opened, or None."""
+        source = Path(self._result_source_path)
+        try:
+            if not source.is_file():
+                return "元動画が見つかりません。移動や削除をしていないか確かめてください。"
+            if not os.access(source, os.R_OK):
+                return "元動画を読む権限がありません。"
+        except OSError:
+            return "元動画の場所を開けません。"
+        return None
+
+    def _play_source_at(self, time_sec: float) -> None:
+        """Play the source recording from a stored time. Results and clips are untouched."""
+        problem = self._source_problem()
+        if problem is not None:
+            QMessageBox.warning(
+                self, "元動画を再生できません",
+                f"{problem}\n{Path(self._result_source_path).name}\n\n"
+                "保存した評価とクリップはそのまま残っています。",
+            )
+            return
+        source = Path(self._result_source_path)
+        self._cancel_source_jump()
+        self._pending_jump = (source.resolve(), time_sec)
+        self._source_open_timer.start(SOURCE_OPEN_TIMEOUT_MS)
+        if self._current_media_path != source.resolve() or not self._media_is_open():
+            self.player.stop()
+            self._open_result_media(source)
+            self._show_video_note("元動画を開いています…")
+        self._finish_source_jump()
+
+    def _media_is_open(self) -> bool:
+        return self.player.mediaStatus() not in {
+            QMediaPlayer.MediaStatus.NoMedia,
+            QMediaPlayer.MediaStatus.LoadingMedia,
+            QMediaPlayer.MediaStatus.InvalidMedia,
+        }
+
+    def _finish_source_jump(self, *, wait_for_probe: bool = True) -> None:
+        """Seek once the recording is open and its first timestamp is known."""
+        if self._pending_jump is None:
+            return
+        source, moment = self._pending_jump
+        if source != self._current_media_path or not self._media_is_open():
+            return
+        first = self._container_starts.get(source)
+        if first is None and wait_for_probe and self.audio_probe_worker is not None:
+            return
+        self._cancel_source_jump()
+        # Stored times are container timestamps; the player starts at 0 on the first one.
+        position = max(0, round((moment - (first or 0.0)) * 1000))
+        if 0 < self.player.duration() <= position:
+            self._fail_source_jump(
+                f"元動画に {format_clock(moment)} の場面がありません。"
+                "解析したあとに動画が変わった可能性があります。"
+            )
+            return
+        if not self.player.isSeekable():
+            self._fail_source_jump("この動画は、途中の場面から再生できません。")
+            return
+        caption = f"元動画を {format_clock(moment)} から再生しています"
+        if first is None:
+            caption += "（動画の情報を読めなかったため、位置がずれることがあります）"
+        self._show_result_video(caption)
+        self._set_replay_position(position)
+        self.player.setPosition(position)
         self.player.play()
+
+    def _cancel_source_jump(self) -> None:
+        self._pending_jump = None
+        self._source_open_timer.stop()
+
+    def _fail_source_jump(self, reason: str) -> None:
+        self._cancel_source_jump()
+        self.player.stop()
+        self._show_video_note(f"{reason}\n\n保存した評価とクリップはそのまま残っています。")
+
+    def _source_open_timed_out(self) -> None:
+        self._finish_source_jump(wait_for_probe=False)
+        if self._pending_jump is not None:
+            self._fail_source_jump("元動画を開けませんでした（時間がかかりすぎています）。")
 
     def _show_page(self, page: QWidget) -> None:
         self.pages.setCurrentWidget(page)
         if page is self.home_page:
+            self._cancel_source_jump()
             self.player.setVideoOutput(self.home_video)
             if self.video_path is not None:
                 self.player.stop()
@@ -984,10 +1154,12 @@ class MainWindow(QMainWindow):
         if self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
             self.player.pause()
         else:
+            self._uncover_result_video()
             self.player.play()
 
     def _replay(self) -> None:
-        self.player.setPosition(0)
+        self._uncover_result_video()
+        self.player.setPosition(self._replay_position)
         self.player.play()
 
     def _position_changed(self, position: int) -> None:
@@ -1005,6 +1177,8 @@ class MainWindow(QMainWindow):
     def _media_error(self, _error: QMediaPlayer.Error, error_string: str) -> None:
         if error_string:
             self.statusBar().showMessage(f"動画再生エラー: {sanitize_text(error_string)}", 8000)
+        if self._pending_jump is not None:
+            self._fail_source_jump("元動画を再生できませんでした。")
 
     def _new_audio_track_combo(self) -> QComboBox:
         combo = QComboBox()
@@ -1046,8 +1220,10 @@ class MainWindow(QMainWindow):
         self._audio_probe_request_id = None
         tracks = tuple(getattr(metadata, "audio_tracks", ()) or ())
         self._audio_track_cache[source] = tracks
+        self._container_starts[source] = float(getattr(metadata, "container_start_sec", 0.0))
         if source == self._current_media_path:
             self._set_audio_track_metadata(tracks)
+        self._finish_source_jump()
         self._finish_pending_close()
 
     def _on_audio_probe_failed(self, request_id: str, message: str) -> None:
@@ -1059,6 +1235,7 @@ class MainWindow(QMainWindow):
         self.audio_probe_worker = None
         self._audio_probe_request_id = None
         self._clear_audio_track_metadata()
+        self._finish_source_jump()
         self._finish_pending_close()
 
     def _on_audio_probe_cancelled(self, request_id: str) -> None:
@@ -1174,6 +1351,7 @@ class MainWindow(QMainWindow):
         }
         self._player_audio_source_ready = status in ready_statuses
         self._refresh_player_audio_tracks()
+        self._finish_source_jump()
 
     def _player_audio_tracks_changed(self, *_args: Any) -> None:
         self._refresh_player_audio_tracks()
@@ -1437,6 +1615,7 @@ class MainWindow(QMainWindow):
             QLabel#modeBadge, QLabel#reviewBadge {
                 color: #bfdbfe; background: #1e3a5f; border-radius: 5px; padding: 5px 9px;
             }
+            QLabel#videoNote { color: #9ca3af; background: #0b1220; padding: 24px; }
             QLabel#privacyNotice { color: #fde68a; background: #3a2f12; padding: 10px; }
             QLabel#improvement { color: #d1fae5; background: #14352b; padding: 8px; }
             QPushButton { background: #263449; border: 1px solid #3d4c63; padding: 7px 12px; }
