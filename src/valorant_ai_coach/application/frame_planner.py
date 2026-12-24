@@ -25,6 +25,8 @@ _AFTER_SMOKE_OFFSETS = (1.5, 0.3, 4.5, 3.0)  # the smoke, and who moves behind i
 _AFTER_OWN_KILL_OFFSETS = (3.0, 1.5, 5.0)  # whether the player falls back
 _MAX_FEED_DELAY_SEC = 1.0
 _SAME_MOMENT_SEC = 0.2
+# An image this close to a second of a fight shows it (Events carry whole seconds).
+_FIGHT_SHOWN_SEC = 0.6
 
 
 class FramePlanner:
@@ -33,8 +35,10 @@ class FramePlanner:
     An Event carries a whole second, but some rules are decided inside it. Where an
     Event says when its moment lies (the frame of a first shot, the interval of a
     purchase or of a spent smoke charge), images are placed there first, at most
-    ``max_key`` of the dense budget and shared by all such moments; the rest is planned
-    from the Event seconds. Sparse images cover the time the player could act in.
+    ``max_key`` of the dense budget and shared by all such moments. Next come the
+    seconds of the player's fights that no image shows yet (a fight goes on after its
+    first shot), then the other Event seconds. Sparse images cover the time the player
+    could act in.
     """
 
     _DENSE_OFFSETS: dict[str, tuple[float, ...]] = {
@@ -64,15 +68,20 @@ class FramePlanner:
             raise ValueError("round_windowの終了時刻は開始時刻より後である必要があります")
         dense_times: set[float] = set()
         dense_centers: set[float] = set()
+        fight_centers: set[float] = set()
         events = round_package.get("events", [])
         played_from, played_to = self._played_span(events, start, end)
         for candidate in candidates:
-            relevant = [
-                float(event["time_sec"])
-                for event in events
+            matched = [
+                event for event in events
                 if event["type"] in candidate.matched_event_types
                 and float(event["time_sec"]) <= played_to
             ]
+            relevant = [float(event["time_sec"]) for event in matched]
+            fight_centers.update(
+                self._clamp(round(float(event["time_sec"]), 3), start, end)
+                for event in matched if self._is_own_fight(event)
+            )
             if not relevant:
                 continue
             offsets = self._DENSE_OFFSETS.get(
@@ -85,11 +94,13 @@ class FramePlanner:
                         self._clamp(round(center + offset, 3), played_from, played_to)
                     )
         key = self._key_times(events, candidates, start, played_to)
+        fights = self._unseen_fights(fight_centers, key, self.max_dense - len(key))
         unseen = [
             value for value in sorted(dense_centers)
-            if all(abs(value - moment) > _SAME_MOMENT_SEC for moment in key)
+            if all(abs(value - moment) > _SAME_MOMENT_SEC for moment in key + fights)
         ]
-        centers = self._evenly_limit(unseen, self.max_dense - len(key))
+        centers = fights + self._evenly_limit(
+            unseen, self.max_dense - len(key) - len(fights))
         remaining = max(0, self.max_dense - len(key) - len(centers))
         surrounding = sorted(dense_times - set(centers) - set(key))
         dense = sorted(key + centers + self._evenly_limit(surrounding, remaining))
@@ -104,6 +115,27 @@ class FramePlanner:
             if round(value, 3) not in dense_keys
         )
         return sorted(result, key=lambda frame: frame.time_sec)
+
+    @staticmethod
+    def _is_own_fight(event: Mapping[str, Any]) -> bool:
+        return event["type"] in {"shot", "player_death"} or (
+            event["type"] == "kill" and event.get("actor") == "player"
+        )
+
+    @staticmethod
+    def _unseen_fights(seconds: Iterable[float], shown: list[float], limit: int) -> list[float]:
+        """The fight seconds no image shows, the one farthest from every image first."""
+        chosen: list[float] = []
+        left = sorted(seconds)
+        while left and len(chosen) < limit:
+            images = shown + chosen
+            away = [min((abs(value - image) for image in images), default=float("inf"))
+                    for value in left]
+            farthest = max(away)
+            if farthest <= _FIGHT_SHOWN_SEC:
+                break
+            chosen.append(left.pop(away.index(farthest)))
+        return chosen
 
     def _key_times(
         self,

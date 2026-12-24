@@ -174,3 +174,28 @@ def test_images_after_an_own_kill_show_whether_the_player_falls_back() -> None:
     opening = _candidate("ADV-02", "phase", "kill")
     assert {256.5, 258.0, 260.0}.issubset(_plan([kill], opening))
     assert 256.5 not in _plan([{**kill, "actor": "ally"}], opening)
+
+
+def test_a_fight_that_goes_on_keeps_images_before_seconds_without_a_fight() -> None:
+    fights = [_first_shot(second, second + 0.3) for second in (215.0, 240.0, 270.0)]
+    later = [{"type": "shot", "time_sec": second, "attributes": {"first_shot": False}}
+             for second in (217.0, 219.0, 272.0, 274.0)]
+    states = [{"type": "state_snapshot", "time_sec": float(second), "attributes": {}}
+              for second in range(202, 299, 3)]
+    others = [{"type": "kill", "actor": "ally", "time_sec": 285.0, "attributes": {}}]
+    times = _plan(
+        [*fights, *later, *states, *others],
+        _candidate("AIM-01", "match", "shot"),
+        _candidate("INFO-03", "phase", "state_snapshot", "kill"),
+    )
+    assert len(times) == 22
+    for shot in later:
+        assert any(abs(shot["time_sec"] - time) <= 0.6 for time in times)
+
+
+def test_more_fight_seconds_than_images_are_spread_over_the_round() -> None:
+    shots = [{"type": "shot", "time_sec": float(second), "attributes": {"first_shot": False}}
+             for second in range(202, 298, 2)]
+    times = _plan(shots, _candidate("AIM-01", "match", "shot"))
+    assert len(times) == 22
+    assert max(b - a for a, b in zip(times, times[1:], strict=False)) <= 8
