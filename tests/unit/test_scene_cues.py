@@ -113,3 +113,24 @@ def test_other_banner_words_need_the_banner_and_no_spectator_view():
         assert apply((plain, frame(plain, "ENDED")))[1] == []
     watched = row(1, ["spectator"], raw=words("MATCH", "POINT"))
     assert apply((watched, frame(watched, "ACTIVE", "DEAD", "SPECTATOR")))[1] == []
+
+
+def test_carried_death_without_any_current_hud_is_withdrawn():
+    end_screen = row(0)
+    states, history = apply((end_screen, frame(end_screen, "UNKNOWN", "DEAD", "SPECTATOR")))
+    assert values(states[0]) == ("UNKNOWN", "UNKNOWN", "UNKNOWN")
+    assert {h["reason"] for h in history} == {"carried_death_without_current_hud"}
+    assert states[0]["life"]["rule_estimate"]["value"] == "DEAD"
+
+
+def test_carried_death_stays_with_a_round_phase_or_a_current_hud():
+    in_round = row(0)
+    hud = row(1, hp_hud_structure=True)
+    report = row(2, signals=["report"])
+    states, history = apply((in_round, frame(in_round, "ACTIVE", "DEAD", "SPECTATOR")),
+                            (hud, frame(hud, "UNKNOWN", "DEAD", "SPECTATOR")),
+                            (report, frame(report, "UNKNOWN", "DOWNED", "SELF")))
+    assert [values(s) for s in states] == [("ACTIVE", "DEAD", "SPECTATOR"),
+                                           ("UNKNOWN", "DEAD", "SPECTATOR"),
+                                           ("UNKNOWN", "DOWNED", "SELF")]
+    assert history == []

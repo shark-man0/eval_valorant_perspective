@@ -18,6 +18,11 @@ state engine. Original estimates stay attached as ``rule_estimate``.
   ACTIVE, that shows it, and that has neither the recorder's own HUD signal nor a
   purchase cue, sets Life DEAD. Camera is left alone: the spectated name is not read
   here.
+* A death carried past the match. Life DEAD or DOWNED that no current sample shows
+  (the recorder's death is carried until the recorder is seen alive in a later Round)
+  is withdrawn to UNKNOWN on a sample with no Round phase and no current HUD at all:
+  the VICTORY / DEFEAT overlay, the final scoreboard, the next map's introduction.
+  A carried spectator camera is withdrawn with it.
 
 DEVELOPMENT check (TRAIN split only, 2026-12-18, 25 recordings, 750 frames with
 provisional labels): the menu close anchor appeared on 40 labelled frames, 39 BUY,
@@ -66,6 +71,18 @@ def _banner_words(rows: list[dict[str, Any]]) -> bool:
     return False
 
 
+# Signals and HUD structure that show the current round, life or view.
+CURRENT = {"owner_hud", "spectator", "remote", "death", "downed", "revival", "report",
+           "recorder_elimination_display", "buy", "active", "result", "ability_return"}
+CARRIED = {"DEAD", "DOWNED"}
+
+
+def _no_current_hud(rows: list[dict[str, Any]]) -> bool:
+    return not any(set(r["signals"]) & CURRENT
+                   or (r["raw"].get("ui") or {}).get("hp_hud_structure") is True
+                   for r in rows)
+
+
 def _report(rows: list[dict[str, Any]]) -> bool:
     return any(r["raw"].get("ui", {}).get("combat_report_visible") is True for r in rows)
 
@@ -110,4 +127,11 @@ def apply_scene_cues(
                 and not signals & {"owner_hud", "buy"}
                 and frame["life"]["value"] in ("UNKNOWN", "ALIVE")):
             revise(frame, "life", "DEAD", evidence, "combat_report_during_combat_phase")
+            continue
+        if (frame["round"]["value"] == "UNKNOWN" and frame["life"]["value"] in CARRIED
+                and _no_current_hud(rows)):
+            reason = "carried_death_without_current_hud"
+            revise(frame, "life", "UNKNOWN", evidence, reason)
+            if frame["camera"]["value"] == "SPECTATOR":
+                revise(frame, "camera", "UNKNOWN", evidence, reason)
     return history
