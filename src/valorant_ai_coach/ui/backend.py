@@ -313,8 +313,15 @@ class BackendFacade:
     def delete_feedback(self, evaluation_id: str) -> None:
         self.non_video.delete_feedback(evaluation_id)
 
-    def get_api_usage(self, prices: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-        return self.non_video.usage(prices)
+    def get_api_usage(
+        self, prices: dict[str, Any] | None = None, *, limit: int = 2000, offset: int = 0
+    ) -> list[dict[str, Any]]:
+        return self.non_video.usage(prices, limit=limit, offset=offset)
+
+    def get_api_usage_totals(
+        self, prices: dict[str, Any] | None = None, *, month: str = ""
+    ) -> dict[str, Any]:
+        return self.non_video.usage_totals(prices, month=month)
 
     def _evaluation_view(self, item: dict[str, Any]) -> EvaluationView:
         confidence = float(item.get("confidence", 0.0))

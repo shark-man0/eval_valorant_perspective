@@ -511,11 +511,34 @@ class NonVideoFeatures:
                  max(0, repair_attempt), max(0, retry_attempt)),
             )
 
-    def usage(self, price_table: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    @staticmethod
+    def _estimated_cost(
+        price: Any, input_tokens: int | None, output_tokens: int | None
+    ) -> tuple[float, str] | None:
+        """(amount, currency), or None whenever the usage or the price is unknown."""
+        if not isinstance(price, dict) or input_tokens is None or output_tokens is None:
+            return None
+        try:
+            amount = (input_tokens * float(price["input_per_million"]) +
+                      output_tokens * float(price["output_per_million"])) / 1e6
+        except (ValueError, TypeError, KeyError):
+            return None
+        if not math.isfinite(amount) or amount < 0:
+            return None
+        return amount, str(price.get("currency", "USD"))
+
+    def usage(
+        self, price_table: dict[str, Any] | None = None, *,
+        limit: int = 2000, offset: int = 0,
+    ) -> list[dict[str, Any]]:
+        """One page of individual events, newest first. Totals come from usage_totals()."""
+        if not (1 <= limit <= 2000 and offset >= 0):
+            raise ValueError("ページング範囲が不正です")
         prices = price_table or {}
         with self._connect() as db:
             rows = db.execute(
-                "SELECT * FROM api_usage_events ORDER BY id DESC LIMIT 2000"
+                "SELECT * FROM api_usage_events ORDER BY id DESC LIMIT ? OFFSET ?",
+                (limit, offset),
             ).fetchall()
         result = []
         for row in rows:
@@ -525,18 +548,62 @@ class NonVideoFeatures:
                 if item["input_tokens"] is not None and item["output_tokens"] is not None
                 else None
             )
-            price = prices.get(item["model"])
+            cost = self._estimated_cost(
+                prices.get(item["model"]), item["input_tokens"], item["output_tokens"]
+            )
             item["estimated_cost"] = None
-            if (isinstance(price, dict) and
-                    item["input_tokens"] is not None and
-                    item["output_tokens"] is not None):
-                try:
-                    amount = (item["input_tokens"] * float(price["input_per_million"]) +
-                              item["output_tokens"] * float(price["output_per_million"])) / 1e6
-                    if math.isfinite(amount) and amount >= 0:
-                        item["estimated_cost"] = amount
-                        item["currency"] = str(price.get("currency", "USD"))
-                except (ValueError, TypeError, KeyError):
-                    pass
+            if cost is not None:
+                item["estimated_cost"], item["currency"] = cost
             result.append(item)
         return result
+
+    def usage_totals(
+        self, price_table: dict[str, Any] | None = None, *, month: str = ""
+    ) -> dict[str, Any]:
+        """Totals over every recorded event, or over one whole UTC month (YYYY-MM).
+
+        SQL does the summing, so no row limit applies. An event without both token counts
+        or without a price is counted as unknown and never as zero cost; a cache hit is
+        not a new charge and is counted separately.
+        """
+        where = ""
+        params: tuple[str, ...] = ()
+        if month:
+            if not re.fullmatch(r"[0-9]{4}-(?:0[1-9]|1[0-2])", month):
+                raise ValueError("月はYYYY-MMで指定してください")
+            # recorded_at is always a UTC ISO 8601 text; ":" sorts right after "9".
+            where = " WHERE recorded_at>=? AND recorded_at<?"
+            params = (f"{month}-", f"{month}-:")
+        known = "input_tokens IS NOT NULL AND output_tokens IS NOT NULL"
+        with self._connect() as db:
+            rows = db.execute(
+                f"SELECT model, ({known}) AS known, cache_hit, COUNT(*) AS events,"
+                " SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens"
+                f" FROM api_usage_events{where}"
+                " GROUP BY model, known, cache_hit ORDER BY model, known, cache_hit",
+                params,
+            ).fetchall()
+        prices = price_table or {}
+        totals: dict[str, Any] = {
+            "event_count": 0, "priced_count": 0, "cache_hit_count": 0, "unknown_count": 0,
+            "input_tokens": 0, "output_tokens": 0, "cost_by_currency": {},
+        }
+        costs: dict[str, float] = totals["cost_by_currency"]
+        for row in rows:
+            totals["event_count"] += row["events"]
+            cost = None
+            if row["known"]:
+                totals["input_tokens"] += row["input_tokens"]
+                totals["output_tokens"] += row["output_tokens"]
+                cost = self._estimated_cost(
+                    prices.get(row["model"]), row["input_tokens"], row["output_tokens"]
+                )
+            if cost is not None:
+                amount, currency = cost
+                totals["priced_count"] += row["events"]
+                costs[currency] = costs.get(currency, 0.0) + amount
+            elif row["cache_hit"]:
+                totals["cache_hit_count"] += row["events"]
+            else:
+                totals["unknown_count"] += row["events"]
+        return totals

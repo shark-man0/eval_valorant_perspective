@@ -34,6 +34,8 @@ from PySide6.QtWidgets import (
 from valorant_ai_coach.non_video.features import _atomic_write
 from valorant_ai_coach.observability.sanitize import sanitize_text
 
+_USAGE_PAGE_SIZE = 250
+
 
 class NonVideoDialog(QDialog):
     def __init__(self, backend: Any, parent: QWidget | None = None) -> None:
@@ -427,6 +429,7 @@ class NonVideoDialog(QDialog):
         page = QWidget()
         root = QVBoxLayout(page)
         self.usage_summary = QLabel()
+        self.usage_summary.setWordWrap(True)
         root.addWidget(self.usage_summary)
         self.usage_table = self._grid(
             ("日時", "機能", "モデル", "状態", "Input", "Output", "Total", "Cache", "推定料金")
@@ -450,7 +453,12 @@ class NonVideoDialog(QDialog):
         save.clicked.connect(lambda: self._execute(self._save_prices))
         refresh = QPushButton("使用量を更新")
         refresh.clicked.connect(lambda: self._execute(self._refresh_usage))
+        self.usage_page = QSpinBox()
+        self.usage_page.setMinimum(1)
+        self.usage_page.setMaximum(1)
         actions.addWidget(save)
+        actions.addWidget(QLabel(f"履歴のページ（{_USAGE_PAGE_SIZE}件/ページ）"))
+        actions.addWidget(self.usage_page)
         actions.addWidget(refresh)
         root.addLayout(actions)
         root.addWidget(QLabel(
@@ -494,7 +502,15 @@ class NonVideoDialog(QDialog):
 
     def _refresh_usage(self) -> None:
         prices = self._parsed_prices()
-        events = self.backend.get_api_usage(prices["prices"])
+        overall = self.backend.get_api_usage_totals(prices["prices"])
+        month = datetime.now(UTC).strftime("%Y-%m")
+        current = self.backend.get_api_usage_totals(prices["prices"], month=month)
+        pages = max(1, math.ceil(overall["event_count"] / _USAGE_PAGE_SIZE))
+        self.usage_page.setMaximum(pages)
+        events = self.backend.get_api_usage(
+            prices["prices"], limit=_USAGE_PAGE_SIZE,
+            offset=(self.usage_page.value() - 1) * _USAGE_PAGE_SIZE,
+        )
         self._fill(self.usage_table, [
             (x["recorded_at"], x["feature"], x["model"], x["status"],
              x["input_tokens"] if x["input_tokens"] is not None else "不明",
@@ -503,28 +519,31 @@ class NonVideoDialog(QDialog):
              "HIT" if x["cache_hit"] else "-",
              f"{x['estimated_cost']:.6f} {x.get('currency', '')}"
              if x["estimated_cost"] is not None else "不明")
-            for x in events[:250]
+            for x in events
         ])
-        now_month = datetime.now(UTC).strftime("%Y-%m")
-        current = [x for x in events if x["recorded_at"].startswith(now_month)]
-        amounts = [x["estimated_cost"] for x in current]
-        known = [v for v in amounts if v is not None]
         budget = prices.get("monthly_budget")
-        totals: dict[str, float] = {}
-        for item in current:
-            if item["estimated_cost"] is not None:
-                currency = str(item.get("currency", ""))
-                totals[currency] = totals.get(currency, 0.0) + float(item["estimated_cost"])
-        one_currency = len(totals) == 1
-        exceeds = one_currency and budget is not None and (
-            next(iter(totals.values())) >= budget
+        costs = current["cost_by_currency"]
+        exceeds = len(costs) == 1 and budget is not None and (
+            next(iter(costs.values())) >= budget
         )
-        total_text = ", ".join(
-            f"{amount:.6f} {currency}" for currency, amount in sorted(totals.items())
-        ) or "不明"
         self.usage_summary.setText(
-            f"当月記録（直近2000件中）: {len(current)}件 / "
-            f"推定額が計算可能: {len(known)}件"
-            f" / 合計（通貨別・既知分のみ） {total_text}"
+            self._usage_line(f"当月（{month}、UTC）", current)
             + (" / 予算目安へ到達（参考警告）" if exceeds else "")
+            + "\n" + self._usage_line("全期間", overall)
+            + f"\n下の表は新しい順の履歴（{self.usage_page.value()}/{pages}ページ）。"
+            "合計は表の範囲に関係なく、記録の全件から計算しています。"
+        )
+
+    @staticmethod
+    def _usage_line(title: str, totals: dict[str, Any]) -> str:
+        cost = ", ".join(
+            f"{amount:.6f} {currency}"
+            for currency, amount in sorted(totals["cost_by_currency"].items())
+        ) or "不明"
+        return (
+            f"{title}: 記録 {totals['event_count']}件"
+            f"（推定額が計算可能 {totals['priced_count']}件 / "
+            f"費用不明 {totals['unknown_count']}件 / "
+            f"キャッシュ利用 {totals['cache_hit_count']}件）"
+            f" / 推定額の合計（通貨別・既知分のみ） {cost}"
         )
