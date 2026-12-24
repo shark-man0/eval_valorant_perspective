@@ -19,12 +19,18 @@ def watched(command, timeout, cancel=None):
               "err", repr(result.stderr)[:600], flush=True)
     return result
 service._run_cancellable_process = watched
+if mode == "retry":
+    import random
+    ask = subprocess.Popen.communicate
+    def impatient(self, input=None, timeout=None):
+        return ask(self, input, random.choice([0, 0.0005, 0.005, 0.02]) if timeout else timeout)
+    subprocess.Popen.communicate = impatient
 video = service.VideoService("ffprobe")
 end = time.monotonic() + seconds
 def probe():
     try: video.probe(source)
     except Exception as exc: print("PROBE", exc, flush=True)
-if mode == "plain":
+if mode in ("plain", "retry"):
     while time.monotonic() < end: probe()
 elif mode == "thread":
     def run():

@@ -4,8 +4,8 @@ permissions: {contents: read}
 jobs:
   loop:
     runs-on: windows-latest
-    timeout-minutes: 30
-    strategy: {fail-fast: false, matrix: {part: [plain, thread, qt, test]}}
+    timeout-minutes: 60
+    strategy: {fail-fast: false, matrix: {part: [retry, load, suite1, suite2, suite3, suite4, suite5, suite6]}}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,15 +19,18 @@ jobs:
           Join-Path $b "ffmpeg-9.1-essentials_build/bin" | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
       - run: python -m pip install -q -c constraints-windows.txt -e ".[gui,dev]"
       - run: ffmpeg -v error -f lavfi -i "testsrc=s=160x90:r=10:d=12" -c:v mpeg4 -g 10 -output_ts_offset 3 late.mkv
-      - if: matrix.part != 'test'
-        run: python diag/loop.py ${{ matrix.part }} 900 late.mkv
-      - if: matrix.part == 'test'
+      - if: matrix.part == 'retry'
+        run: python diag/loop.py retry 900 late.mkv
+      - if: matrix.part == 'load'
         shell: pwsh
         run: |
-          $env:QT_QPA_PLATFORM = "offscreen"; $bad = 0
-          $end = (Get-Date).AddSeconds(900); $n = 0
-          while ((Get-Date) -lt $end) {
-            $n++; python -m pytest -q tests/unit/test_source_jump_ui.py > out.txt 2>&1
-            if ($LASTEXITCODE -ne 0) { $bad++; Get-Content out.txt | Select-String "Error|WARNING|Expecting|FAILED" }
-          }
-          Write-Host "STATS test runs=$n bad=$bad"; exit 0
+          $burn = 1..12 | ForEach-Object { Start-Process python -ArgumentList '-c','"while True: pass"' -PassThru -WindowStyle Hidden }
+          python diag/loop.py qt 900 late.mkv
+          $burn | Stop-Process -Force
+      - if: startsWith(matrix.part, 'suite')
+        shell: pwsh
+        env: {QT_QPA_PLATFORM: offscreen, PYTHONPATH: diag}
+        run: |
+          $env:DIAG_SOURCE = "$PWD\late.mkv"; $env:DIAG_LOG = "$env:RUNNER_TEMP\diag.log"
+          python -m pytest -q -p probe_plugin --cov=valorant_ai_coach --cov-report= > out.txt 2>&1
+          Get-Content $env:DIAG_LOG; Get-Content out.txt | Select-String "^FAILED|^E  .*Error|passed|Expecting"; exit 0
