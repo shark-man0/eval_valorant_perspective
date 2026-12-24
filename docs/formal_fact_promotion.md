@@ -258,6 +258,7 @@ FactBuilder は、最初の撃破かどうかを次の順序で決める。
 ### 交戦開始とスキル使用
 
 - `engagement_start`：昇格した射撃のうち初弾（Round最初、または3秒以上空いた後）ごとに1件作ります。時刻は初弾の秒で、60fpsフレームで特定できた時刻を `start_sec` に記録します。分かるのは「本人が撃ち始めた」ことだけです。属性 `observed` は `recorder_started_firing` で、`not_inferred` に敵の視認、ピーク、プリエイム、交戦終了、相手を挙げます。敵の人数や味方のトレード距離の属性は持たないため、FactBuilder は `tradeable_ally_nearby` や `preaim_lead_sec` を作りません。
+  - `shot` と `engagement_start` は撃ったことだけを示し、スイッチや壁を撃った場合も含みます。そのためAIコーチには、敵以外を撃った場面を、AIM-01では場面として書かず、AIM-02では良し悪しの根拠にしないように伝えます（`schema_validation.py` の `AI_OUTPUT_RULES`）。敵が出そうな位置へ照準を合わせておく場面は、敵が見えていなくてもAIM-02の対象です。
 - `utility_used`：確定Roundの交戦中、本人視点・本人のHUDの秒で、スキル枠（C・Q・E・X）の #155 の充填の読み取りが変わったときに作ります。条件は次のとおりです。
   - 直前の2回の読み取りがはっきり使用可能（0.6以上、Xはさらに `ultimate_ready_charge` 以上）。Xは、使用の前5秒（`ultimate_ready_hold_sec`）にそれより低い読みがあれば使用にしません（`ultimate_use_not_ready_before`）。一度たまったウルトは使うまで減らないためです。開発用25試合の11件のうち、明るい床をアイコンと読み違えた1件は直前の2秒だけ、画面で使用を確かめた10件は15秒以上続いていました。
   - その後 `utility_spent_hold_sec`（8秒）のすべての読み取り（4回以上）がはっきり使用済み（0.1以下）。
@@ -302,7 +303,6 @@ FactBuilder は、最初の撃破かどうかを次の順序で決める。
   - 評価が、その回の候補でないルールを主ルールや関連ルールに含む場合と、同じルールが複数の回で主ルールになった場合は、契約違反として扱います。
   - どの評価にも現れなかった候補は補わず、回ごとに `uncovered_rule_ids` として記録します（`RoundAnalysis.ai_calls`）。
 - AIコーチへ送る写しからは、採点に使わないものを外します（`ai/payload.py`）。対象は、根拠のハッシュと参照、昇格の記録、値が不明の項目、`state_snapshots` と重なる `state_snapshot` Event、ルールの説明のうち採点に使わない項目です。同じ値が続けて読めた Fact は1件にまとめ（間に読めない時刻があれば分け）、最後の時刻を `last_time_sec` に書きます。保存するデータと、AIの出力の検証には、元のデータをそのまま使います。
-- `shot` と `engagement_start` は撃ったことだけを示し、スイッチや壁を撃った場合も含みます。そのためAIコーチには、敵以外を撃った場面を、AIM-01では場面として書かず、AIM-02では良し悪しの根拠にしないように伝えます（`schema_validation.py` の `AI_OUTPUT_RULES`）。敵が出そうな位置へ照準を合わせておく場面は、敵が見えていなくてもAIM-02の対象です。
 - 12件の制限はGUIの表示だけに使います（`rule_trigger_registry_v2.json` の `display.max_rules_per_round`）。RoundごとにGOOD・IMPROVEを先にして12件を表示し、表示しない件数をRoundごとに示します。表示しない評価も保存とJSON出力に残ります。
 
 ### Map成果の開発用接続（#186）
