@@ -58,6 +58,8 @@ class FeedKill:
     recorder_killer: bool
     recorder_victim: bool
     weapon_px: int | None = None  # width of the weapon icon (kill_feed re-read)
+    # False: read before the local player's frame was, so ``recorder_*`` say nothing.
+    frame_read: bool = True
 
 
 @dataclass(frozen=True)
@@ -482,8 +484,9 @@ def derive(series: Sequence[Observation], recorder_agent: str | None, recorder_r
             if round_index is not None and round_index not in first_kill_round:
                 first_kill_round.add(round_index)
                 first = kills[0]
-                facts["first_death_by_player"] = first.recorder_victim
-                facts["first_kill_by_player"] = first.recorder_killer
+                if first.frame_read:
+                    facts["first_death_by_player"] = first.recorder_victim
+                    facts["first_kill_by_player"] = first.recorder_killer
         elif obs.feed is None and previous is not None and bar_ok and \
                 previous.ally_alive is not None and previous.enemy_alive is not None \
                 and obs.sec - previous.sec <= 10 and \

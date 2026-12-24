@@ -191,7 +191,8 @@ def feed_arrivals(
         rank = len(now_rows) - 1 - now_rows.index(row)
         same = after_rows[len(after_rows) - 1 - rank]
         assert now.feed is not None and after.feed is not None
-        return not now.feed[row].recorder_killer and not after.feed[same].recorder_killer
+        return all(kill.frame_read and not kill.recorder_killer
+                   for kill in (now.feed[row], after.feed[same]))
 
     def weapon(sec: float, row: int) -> int | None:
         feed = reads[index[sec]].feed

@@ -30,12 +30,15 @@ no shot is an ``info_peek`` candidate.
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from .development_readiness import FeedKill, Observation
+
+LOGGER = logging.getLogger(__name__)
 
 SWITCH_MIN_DROP = 3
 MOVING_RESIDUAL_PX = 3.0
@@ -53,6 +56,11 @@ class SecondRecord:
     residual_p90: float | None
     tracked: int
     reserve: int | None = None
+
+    @property
+    def feed_frame_unread(self) -> bool:
+        """The kill feed has entries whose local-player frame was never read."""
+        return any(not kill.frame_read for kill in self.observation.feed or ())
 
 
 def _motion(record: dict[str, Any]) -> tuple[float | None, int]:
@@ -83,10 +91,15 @@ def _feed(
     """The row's kill feed (None: unreadable); ``newer`` (a ``--feed-only`` re-read of
     the same sample, None when that read found the feed unreadable) replaces it. A
     re-read without portrait identities keeps the older read's victim identity only
-    when both reads have the same entries' teams in the same order."""
+    when both reads have the same entries' teams in the same order.
+
+    A row without ``feed_reader`` that was not re-read comes from the first reader,
+    which took any yellow near the killer end (an assist, a portrait) for the local
+    player's entry. Its entries stay; whose they are is unknown."""
     if newer is None or (newer is _NO_REREAD and "feed" in row and row["feed"] is None):
         return None
     entries = row.get("feed") or []
+    frame_read = newer is not _NO_REREAD or bool(row.get("feed_reader"))
     if newer is not _NO_REREAD:
         older = entries
         same = [(e["killer_team"], e["victim_team"]) for e in older] == [
@@ -100,8 +113,10 @@ def _feed(
     return tuple(
         FeedKill(e["killer_team"], e["victim_team"],
                  e["victim"] if (e.get("victim_score") or 0) >= VICTIM_MIN_SCORE else None,
-                 bool(e["recorder_killer"]), bool(e["recorder_victim"]),
-                 e.get("weapon_px") if isinstance(e.get("weapon_px"), int) else None)
+                 frame_read and bool(e["recorder_killer"]),
+                 frame_read and bool(e["recorder_victim"]),
+                 e.get("weapon_px") if isinstance(e.get("weapon_px"), int) else None,
+                 frame_read)
         for e in entries)
 
 
@@ -138,6 +153,11 @@ def load_second_records(
         residual, tracked = _motion(row)
         out.append(SecondRecord(observation, row.get("magazine"), residual, tracked,
                                 row.get("reserve", reserve.get(key))))
+    if unread := sum(record.feed_frame_unread for record in out):
+        LOGGER.warning(
+            "キルフィード%d行は、本人の枠を読む前の古い特徴量です。本人のキルと被撃破の"
+            "根拠には使いません（extract_second_features.py --feed-only の出力を "
+            "--feed で渡してください）", unread)
     return out
 
 

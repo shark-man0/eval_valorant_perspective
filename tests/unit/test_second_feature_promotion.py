@@ -496,7 +496,12 @@ def test_an_ally_entry_read_twice_without_the_frame_names_a_teammate():
     framed_later[30] = observation(30, bar=(5, 4), feed=teammate)
     framed_later[31] = observation(31, bar=(5, 4), feed=(
         FeedKill("ally", "enemy", "Jett", True, False),))
-    for feature_records in (once, framed_later):
+    # An old read that never looked for the frame does not say it was missing.
+    unread = tuple(replace(kill, frame_read=False) for kill in teammate)
+    not_looked_for = records(140, bar)
+    not_looked_for[30] = observation(30, bar=(5, 4), feed=unread)
+    not_looked_for[31] = observation(31, bar=(5, 4), feed=unread)
+    for feature_records in (once, framed_later, not_looked_for):
         result, report = augment(two_rounds_bundle(), feature_records)
         kill = next(e for e in result.rounds[0].events if e["type"] == "kill")
         assert kill["actor"] != "ally" and report.counts["kills_by_teammate"] == 0
