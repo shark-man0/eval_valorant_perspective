@@ -18,6 +18,10 @@ class ContractValidationError(ValueError):
     """Raised when data violates a canonical schema or cross-field contract."""
 
 
+# The coach reads times rounded to 3 digits (``ai/payload.py``) and may copy one of the very
+# edge of a Round or a window, so every time it writes may lie this far outside.
+_TIME_TOLERANCE_SEC = 0.05
+
 # What ``validate_ai_output`` and the analysis-scope check require beyond the JSON
 # Schema. The coach sends these lines with every request: keep them in step with the checks.
 AI_OUTPUT_RULES: tuple[str, ...] = (
@@ -49,11 +53,6 @@ AI_OUTPUT_RULES: tuple[str, ...] = (
     "related_rule_ids は空にし、ほかの評価の related_rule_ids にも入れない。",
     "evaluation_id と clip_id は、評価ごとに違う値にする。",
 )
-
-
-# The coach reads times rounded to 3 digits (``ai/payload.py``) and may copy one of the very
-# edge of a Round or a window, so every time it writes may lie this far outside.
-_TIME_TOLERANCE_SEC = 0.05
 
 
 def evaluation_location(index: int, evaluation: Mapping[str, Any]) -> str:

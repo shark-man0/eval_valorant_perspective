@@ -327,3 +327,27 @@ def test_scenes_stay_visible_when_the_match_verdict_cannot_be_made(tmp_path: Pat
     assert report["match_aggregation"] is None
     assert report["counts"] == {"good": 1, "improve": 1, "unscored": 0}
     assert {row["record_kind"] for row in report["evaluations"]} == {"evaluation"}
+
+
+def test_a_rule_that_an_older_version_selected_stays_in_the_aggregation(
+    tmp_path: Path,
+) -> None:
+    """Saved rows were candidates of the version that saved them; triggers change later."""
+    repo, analyses = saved(tmp_path, ("TC-006",))
+    stored = deepcopy(analyses[0].output)
+    older = deepcopy(stored["evaluations"][0])
+    older.update(evaluation_id="E-OLD", clip_id="C-OLD", primary_rule_id="ADV-06",
+                 related_rule_ids=[])
+    assert "ADV-06" not in {candidate.rule_id for candidate in analyses[0].candidates}
+    stored["evaluations"].append(older)
+    repo.save_analysis_result(stored)
+    view = aggregate_saved_match(repo, MATCH)
+    assert view["completeness"]["rounds_excluded_invalid"] == []
+    assert {row["primary_rule_id"] for row in view["evaluations"]} == {"AIM-02", "ADV-06"}
+    # Its time scope cannot be restored, and the view says so.
+    assert view["storage_provenance"]["candidate_scopes_restored"] is False
+
+    older["primary_rule_id"] = "ADV-99"  # no version has this rule
+    repo.save_analysis_result(stored)
+    view = aggregate_saved_match(repo, MATCH)
+    assert view["completeness"]["rounds_excluded_invalid"] == [1]

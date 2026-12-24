@@ -189,7 +189,7 @@ def test_numbers_difference_ends_with_the_players_own_death() -> None:
 
 
 def test_only_the_players_ultimate_slot_makes_ultimate_used() -> None:
-    def used(actor: str, slot: int) -> list:
+    def used(actor: str, slot: int | str) -> list:
         event = {
             "event_id": "u", "time_sec": 5.0, "type": "utility_used", "actor": actor,
             "attributes": {"slot": slot}, "confidence": 0.8,
@@ -199,3 +199,6 @@ def test_only_the_players_ultimate_slot_makes_ultimate_used() -> None:
 
     assert used("player", 3) == [True]
     assert used("player", 1) == [] and used("enemy", 3) == []
+    # The visual engine of the real HUD path names the slot by its key.
+    assert used("player", "X") == [True]
+    assert used("player", "E") == [] and used("enemy", "X") == []
