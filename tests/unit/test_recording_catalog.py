@@ -585,3 +585,62 @@ def test_existing_learning_registry_split_is_adopted_and_kept(catalog, tmp_path)
     assert catalog.public_summary()["learning_splits"] == {
         "DEV_COMPARISON": 1, "TRAIN": 1, "VALIDATION": 1
     }
+
+
+def test_a_note_with_unicode_line_separators_stays_one_event(catalog, tmp_path):
+    first = catalog.register(video(tmp_path, "a.mp4", b"match-a" * 100))
+    note = "一行目\u2028二行目\u2029三行目\u0085四行目"
+    catalog.record_exposure(first.recording_id, "source_viewed", note)
+    reopened = RecordingCatalog(catalog.root)
+    assert reopened.state.to_dict() == catalog.state.to_dict()
+    assert note in json.dumps(reopened.state.to_dict(), ensure_ascii=False)
+
+
+def test_a_failed_append_leaves_the_journal_as_it_was(catalog, tmp_path, monkeypatch):
+    first = catalog.register(video(tmp_path, "a.mp4", b"match-a" * 100))
+    journal = catalog.root / catalog.JOURNAL
+    before = journal.read_bytes()
+    write = catalog_module.os.write
+    calls = []
+
+    def full_disk(descriptor, data):
+        calls.append(len(data))
+        if len(calls) > 1:
+            raise OSError(28, "No space left on device")
+        return write(descriptor, bytes(data[:40]))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(catalog_module.os, "write", full_disk)
+        with pytest.raises(OSError, match="No space"):
+            catalog.record_exposure(first.recording_id, "source_viewed", "x")
+    assert len(calls) == 2 and journal.read_bytes() == before
+    catalog.record_exposure(first.recording_id, "source_viewed", "after")
+    assert RecordingCatalog(catalog.root).state.to_dict() == catalog.state.to_dict()
+
+
+def test_a_short_write_is_completed(catalog, tmp_path, monkeypatch):
+    write = catalog_module.os.write
+    with monkeypatch.context() as patch:
+        patch.setattr(catalog_module.os, "write",
+                      lambda descriptor, data: write(descriptor, bytes(data[:40])))
+        catalog.register(video(tmp_path, "a.mp4", b"match-a" * 100))
+    assert RecordingCatalog(catalog.root).state.to_dict() == catalog.state.to_dict()
+
+
+def test_an_unreadable_journal_line_is_an_integrity_error(catalog):
+    with (catalog.root / catalog.JOURNAL).open("a", encoding="utf-8") as stream:
+        stream.write('{"seq": 2, "pre')
+    with pytest.raises(CatalogIntegrityError, match="行目を読めません"):
+        RecordingCatalog(catalog.root)
+
+
+def test_an_allocation_with_a_bad_row_adopts_nothing(catalog, tmp_path):
+    manifest = tmp_path / "allocation.json"
+    good = {"video_id": "v1", "source_sha256": "1" * 64, "split": "DEVELOPMENT", "size_bytes": 1}
+    bad = {"video_id": "v2", "source_sha256": None, "split": "DEVELOPMENT"}
+    manifest.write_text(json.dumps({"records": [good, bad]}), encoding="utf-8")
+    events = catalog.state.events
+    with pytest.raises(CatalogError):
+        catalog.import_legacy(manifest)
+    reopened = RecordingCatalog(catalog.root)
+    assert reopened.state.events == events and not reopened.state.recordings

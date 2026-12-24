@@ -33,7 +33,6 @@ Safety contract (unchanged by this connection)
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import logging
 import os
@@ -68,6 +67,7 @@ from valorant_ai_coach.facts.timeline_promotion import (
     timeline_view_from_replay,
     verify_promotion,
 )
+from valorant_ai_coach.file_io import sha256_file
 from valorant_ai_coach.rounds.previous_round import attach_previous_round_context
 from valorant_ai_coach.rules import DeterministicRuleEngine, RuleSelector
 from valorant_ai_coach.rules.policy_runtime import (
@@ -1409,11 +1409,7 @@ def _development_map_evaluation(
     # A slim bundle names the canonical timeline JSON it was cut from.
     canonical = (bundle.get("slim") or {}).get("timeline_json_sha256")
     if not canonical:
-        digest = hashlib.sha256()
-        with timeline_path.open("rb") as stream:  # in blocks: a timeline can be GBs
-            for block in iter(lambda: stream.read(1 << 20), b""):
-                digest.update(block)
-        canonical = digest.hexdigest()
+        canonical = sha256_file(timeline_path)
     try:
         candidates = dme.load_candidates(candidates_path, timeline_sha256=str(canonical))
     except dme.DevelopmentMapError as error:
@@ -1440,6 +1436,49 @@ def _development_map_evaluation(
                        "calibration": candidates.get("calibration")},
         **dme.summarize(rounds),
     }
+
+
+def _development_map_report(
+    evaluation: TimelineEvaluation, bundle: Mapping[str, Any],
+    development_map: Mapping[str, Any], candidates: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """The development Map readings per Round window; no rule reads them."""
+    from valorant_ai_coach.temporal.map_timeline_report import summarize_map_seconds
+
+    map_rows = development_map["rows"]
+    section: dict[str, Any] = {
+        "qualification": "development_only",
+        "formal_outputs": 0,
+        "summary": development_map["summary"],
+        "round_windows": [
+            {"round_no": round_.round_no, "boundary_confirmed": round_.confirmed,
+             **summarize_map_seconds([
+                 map_rows[timestamp] for timestamp in range(round_.start_sec, round_.end_sec)
+                 if bundle["seconds"][timestamp]["round_number"]["value"] == round_.round_no
+             ])}
+            for round_ in evaluation.rounds
+        ],
+    }
+    if candidates is not None:
+        from valorant_ai_coach.facts.map_position_promotion import summarize_round_candidates
+
+        section["candidates"] = {
+            "qualification": "development_candidate",
+            "formal_outputs": 0,
+            "used_by_rules": False,
+            "schema": candidates["schema"],
+            "provenance": candidates.get("provenance"),
+            "calibration": candidates["calibration"],
+            "counts": candidates["counts"],
+            "continuous_path_inferred": False,
+            "instantaneous_speed_inferred": False,
+            "rounds": [
+                {"round_no": round_.round_no, "boundary_confirmed": round_.confirmed,
+                 **summarize_round_candidates(candidates, round_.round_no)}
+                for round_ in evaluation.rounds
+            ],
+        }
+    return section
 
 
 def _write_private(path: Path, text: str) -> None:
@@ -1568,41 +1607,30 @@ def run(
                     formal_map_evidence_path, formal_map_review_path, formal_map_catalog_path)
     enemy_paths = (formal_enemy_review_path, formal_enemy_catalog_path, formal_enemy_assets_path)
     status_paths = (formal_status_review_path, formal_status_catalog_path, formal_status_bank_path)
-    if formal_status_effects:
-        if (not all(status_paths) or timeline_path is None or replay_path is not None
-                or not promote):
-            raise TimelineEvaluationError(
-                "正式状態異常にはtimeline、review、catalog、bankと昇格が必要です")
-    elif any(status_paths):
-        raise TimelineEvaluationError("正式状態異常の入力には --formal-status-effects が必要です")
-    if formal_enemy_presence:
-        if (not all(enemy_paths) or timeline_path is None or replay_path is not None
-                or not promote):
-            raise TimelineEvaluationError(
-                "正式敵観測にはtimeline、review、catalog、assetsと昇格が必要です")
-    elif any(enemy_paths):
-        raise TimelineEvaluationError("正式敵観測の入力には --formal-enemy-presence が必要です")
     ally_paths = (formal_ally_review_path, formal_ally_catalog_path)
-    if formal_ally_entry:
-        if (not all(ally_paths) or timeline_path is None or replay_path is not None
-                or not promote):
-            raise TimelineEvaluationError(
-                "正式味方進入にはtimeline、review、catalogと昇格が必要です")
-    elif any(ally_paths):
-        raise TimelineEvaluationError("正式味方進入の入力には --formal-ally-entry が必要です")
     lurk_paths = (formal_lurk_review_path, formal_lurk_catalog_path)
-    if formal_lurk_context:
-        if not all(lurk_paths) or not formal_map_positions:
-            raise TimelineEvaluationError(
-                "ラークの状況にはreview、catalogと --formal-map-positions が必要です")
-    elif any(lurk_paths):
-        raise TimelineEvaluationError("ラークの状況の入力には --formal-lurk-context が必要です")
-    if not formal_map_positions and any(formal_paths):
-        raise TimelineEvaluationError("正式Mapの入力には --formal-map-positions が必要です")
-    if formal_map_positions and (not all(formal_paths) or timeline_path is None
-                                 or replay_path is not None or not promote):
-        raise TimelineEvaluationError(
-            "正式Mapにはtimeline、report、candidates、evidence、review、catalogと昇格が必要です")
+    promotable = timeline_path is not None and replay_path is None and promote
+    for requested, paths, available, incomplete, unrequested in (
+        (formal_status_effects, status_paths, promotable,
+         "正式状態異常にはtimeline、review、catalog、bankと昇格が必要です",
+         "正式状態異常の入力には --formal-status-effects が必要です"),
+        (formal_enemy_presence, enemy_paths, promotable,
+         "正式敵観測にはtimeline、review、catalog、assetsと昇格が必要です",
+         "正式敵観測の入力には --formal-enemy-presence が必要です"),
+        (formal_ally_entry, ally_paths, promotable,
+         "正式味方進入にはtimeline、review、catalogと昇格が必要です",
+         "正式味方進入の入力には --formal-ally-entry が必要です"),
+        (formal_lurk_context, lurk_paths, formal_map_positions,
+         "ラークの状況にはreview、catalogと --formal-map-positions が必要です",
+         "ラークの状況の入力には --formal-lurk-context が必要です"),
+        (formal_map_positions, formal_paths, promotable,
+         "正式Mapにはtimeline、report、candidates、evidence、review、catalogと昇格が必要です",
+         "正式Mapの入力には --formal-map-positions が必要です"),
+    ):
+        if requested and not (all(paths) and available):
+            raise TimelineEvaluationError(incomplete)
+        if not requested and any(paths):
+            raise TimelineEvaluationError(unrequested)
     map_promoter = None
     enemy_promoter = None
     ally_promoter = None
@@ -1786,43 +1814,8 @@ def run(
         evaluation, source=source, consistency=consistency, stored=database is not None
     )
     if development_map is not None:
-        from valorant_ai_coach.temporal.map_timeline_report import summarize_map_seconds
-
-        map_rows = development_map["rows"]
-        report["development_map"] = {
-            "qualification": "development_only",
-            "formal_outputs": 0,
-            "summary": development_map["summary"],
-            "round_windows": [
-                {"round_no": round_.round_no, "boundary_confirmed": round_.confirmed,
-                 **summarize_map_seconds([
-                     map_rows[timestamp] for timestamp in range(round_.start_sec, round_.end_sec)
-                     if bundle["seconds"][timestamp]["round_number"]["value"] == round_.round_no
-                 ])}
-                for round_ in evaluation.rounds
-            ],
-        }
-        if map_candidates is not None:
-            from valorant_ai_coach.facts.map_position_promotion import (
-                summarize_round_candidates,
-            )
-
-            report["development_map"]["candidates"] = {
-                "qualification": "development_candidate",
-                "formal_outputs": 0,
-                "used_by_rules": False,
-                "schema": map_candidates["schema"],
-                "provenance": map_candidates.get("provenance"),
-                "calibration": map_candidates["calibration"],
-                "counts": map_candidates["counts"],
-                "continuous_path_inferred": False,
-                "instantaneous_speed_inferred": False,
-                "rounds": [
-                    {"round_no": round_.round_no, "boundary_confirmed": round_.confirmed,
-                     **summarize_round_candidates(map_candidates, round_.round_no)}
-                    for round_ in evaluation.rounds
-                ],
-            }
+        report["development_map"] = _development_map_report(
+            evaluation, bundle, development_map, map_candidates)
     if development_map_facts_path is not None:
         report["development_evaluation"] = _development_map_evaluation(
             evaluation, bundle, timeline_path, development_map_facts_path)

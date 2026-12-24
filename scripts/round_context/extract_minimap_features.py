@@ -38,8 +38,9 @@ from typing import Any, BinaryIO
 import cv2
 import numpy as np
 
+from valorant_ai_coach.file_io import sha256_file
 from valorant_ai_coach.knowledge.top_bar import spike_icon_shape, spike_planted_indicator
-from valorant_ai_coach.recordings.catalog import _lock_exclusive, sha256_file
+from valorant_ai_coach.recordings.catalog import _lock_exclusive
 from valorant_ai_coach.temporal.map_canonical_pass import (
     ROI_1080P,
     RegistrationModes,

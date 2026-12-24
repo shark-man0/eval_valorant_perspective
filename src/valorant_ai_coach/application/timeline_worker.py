@@ -22,7 +22,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from valorant_ai_coach.resources import resource_root
+from valorant_ai_coach.resources import map_worker_root
 from valorant_ai_coach.temporal.media_tools import ENVIRONMENT, media_tool, stop_decoders
 
 LOGGER = logging.getLogger(__name__)
@@ -84,13 +84,6 @@ def worker_main(
             sys.stdout, sys.stderr = sys.__stdout__, sys.__stderr__
 
 
-def scripts_root() -> Path:
-    """Folder of the ``scripts`` package, which the screen reader imports."""
-    root = resource_root()
-    bundled = root / "map_worker"
-    return bundled if bundled.is_dir() else root
-
-
 def _check_stream(video: Path, ffprobe: str) -> None:
     probe = subprocess.run(
         [ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
@@ -122,7 +115,7 @@ def _check_catalog(request: dict[str, Any], source_sha256: str) -> None:
 
 def run_request(request: dict[str, Any], progress: Callable[[str, float], None]) -> None:
     """Build the timeline and its Round Packages; the result is one JSON file in ``work``."""
-    sys.path.insert(0, str(scripts_root()))
+    sys.path.insert(0, str(map_worker_root()))
     from valorant_ai_coach.application.timeline_evaluation import prepare_timeline
     from valorant_ai_coach.facts.second_feature_promotion import (
         load_frame_refs,

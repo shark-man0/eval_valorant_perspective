@@ -496,14 +496,14 @@ class SecondFeaturePromoter:
                     )
             report.per_round[item.round_no] = stats
         self._enemy_economy(by_second, result, report)
-        report.checks = self._checks(by_second, feed_new, result, agent, sides, report)
+        report.checks = self._checks(by_second, result, agent, sides, report)
         return report
 
     # -- cross-reader consistency ---------------------------------------------------------
 
     def _checks(
         self, by_second: Mapping[int, Observation],
-        feed_new: Sequence[FeedArrival], result: PromotionResult,
+        result: PromotionResult,
         agent: str | None, sides: Mapping[int, tuple[str, str]],
         report: SecondFeatureReport,
     ) -> dict[str, dict[str, int]]:
@@ -693,7 +693,7 @@ class SecondFeaturePromoter:
 
     def _spike_never_carried(
         self, view: TimelineView, by_second: Mapping[int, Observation],
-        item: RoundPromotion, agent: str | None, report: SecondFeatureReport,
+        item: RoundPromotion, report: SecondFeatureReport,
     ) -> int | None:
         """The first read second of an attack Round's action phase in which the
         recorder never carried the spike, or None when that is not shown. Only the
@@ -809,7 +809,7 @@ class SecondFeaturePromoter:
                 report.rejected["spike_carried_unconfirmed"] += 1
         absent_at = (
             None if spike_by_second or item.round_meta.get("side") != ATTACK
-            else self._spike_never_carried(view, by_second, item, agent, report)
+            else self._spike_never_carried(view, by_second, item, report)
         )
         if absent_at is not None:
             spike_by_second[absent_at] = False

@@ -15,6 +15,7 @@ from typing import Any, Protocol
 
 from valorant_ai_coach.build_identity import build_identity
 from valorant_ai_coach.clips import ClipArtifact, ClipGenerationError
+from valorant_ai_coach.file_io import sha256_file
 from valorant_ai_coach.hud import HudAnalyzer, HudObservations
 from valorant_ai_coach.rules import EvaluationAggregator
 from valorant_ai_coach.rules.policy_runtime import GATE_REPORT_ONLY, enforce_confidence_floor
@@ -839,13 +840,7 @@ class MatchAnalysisPipeline:
         policy = getattr(self.round_analyzer, "provisional_policy", None)
         return policy is not None and bool(policy.enabled)
 
-    @staticmethod
-    def _full_source_sha256(path: Path) -> str:
-        digest = hashlib.sha256()
-        with path.open("rb") as stream:
-            for block in iter(lambda: stream.read(1024 * 1024), b""):
-                digest.update(block)
-        return digest.hexdigest()
+    _full_source_sha256 = staticmethod(sha256_file)
 
     def _completed_practical_packages(
         self, match_id: str, source: Path, completed: list[int],

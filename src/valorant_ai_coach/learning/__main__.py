@@ -60,7 +60,7 @@ def main(argv: list[str] | None = None) -> int:
             save_report(workspace, "independent", payload)
         else:
             sizes = [int(s) for s in args.sizes.split(",") if s]
-            payload = {"curve": learning_curve(workspace, context, sizes, reviewed_labels=labels)}
+            payload = {"curve": learning_curve(context, sizes, reviewed_labels=labels)}
             save_report(workspace, "learning_curve", payload)
     sys.stdout.write(json.dumps(payload, ensure_ascii=False, indent=1) + "\n")
     return 0

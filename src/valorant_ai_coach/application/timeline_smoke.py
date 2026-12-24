@@ -23,12 +23,12 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from valorant_ai_coach.resources import executable_path
+from valorant_ai_coach.resources import executable_path, map_worker_root
 from valorant_ai_coach.video import VideoService
 
 from .hud_video_processor import HudVideoProcessingResult
 from .timeline_video_processor import FILES, TimelineAssets, TimelineVideoProcessor
-from .timeline_worker import RESULT_NAME, TIME_BASE, scripts_root, worker_main
+from .timeline_worker import RESULT_NAME, TIME_BASE, worker_main
 
 LOGGER = logging.getLogger(__name__)
 SECONDS = 4
@@ -54,7 +54,7 @@ class _SmokeReaders:
 
 
 def _smoke_request(request: dict[str, Any], progress: Callable[[str, float], None]) -> None:
-    sys.path.insert(0, str(scripts_root()))
+    sys.path.insert(0, str(map_worker_root()))
     from valorant_ai_coach.knowledge import second_features
     from valorant_ai_coach.temporal import independent_evaluation, screen_cues
     from valorant_ai_coach.temporal.lean_bundle import load_lean_bundle

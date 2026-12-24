@@ -28,7 +28,6 @@ Map side to define qualification (confidence, evidence, ownership).
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 from collections import Counter
@@ -38,6 +37,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
+from valorant_ai_coach.file_io import sha256_file
 from valorant_ai_coach.temporal.evidence import freeze_native_sample, is_sha
 
 PROJECTION_SCHEMA = "development_map_projection_v1"
@@ -81,14 +81,6 @@ class MapProjection:
         }
 
 
-def _sha(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def _observed(state: Mapping[str, Any] | None, value: str) -> bool:
     return (
         state is not None and state.get("value") == value and state.get("status") == "OBSERVED"
@@ -119,7 +111,7 @@ def project_map_package(
     """
     if not is_sha(timeline_sha256):
         raise MapProjectionError("The canonical timeline SHA-256 is required")
-    receipt_sha = _sha(receipt_path)
+    receipt_sha = sha256_file(receipt_path)
     receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
     artifacts = receipt.get("artifacts", {})
     if (
@@ -130,7 +122,7 @@ def project_map_package(
         or "bundle" not in artifacts
     ):
         raise MapProjectionError("A development Map library receipt is required")
-    report_sha = _sha(report_path)
+    report_sha = sha256_file(report_path)
     if report_sha != artifacts[report_kind].get("sha256"):
         raise MapProjectionError("The Map report is not the receipt's file")
     source = timeline.get("source", {}).get("source_sha256")
