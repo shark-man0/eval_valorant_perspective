@@ -578,6 +578,21 @@ def test_output_rules_beyond_the_schema_are_sent_with_the_first_request() -> Non
     assert sent["requirements"]["output_rules"] == list(AI_OUTPUT_RULES)
 
 
+def test_shots_at_no_enemy_are_ruled_out_for_both_aim_rules() -> None:
+    """A recorded shot can be aimed at a switch; no Fact says what was aimed at."""
+    client = FakeClient([json.dumps(output(), ensure_ascii=False)])
+
+    coach(client).evaluate(package(), ["AIM-02"])
+
+    sent = json.loads(client.responses.calls[0]["input"][0]["content"][0]["text"])
+    rules = [r for r in sent["requirements"]["output_rules"] if "スイッチ、壁、設置物" in r]
+    match_scenes, preaim = rules
+    assert "level が match" in match_scenes  # AIM-01 is the only rule of that level
+    assert preaim.startswith("AIM-02")
+    # Aiming at an empty corner is what the rule is about, so it stays in scope.
+    assert "敵が見えていなくても評価の対象" in preaim
+
+
 def test_repair_turn_lists_every_problem_with_its_place_in_the_sent_output() -> None:
     broken = output()
     first = broken["evaluations"][0]
