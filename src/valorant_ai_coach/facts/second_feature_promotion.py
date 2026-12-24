@@ -191,7 +191,8 @@ def feed_arrivals(
         rank = len(now_rows) - 1 - now_rows.index(row)
         same = after_rows[len(after_rows) - 1 - rank]
         assert now.feed is not None and after.feed is not None
-        return not now.feed[row].recorder_killer and not after.feed[same].recorder_killer
+        return all(kill.frame_read and not kill.recorder_killer
+                   for kill in (now.feed[row], after.feed[same]))
 
     def weapon(sec: float, row: int) -> int | None:
         feed = reads[index[sec]].feed
@@ -1213,7 +1214,9 @@ class SecondFeaturePromoter:
         Eliminations are taken in time order and each takes the earliest unused
         entry whose victim team is the dropping team, within the feed delay of the
         drop interval. Highlight arrivals (the recorder as victim or as killer) are
-        assigned the same way in their own pass. Entries left over are phantom
+        assigned in their own pass, the pair closest in time first: a highlight says
+        whose elimination it is, so with two drops within the feed delay it must not
+        go to the earlier one because that comes first. Entries left over are phantom
         reads and name nobody. Returns (elimination entry, highlight entry) per
         elimination.
         """
@@ -1242,8 +1245,31 @@ class SecondFeaturePromoter:
                         break
             return out
 
+        def assign_nearest(kind: str) -> dict[tuple[int, int], int]:
+            pairs = []
+            for rank, unit in enumerate(ordered):
+                low, high, team, _ = drops[unit[0]]
+                for i in in_round:
+                    arrival = feed_new[i]
+                    if (
+                        arrival.kind == kind and arrival.victim_team == team
+                        and low - window <= arrival.sec <= high + window
+                    ):
+                        # Drops are whole seconds, and at ``low`` the count was still
+                        # the old one: the elimination came after it. On a tie the
+                        # earlier drop, since the entry shows after its elimination.
+                        second = int(arrival.sec)
+                        away = max(low + 1 - second, second - high, 0)
+                        pairs.append((away, rank, i, unit))
+            out: dict[tuple[int, int], int] = {}
+            for _, _, i, unit in sorted(pairs):
+                if unit not in out and i not in used:
+                    out[unit] = i
+                    used.add(i)
+            return out
+
         assigned = assign("elimination")
-        highlighted = assign("highlight")
+        highlighted = assign_nearest("highlight")
         inside = [i for i in in_round if feed_new[i].sec <= item.end.time_sec]
         phantom = [i for i in inside if i not in used]
         eliminations = [i for i in inside if feed_new[i].kind == "elimination"]

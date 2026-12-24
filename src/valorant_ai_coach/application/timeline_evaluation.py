@@ -1723,8 +1723,16 @@ def run(
     features = None
     reserve_readings = None
     if second_features_path is not None:
+        if feed_path is not None and not feed_path.exists():
+            raise TimelineEvaluationError("--feed で指定したファイルがありません")
         records = load_records(second_features_path, ammo_path, feed_path)
         features = (records, records_source_sha256(second_features_path))
+        # Without the local player's frame no kill is known to be the recorder's or a
+        # teammate's: rules would abstain for a reason that a re-read removes.
+        if unread := sum(record.feed_frame_unread for record in records):
+            raise TimelineEvaluationError(
+                f"キルフィード{unread}行が、本人の枠を読まない古い読み取りです。"
+                "extract_second_features.py --feed-only で読み直し、--feed で渡してください")
         # Features written before the reserve was read need --ammo for it.
         reserve_readings = sum(1 for record in records if record.reserve is not None)
         if not reserve_readings:
