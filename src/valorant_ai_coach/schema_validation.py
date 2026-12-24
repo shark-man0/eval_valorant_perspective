@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -37,6 +37,13 @@ AI_OUTPUT_RULES: tuple[str, ...] = (
     "ルールが求める場面が画像にも Fact にもないとき、またはその場面が human_exceptions に"
     "当たるときは、そのルールを evaluations に書かない。unscored は、場面はあるのに"
     "良し悪しを決める材料が足りないときだけに使う。",
+    "evaluations の primary_rule_id にも related_rule_ids にも入れなかった candidate_rule_ids の"
+    "ルールは、1つも省かずに not_evaluated へ1件ずつ書く。reason_code は次から選ぶ。"
+    "no_scene は、求める場面が画像にも Fact にもない。human_exception は、その場面が"
+    "human_exceptions に当たる。ordinary_play は、場面はあるが、明確な良い点も改善点もない。"
+    "same_scene は、同じ場面をほかの評価で扱った。other は、どれにも当たらない。"
+    "detail には根拠を1文で書き、場面があるときはその絶対動画時刻も書く。"
+    "場面はあるのに材料が足りないルールは、not_evaluated ではなく unscored の評価にする。",
     "analysis_scopes の level が match のルールは、試合全体の判定に使う場面の記録である。"
     "この Round で見えた撃ち合いごとに1件ずつ、早い順に最大4件書き、それぞれ good か improve に"
     "する。1つの撃ち合いを2件に分けない。良い場面も、改善したい場面と同じように書く。"
@@ -49,6 +56,15 @@ AI_OUTPUT_RULES: tuple[str, ...] = (
     "related_rule_ids は空にし、ほかの評価の related_rule_ids にも入れない。",
     "evaluation_id と clip_id は、評価ごとに違う値にする。",
 )
+
+
+def evaluated_rule_ids(evaluations: Iterable[Mapping[str, Any]]) -> set[str]:
+    """Every rule that an evaluation names, as its primary or as a related rule."""
+    return {
+        str(rule_id)
+        for item in evaluations
+        for rule_id in (item.get("primary_rule_id"), *(item.get("related_rule_ids") or ()))
+    }
 
 
 def evaluation_location(index: int, evaluation: Mapping[str, Any]) -> str:
@@ -374,9 +390,29 @@ class SchemaValidator:
             )
             where = evaluation_location(index, evaluation)
             problems += [f"{where}: {problem}" for problem in found]
+        self._check_not_evaluated(value, problems, candidate_rule_ids)
         if problems:
             raise ContractValidationError("\n".join(problems))
         return value
+
+    @staticmethod
+    def _check_not_evaluated(
+        value: dict[str, Any], problems: list[str], candidate_rule_ids: set[str] | None
+    ) -> None:
+        """A reason belongs to one candidate rule that no evaluation names.
+
+        A candidate without a reason is not a problem here: it is reported as such.
+        """
+        seen = evaluated_rule_ids(value["evaluations"])
+        for index, item in enumerate(value.get("not_evaluated", [])):
+            rule_id = str(item["rule_id"])
+            if rule_id in seen:
+                problems.append(
+                    f"not_evaluated[{index}]（{rule_id}）: 評価済みか、理由が重複しています"
+                )
+            if candidate_rule_ids is not None and rule_id not in candidate_rule_ids:
+                problems.append(f"not_evaluated[{index}]（{rule_id}）: 候補外のルールです")
+            seen.add(rule_id)
 
     @staticmethod
     def _check_evaluation(

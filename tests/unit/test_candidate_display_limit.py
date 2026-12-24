@@ -3,11 +3,18 @@
 from __future__ import annotations
 
 from threading import Event
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from valorant_ai_coach.application.round_analyzer import COACH_RULES_PER_CALL, RoundAnalyzer
+from valorant_ai_coach.application.round_analyzer import (
+    COACH_RULES_PER_CALL,
+    RoundAnalysis,
+    RoundAnalyzer,
+    unjudged_candidates,
+)
+from valorant_ai_coach.application.timeline_evaluation import unjudged_report
 from valorant_ai_coach.schema_validation import ContractValidationError
 from valorant_ai_coach.ui.contracts import EvaluationView
 from valorant_ai_coach.ui.view_model import limit_per_round
@@ -125,6 +132,40 @@ def test_a_candidate_no_evaluation_names_is_reported_not_filled() -> None:
     output, calls = _run(_analyzer(RecordingCoach(evaluations=partial)), IDS)
     assert [call["uncovered_rule_ids"] for call in calls] == [["R-00"], ["R-20"]]
     assert {e["primary_rule_id"] for e in output["evaluations"]}.isdisjoint({"R-00", "R-20"})
+
+
+def test_reasons_of_every_call_are_joined_and_a_silent_skip_is_told_apart() -> None:
+    class ExplainingCoach(RecordingCoach):
+        def evaluate(self, package: dict[str, Any], candidate_rule_ids: list[str], **kwargs: Any):
+            output = super().evaluate(package, candidate_rule_ids, **kwargs)
+            output["not_evaluated"] = [
+                {"rule_id": candidate_rule_ids[0], "reason_code": "no_scene", "detail": "なし"}
+            ]
+            return output
+
+    output, calls = _run(_analyzer(ExplainingCoach(evaluations=lambda batch: [
+        {"primary_rule_id": rule_id} for rule_id in batch[2:]
+    ])), IDS)
+    assert [item["rule_id"] for item in output["not_evaluated"]] == ["R-00", "R-20"]
+    assert [call["uncovered_rule_ids"] for call in calls] == [["R-00", "R-01"], ["R-20", "R-21"]]
+    assert [call["unexplained_rule_ids"] for call in calls] == [["R-01"], ["R-21"]]
+
+    analysis = RoundAnalysis(
+        {}, tuple(SimpleNamespace(rule_id=rule_id) for rule_id in IDS), {}, output
+    )
+    assert [(i["rule_id"], i["reason_code"]) for i in unjudged_candidates(analysis)] == [
+        ("R-00", "no_scene"), ("R-01", None), ("R-20", "no_scene"), ("R-21", None)
+    ]
+    report = unjudged_report(SimpleNamespace(analyses=[analysis]))
+    assert report["reason_counts"] == {"no_reason": 2, "no_scene": 2}
+    assert report["per_rule"]["R-01"] == {"no_reason": 1}
+
+
+def test_a_coach_that_is_not_asked_for_reasons_reports_nothing() -> None:
+    output, _ = _run(_analyzer(RecordingCoach(evaluations=lambda batch: [])), IDS)
+    assert "not_evaluated" not in output
+    analysis = RoundAnalysis({}, (SimpleNamespace(rule_id="R-00"),), {}, output)
+    assert unjudged_candidates(analysis) == []
 
 
 def _view(rule_id: str, label: str, round_no: int | None) -> EvaluationView:

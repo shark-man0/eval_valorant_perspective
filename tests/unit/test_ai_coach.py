@@ -16,7 +16,11 @@ from valorant_ai_coach.ai import (
     OpenAIResponseError,
 )
 from valorant_ai_coach.ai.payload import PAYLOAD_NOTES
-from valorant_ai_coach.schema_validation import AI_OUTPUT_RULES, SchemaValidator
+from valorant_ai_coach.schema_validation import (
+    AI_OUTPUT_RULES,
+    ContractValidationError,
+    SchemaValidator,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -635,3 +639,61 @@ def test_repair_positions_follow_the_output_after_local_binding() -> None:
     assert repair["validation_error"].startswith("evaluations[1]（PEEK-04）")
     previous = json.loads(repair["previous_output"])
     assert previous["evaluations"][1]["primary_rule_id"] == "PEEK-04"
+
+
+def _reason(rule_id: str, reason_code: str = "no_scene") -> dict[str, str]:
+    return {"rule_id": rule_id, "reason_code": reason_code, "detail": "場面が見えない"}
+
+
+def test_reasons_of_unjudged_candidates_are_asked_for_and_kept() -> None:
+    value = {**output(), "not_evaluated": [_reason("PEEK-04"), _reason("AIM-01", "other")]}
+    client = FakeClient([json.dumps(value, ensure_ascii=False)])
+
+    result = coach(client).evaluate(package(), ["AIM-02", "PEEK-04", "AIM-01"])
+
+    assert result["not_evaluated"] == value["not_evaluated"]
+    call = client.responses.calls[0]
+    assert "not_evaluated" in call["instructions"]
+    assert "not_evaluated" in call["text"]["format"]["schema"]["properties"]
+
+
+def test_stray_and_missing_reasons_never_cost_a_repair_turn() -> None:
+    """The repair turn has no images, so it could only guess a reason."""
+    value = output()
+    value["evaluations"][0]["related_rule_ids"] = ["AIM-03"]
+    value["not_evaluated"] = [
+        _reason("AIM-02"), _reason("AIM-03"), _reason("MOV-02"),  # judged, related, no candidate
+        _reason("PEEK-04"), _reason("PEEK-04", "other"),
+    ]
+    client = FakeClient([json.dumps(value, ensure_ascii=False)])
+
+    result = coach(client).evaluate(package(), ["AIM-02", "AIM-03", "PEEK-04", "AIM-01"])
+
+    assert result["not_evaluated"] == [_reason("PEEK-04")]  # AIM-01 stays without a reason
+    assert len(client.responses.calls) == 1
+
+
+def test_an_output_without_reasons_says_that_none_were_given() -> None:
+    client = FakeClient([json.dumps(output(), ensure_ascii=False)])
+    assert coach(client).evaluate(package(), ["AIM-02"])["not_evaluated"] == []
+
+
+def test_a_malformed_reason_is_repaired() -> None:
+    broken = {**output(), "not_evaluated": [{"rule_id": "PEEK-04", "reason_code": "bored"}]}
+    fixed = {**output(), "not_evaluated": [_reason("PEEK-04")]}
+    client = FakeClient([json.dumps(v, ensure_ascii=False) for v in (broken, fixed)])
+
+    result = coach(client).evaluate(package(), ["AIM-02", "PEEK-04"])
+
+    assert result["not_evaluated"] == [_reason("PEEK-04")]
+    assert len(client.responses.calls) == 2
+
+
+def test_a_reason_for_a_judged_rule_breaks_the_stored_contract() -> None:
+    validator = SchemaValidator()
+    for rule_id in ("AIM-02", "PEEK-04"):  # judged; not a candidate
+        with pytest.raises(ContractValidationError, match=rule_id):
+            validator.validate_ai_output(
+                {**output(), "not_evaluated": [_reason(rule_id)]},
+                round_package=package(), candidate_rule_ids={"AIM-02"},
+            )
