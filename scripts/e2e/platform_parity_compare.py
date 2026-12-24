@@ -27,6 +27,8 @@ STAGES = ("opencv_frames", "ffmpeg_frames", "same_pixels", "second_features", "t
           "application", "rules")
 KINDS = ("meaning", "number", "rounding", "pixels", "encoded", "identity")
 FAILING = ("meaning", "number")
+# Pictures before their conversion to RGB; H.264 defines them to the last bit.
+DECODED = ".decoded_pixel_sha256"
 # Scores and distances are rounded to 3-6 places by the code that writes most of them.
 TOLERANCE = 1e-3
 # New in every run, also on one machine: random identifiers, clock times and hashes of them.
@@ -44,6 +46,8 @@ ENCODED = ("image_sha256", "acquired_frame_sha256")
 IDENTITIES = frozenset({"source_fingerprint", "config_fingerprint"})
 # A whole number that is a measurement (points that the motion tracker followed), no reading.
 MEASURED_COUNTS = frozenset({"tracked"})
+# Stages that no video decoder takes part in.
+WITHOUT_VIDEO = ("same_pixels", "rules")
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,7 +141,12 @@ def places(found: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(result, key=lambda row: (KINDS.index(row["kind"]), -row["count"]))
 
 
-def compare(left: Path, right: Path, failing: tuple[str, ...] = FAILING) -> dict[str, Any]:
+def compare(left: Path, right: Path, video_differs: bool = False) -> dict[str, Any]:
+    """``video_differs``: the machines are known to turn decoded video into other pixels.
+
+    What follows from those pixels is then only reported; a difference that starts anywhere
+    else (the H.264 decoder, the arithmetic of the readers, the rules) still fails.
+    """
     environments = [_load(folder / "environment.json") for folder in (left, right)]
     if environments[0]["input"] != environments[1]["input"]:
         raise ValueError("The two results were made from different inputs")
@@ -153,7 +162,8 @@ def compare(left: Path, right: Path, failing: tuple[str, ...] = FAILING) -> dict
         counts = Counter(item.kind for item in found)
         stages[stage] = {
             "compared": leaves(documents[0]["values"]),
-            "failed": any(counts[kind] for kind in failing),
+            "failed": any(counts[kind] for kind in FAILING) and (
+                not video_differs or stage in WITHOUT_VIDEO),
             "seconds": [document["seconds"] for document in documents],
             "counts": {kind: counts[kind] for kind in KINDS},
             "largest_rounding": max((abs(item.left - item.right) for item in found
@@ -161,8 +171,11 @@ def compare(left: Path, right: Path, failing: tuple[str, ...] = FAILING) -> dict
             "places": places([asdict(item) for item in found]),
             "differences": [asdict(item) for item in found],
         }
-    return {"failed": any(stage["failed"] for stage in stages.values()),
-            "failing_kinds": list(failing), "tolerance": TOLERANCE,
+    decoder = [item["path"] for item in stages["ffmpeg_frames"].get("differences", ())
+               if item["path"].endswith(DECODED)]
+    return {"failed": bool(decoder) or any(stage["failed"] for stage in stages.values()),
+            "decoder_differences": decoder,
+            "video_differs": video_differs, "tolerance": TOLERANCE,
             "environments": [item["environment"] for item in environments],
             "stages": stages, "pictures": picture_differences(left, right)}
 
@@ -179,6 +192,8 @@ def verdict(report: dict[str, Any]) -> str:
         if "counts" not in stage:
             return "**比較できない段階あり**"
         counts.update(stage["counts"])
+    if report["decoder_differences"]:
+        return "**動画の復号に差あり**"
     if counts["meaning"]:
         return "**読み取り・判定に差あり**"
     if counts["number"]:
@@ -186,7 +201,7 @@ def verdict(report: dict[str, Any]) -> str:
     return "一致"
 
 
-def markdown(report: dict[str, Any], names: tuple[str, str], shown: int = 40) -> str:
+def markdown(report: dict[str, Any], names: tuple[str, str], shown: int = 15) -> str:
     left, right = names
     lines = [f"## {left} と {right} の解析結果の比較: {verdict(report)}", "",
              "| 段階 | 比べた値 | 読み取り・判定の差 | 数値の差 | 丸めの差 | 画素の差 "
@@ -213,13 +228,25 @@ def markdown(report: dict[str, Any], names: tuple[str, str], shown: int = 40) ->
             for row in stage.get("places", ())]
     rows.sort(key=lambda pair: KINDS.index(pair[1]["kind"]))
     if rows:
-        first = min(shown, len(rows))
-        lines += ["", f"### 差のある場所（{len(rows)}か所のうち先頭{first}か所）", "",
+        kept = Counter[str]()
+        listed = []
+        for name, row in rows:
+            kept[row["kind"]] += 1
+            if kept[row["kind"]] <= shown:
+                listed.append((name, row))
+        lines += ["", f"### 差のある場所（{len(rows)}か所。種類ごとに{shown}か所まで）", "",
                   f"| 段階 | 種類 | 場所 | 件数 | 最大の差 | {left} の例 | {right} の例 |",
                   "|---|---|---|---:|---:|---|---|"]
         lines += [f"| {name} | {row['kind']} | {row['place']} | {row['count']} "
                   f"| {row['largest'] or ''} | {_short(row['left'])} | {_short(row['right'])} |"
-                  for name, row in rows[:shown]]
+                  for name, row in listed]
+    readings = [(name, item) for name, stage in report["stages"].items()
+                for item in stage.get("differences", ()) if item["kind"] == "meaning"]
+    if readings:
+        lines += ["", "### 読み取り・判定の差", "", f"| 段階 | 場所 | {left} | {right} |",
+                  "|---|---|---|---|"]
+        lines += [f"| {name} | {item['path']} | {_short(item['left'], 300)} "
+                  f"| {_short(item['right'], 300)} |" for name, item in readings[:shown]]
     return "\n".join(lines) + "\n"
 
 
@@ -230,11 +257,10 @@ def main() -> int:
     parser.add_argument("--names", nargs=2, default=("left", "right"))
     parser.add_argument("--output", type=Path, help="new JSON file with every difference")
     parser.add_argument("--summary", type=Path, help="append the Markdown table to this file")
-    parser.add_argument("--allow-numbers", action="store_true",
-                        help="exit with 0 when only measured numbers differ; they stay reported")
+    parser.add_argument("--video-differs", action="store_true",
+                        help="report, but do not fail on, what other pixels lead to")
     args = parser.parse_args()
-    failing = ("meaning",) if args.allow_numbers else FAILING
-    report = compare(args.left, args.right, failing)
+    report = compare(args.left, args.right, args.video_differs)
     text = markdown(report, (args.names[0], args.names[1]))
     if args.output:
         args.output.write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n",

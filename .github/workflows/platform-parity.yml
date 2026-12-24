@@ -57,14 +57,15 @@ jobs:
 
   compare:
     needs: linux
-    # x86 machines have to agree on every number. ARM converts decoded video to RGB with
-    # other instructions, so there the measured numbers are reported and the readings decide.
+    # Windows has to agree with Linux on every value. FFmpeg converts decoded video to RGB
+    # with other instructions on ARM: what follows from those pixels is reported, and only a
+    # difference that starts elsewhere fails.
     strategy:
       fail-fast: false
       matrix:
         include:
           - {name: windows, os: windows-latest, options: ""}
-          - {name: linux-arm64, os: ubuntu-26.04-arm, options: --allow-numbers}
+          - {name: linux-arm64, os: ubuntu-26.04-arm, options: --video-differs}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults:

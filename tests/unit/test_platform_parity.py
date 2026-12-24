@@ -84,14 +84,36 @@ def test_the_report_fails_on_a_reading_and_names_where_it_is(tmp_path: Path) -> 
     assert "| rules | meaning | [].timer | 1 |  | 5 | 6 |" in text
 
 
-def test_measured_numbers_can_be_allowed_but_are_never_called_a_match(tmp_path: Path) -> None:
-    left, right = result(tmp_path / "linux", timer=0.5), result(tmp_path / "arm", timer=0.7)
+def replace(folder: Path, stage: str, values: Any) -> Path:
+    (folder / f"{stage}.json").write_text(json.dumps(
+        {"seconds": 1.0, "values": values}), encoding="utf-8")
+    return folder
+
+
+@pytest.mark.parametrize(("value", "words"), [
+    (0.7, "読み取り・判定は一致、**測定値に差あり**"), (None, "**読み取り・判定に差あり**")])
+def test_what_other_pixels_lead_to_is_reported_and_never_called_a_match(
+        tmp_path: Path, value: Any, words: str) -> None:
+    left = result(tmp_path / "linux", timer=0.5)
+    right = replace(result(tmp_path / "arm", timer=0.5), "application", [{"timer": value}])
     assert parity.compare(left, right)["failed"]
-    report = parity.compare(left, right, ("meaning",))
+    report = parity.compare(left, right, video_differs=True)
     assert not report["failed"]
-    assert parity.verdict(report) == "読み取り・判定は一致、**測定値に差あり**"
-    readings = result(tmp_path / "five"), result(tmp_path / "six", timer=6)
-    assert parity.compare(*readings, ("meaning",))["failed"]
+    assert parity.verdict(report) == words
+
+
+@pytest.mark.parametrize("stage", ["same_pixels", "rules"])
+def test_a_difference_without_video_fails_on_every_machine(tmp_path: Path, stage: str) -> None:
+    left = result(tmp_path / "linux")
+    right = replace(result(tmp_path / "arm"), stage, [{"timer": 6}])
+    assert parity.compare(left, right, video_differs=True)["failed"]
+
+
+def test_another_decoded_picture_fails_on_every_machine(tmp_path: Path) -> None:
+    left, right = (replace(result(tmp_path / name), "ffmpeg_frames", {"steps": {
+        "decoded_pixel_sha256": name}}) for name in ("linux", "arm"))
+    report = parity.compare(left, right, video_differs=True)
+    assert report["failed"] and parity.verdict(report) == "**動画の復号に差あり**"
 
 
 def test_differences_of_one_value_are_put_together_with_the_largest_as_example() -> None:
@@ -103,7 +125,7 @@ def test_differences_of_one_value_are_put_together_with_the_largest_as_example()
 
 def test_a_stage_that_stopped_or_another_input_is_never_a_match(tmp_path: Path) -> None:
     left = result(tmp_path / "linux")
-    report = parity.compare(left, result(tmp_path / "stopped", skip="timeline"), ("meaning",))
+    report = parity.compare(left, result(tmp_path / "stopped", skip="timeline"), video_differs=True)
     assert parity.verdict(report) == "**比較できない段階あり**"
     assert report["failed"] and report["stages"]["timeline"]["compared"] == 0
     assert "| timeline | 0 | 途中で止まった |" in parity.markdown(report, ("a", "b"))
