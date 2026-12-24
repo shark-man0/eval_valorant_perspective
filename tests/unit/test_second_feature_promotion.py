@@ -497,6 +497,10 @@ def test_a_read_that_lost_a_row_marks_nobody():
     own = FeedKill("ally", "enemy", "Jett", True, False)
     arrivals = feed_arrivals([_obs(10, plain, plain), _obs(11, own)], 2.0)
     assert not [a for a in arrivals if a.kind == "highlight"]
+    # Four seconds after its first read a drawn entry must still be shown.
+    drawn = replace(plain, weapon_px=60)
+    series = [_obs(10, drawn), _obs(11, drawn), _obs(12, drawn, drawn), _obs(14, own)]
+    assert not [a for a in feed_arrivals(series, 2.0) if a.kind == "highlight"]
 
 
 def _one_enemy_then_recorder_bar(second: int) -> tuple[int, int]:

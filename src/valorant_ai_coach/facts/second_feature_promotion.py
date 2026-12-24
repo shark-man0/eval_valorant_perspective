@@ -165,8 +165,8 @@ def _follow_entries(series: Sequence[Observation], team: str, entry_sec: float,
                      for row in rows[-new:]]
             entries.extend(added)
             shown.extend(added)
-        # The last sample second of an entry's time: it may be gone already.
-        certain = sum(entry.age(obs.sec) <= entry_sec - 1 for entry in shown)
+        # An entry may have appeared up to a sample second before its first read.
+        certain = sum(obs.sec - entry.sec <= entry_sec - 1 for entry in shown)
         if certain > len(rows):
             continue
         for entry, row in zip(reversed(shown), reversed(rows), strict=False):
