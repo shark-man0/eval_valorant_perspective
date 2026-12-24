@@ -67,6 +67,10 @@ STILLS: dict[str, tuple[str | None, str | None, str | None]] = {
     "r2_spectator_trigger_firing_170.000s": ("0:41", "22", "31"),
 }
 
+# One buy phase, one living player, one dead player and one spectated player.
+PICTURES = ("r2_buy1_first_absent_091.450s", "r2_hp80_143.000s", "r2_death_ui_148.000s",
+            "r2_spectator_trigger_firing_170.000s")
+
 
 def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -110,6 +114,18 @@ def _still_frames() -> Iterator[ImageU8]:
         for index in range(STILL_FPS):
             image[y0:y1, x0:x1] = np.roll(scene, 2 * index, axis=1)
             yield image
+
+
+def write_pictures(folder: Path) -> None:
+    """Decoded frames of a few scenes, so that readers can be compared on equal pixels."""
+    folder.mkdir()
+    x0, y0, x1, y1 = SCENE
+    for name in PICTURES:
+        image = _still(name)
+        scene = image[y0:y1, x0:x1].copy()
+        for index in range(3):
+            image[y0:y1, x0:x1] = np.roll(scene, 12 * index, axis=1)
+            _write_png(folder / f"{name}_{index}.png", image)
 
 
 def _drawn_digit(digit: str, scale: float, thickness: int) -> ImageU8:
@@ -348,6 +364,7 @@ def make(output: Path, ffmpeg: str) -> dict[str, str]:
     _encode(output / "hud.mp4", hud.frames(), HUD_FPS, ffmpeg)
     write_digit_templates(output / "digits.npz")
     write_panel_references(output)
+    write_pictures(output / "pictures")
     files = {path.relative_to(output).as_posix(): sha256(path)
              for path in sorted(output.rglob("*")) if path.is_file()}
     (output / MANIFEST).write_text(json.dumps(files, indent=1) + "\n", encoding="utf-8")

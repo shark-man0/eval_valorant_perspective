@@ -4,7 +4,8 @@ Differences are sorted by what they mean. ``meaning`` is a different reading, st
 event or decision, or a value that only one side has. ``number`` is a decimal value outside
 the tolerance. ``rounding`` lies inside it. ``pixels`` and ``encoded`` are content hashes of
 decoded pictures and of the files they were written to: they say that the material differs,
-the other kinds say whether that mattered. Nothing is judged by these rules to be correct.
+the other kinds say whether that mattered. ``identity`` is a fingerprint that is only valid
+on the machine that made it. Nothing is judged by these rules to be correct.
 """
 
 from __future__ import annotations
@@ -12,19 +13,20 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 from collections import Counter
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
 import cv2
 import numpy as np
 
-STAGES = ("opencv_frames", "ffmpeg_frames", "second_features", "timeline", "application",
-          "rules")
-KINDS = ("meaning", "number", "rounding", "pixels", "encoded")
-FAILING = frozenset({"meaning", "number"})
+STAGES = ("opencv_frames", "ffmpeg_frames", "same_pixels", "second_features", "timeline",
+          "application", "rules")
+KINDS = ("meaning", "number", "rounding", "pixels", "encoded", "identity")
+FAILING = ("meaning", "number")
 # Scores and distances are rounded to 3-6 places by the code that writes most of them.
 TOLERANCE = 1e-3
 # New in every run, also on one machine: random identifiers, clock times and hashes of them.
@@ -34,7 +36,14 @@ VOLATILE = frozenset({
     "sample_refs", "event_candidates", "evidence_refs", "evidence_ids", "created_at",
 })
 PIXELS = ("pixel_sha256",)
+ENVIRONMENT = ("system", "machine", "python", "packages", "ffmpeg", "opencv_build",
+               "opencv_threads")
 ENCODED = ("image_sha256", "acquired_frame_sha256")
+# They let one machine resume its own unfinished analysis: the first contains the folder and
+# the modification time of the recording, the second Windows path spelling and file order.
+IDENTITIES = frozenset({"source_fingerprint", "config_fingerprint"})
+# A whole number that is a measurement (points that the motion tracker followed), no reading.
+MEASURED_COUNTS = frozenset({"tracked"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,8 +60,11 @@ def _kind(name: str, left: Any, right: Any) -> str:
             return "pixels"
         if name.endswith(ENCODED):
             return "encoded"
+        if name in IDENTITIES:
+            return "identity"
     numbers = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (left, right))
-    if numbers and (isinstance(left, float) or isinstance(right, float)):
+    if numbers and (isinstance(left, float) or isinstance(right, float)
+                    or name in MEASURED_COUNTS):
         near = math.isclose(left, right, rel_tol=TOLERANCE, abs_tol=TOLERANCE)
         return "rounding" if near else "number"
     return "meaning"
@@ -108,7 +120,24 @@ def picture_differences(left: Path, right: Path) -> list[dict[str, Any]]:
     return result
 
 
-def compare(left: Path, right: Path) -> dict[str, Any]:
+def places(found: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Differences of the same kind of value put together, list positions left out."""
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for item in found:
+        place = re.sub(r"\[\d+\]", "[]", item["path"])
+        groups.setdefault((item["kind"], place), []).append(item)
+    result = []
+    for (kind, place), items in groups.items():
+        gaps = [abs(item["left"] - item["right"]) if kind in ("number", "rounding") else 0.0
+                for item in items]
+        example = items[gaps.index(max(gaps))]
+        result.append({"kind": kind, "place": place, "count": len(items),
+                       "largest": round(max(gaps), 6),
+                       "left": example["left"], "right": example["right"]})
+    return sorted(result, key=lambda row: (KINDS.index(row["kind"]), -row["count"]))
+
+
+def compare(left: Path, right: Path, failing: tuple[str, ...] = FAILING) -> dict[str, Any]:
     environments = [_load(folder / "environment.json") for folder in (left, right)]
     if environments[0]["input"] != environments[1]["input"]:
         raise ValueError("The two results were made from different inputs")
@@ -124,54 +153,73 @@ def compare(left: Path, right: Path) -> dict[str, Any]:
         counts = Counter(item.kind for item in found)
         stages[stage] = {
             "compared": leaves(documents[0]["values"]),
-            "failed": any(counts[kind] for kind in FAILING),
+            "failed": any(counts[kind] for kind in failing),
             "seconds": [document["seconds"] for document in documents],
             "counts": {kind: counts[kind] for kind in KINDS},
             "largest_rounding": max((abs(item.left - item.right) for item in found
                                      if item.kind == "rounding"), default=0.0),
-            "differences": [vars_of(item) for item in found],
+            "places": places([asdict(item) for item in found]),
+            "differences": [asdict(item) for item in found],
         }
     return {"failed": any(stage["failed"] for stage in stages.values()),
-            "tolerance": TOLERANCE,
+            "failing_kinds": list(failing), "tolerance": TOLERANCE,
             "environments": [item["environment"] for item in environments],
             "stages": stages, "pictures": picture_differences(left, right)}
 
 
-def vars_of(item: Difference) -> dict[str, Any]:
-    return {"kind": item.kind, "path": item.path, "left": item.left, "right": item.right}
-
-
-def _short(value: Any) -> str:
+def _short(value: Any, limit: int = 60) -> str:
     text = json.dumps(value, ensure_ascii=False).replace("|", "\\|")
-    return text if len(text) <= 60 else text[:57] + "..."
+    return text if len(text) <= limit else text[:limit - 3] + "..."
 
 
-def markdown(report: dict[str, Any], names: tuple[str, str], shown: int = 20) -> str:
-    lines = [f"## {names[0]} と {names[1]} の解析結果の比較: "
-             + ("**差あり**" if report["failed"] else "一致"), "",
+def verdict(report: dict[str, Any]) -> str:
+    """A match only when every stage finished and no reading, state or number differs."""
+    counts: Counter[str] = Counter()
+    for stage in report["stages"].values():
+        if "counts" not in stage:
+            return "**比較できない段階あり**"
+        counts.update(stage["counts"])
+    if counts["meaning"]:
+        return "**読み取り・判定に差あり**"
+    if counts["number"]:
+        return "読み取り・判定は一致、**測定値に差あり**"
+    return "一致"
+
+
+def markdown(report: dict[str, Any], names: tuple[str, str], shown: int = 40) -> str:
+    left, right = names
+    lines = [f"## {left} と {right} の解析結果の比較: {verdict(report)}", "",
              "| 段階 | 比べた値 | 読み取り・判定の差 | 数値の差 | 丸めの差 | 画素の差 "
-             f"| 保存ファイルの差 | 秒（{names[0]} / {names[1]}） |",
-             "|---|---:|---:|---:|---:|---:|---:|---:|"]
+             f"| 保存ファイルの差 | 端末ごとの指紋の差 | 秒（{left} / {right}） |",
+             "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for name, stage in report["stages"].items():
         if "counts" not in stage:
-            lines.append(f"| {name} | 0 | 途中で止まった | | | | | |")
+            lines.append(f"| {name} | 0 | 途中で止まった | | | | | | |")
             continue
         counts = " | ".join(str(stage["counts"][kind]) for kind in KINDS)
         lines.append(f"| {name} | {stage['compared']} | {counts} | "
                      f"{stage['seconds'][0]} / {stage['seconds'][1]} |")
-    lines += ["", "| 環境 | " + " | ".join(names) + " |", "|---|---|---|"]
-    for key in ("system", "machine", "python", "packages", "ffmpeg", "opencv_threads"):
-        values = [_short(item[key]) for item in report["environments"]]
+    lines += ["", f"| 環境 | {left} | {right} |", "|---|---|---|"]
+    for key in ENVIRONMENT:
+        values = [_short(item.get(key), 200) for item in report["environments"]]
         lines.append(f"| {key} | {values[0]} | {values[1]} |")
-    for picture in report["pictures"]:
-        lines.append(f"| {picture['picture']} | {_short(picture)} | |")
-    failing = [(name, item) for name, stage in report["stages"].items()
-               for item in stage.get("differences", ()) if item["kind"] in FAILING]
-    if failing:
-        lines += ["", f"### 差の内訳（{len(failing)}件のうち先頭{min(shown, len(failing))}件）", "",
-                  f"| 段階 | 種類 | 場所 | {names[0]} | {names[1]} |", "|---|---|---|---|---|"]
-        lines += [f"| {name} | {item['kind']} | {item['path']} | {_short(item['left'])} "
-                  f"| {_short(item['right'])} |" for name, item in failing[:shown]]
+    if report["pictures"]:
+        lines += ["", "| 残した画像 | 最大の差（0〜255） | 平均の差 | 違う画素値の割合 |",
+                  "|---|---:|---:|---:|"]
+        lines += [f"| {item['picture']} | {item['largest']} | {item['mean']} "
+                  f"| {item['changed_share']} |" if item["comparable"] else
+                  f"| {item['picture']} | 比べられない | | |" for item in report["pictures"]]
+    rows = [(name, row) for name, stage in report["stages"].items()
+            for row in stage.get("places", ())]
+    rows.sort(key=lambda pair: KINDS.index(pair[1]["kind"]))
+    if rows:
+        first = min(shown, len(rows))
+        lines += ["", f"### 差のある場所（{len(rows)}か所のうち先頭{first}か所）", "",
+                  f"| 段階 | 種類 | 場所 | 件数 | 最大の差 | {left} の例 | {right} の例 |",
+                  "|---|---|---|---:|---:|---|---|"]
+        lines += [f"| {name} | {row['kind']} | {row['place']} | {row['count']} "
+                  f"| {row['largest'] or ''} | {_short(row['left'])} | {_short(row['right'])} |"
+                  for name, row in rows[:shown]]
     return "\n".join(lines) + "\n"
 
 
@@ -182,8 +230,11 @@ def main() -> int:
     parser.add_argument("--names", nargs=2, default=("left", "right"))
     parser.add_argument("--output", type=Path, help="new JSON file with every difference")
     parser.add_argument("--summary", type=Path, help="append the Markdown table to this file")
+    parser.add_argument("--allow-numbers", action="store_true",
+                        help="exit with 0 when only measured numbers differ; they stay reported")
     args = parser.parse_args()
-    report = compare(args.left, args.right)
+    failing = ("meaning",) if args.allow_numbers else FAILING
+    report = compare(args.left, args.right, failing)
     text = markdown(report, (args.names[0], args.names[1]))
     if args.output:
         args.output.write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n",

@@ -30,7 +30,7 @@ env:
 
 jobs:
   linux:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -57,12 +57,14 @@ jobs:
 
   compare:
     needs: linux
+    # x86 machines have to agree on every number. ARM converts decoded video to RGB with
+    # other instructions, so there the measured numbers are reported and the readings decide.
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {name: windows, os: windows-latest}
-          - {name: linux-arm64, os: ubuntu-24.04-arm}
+          - {name: windows, os: windows-latest, options: ""}
+          - {name: linux-arm64, os: ubuntu-26.04-arm, options: --allow-numbers}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults:
@@ -109,7 +111,7 @@ jobs:
         run: >-
           python scripts/e2e/platform_parity_compare.py parity/linux "parity/${{ matrix.name }}"
           --names linux "${{ matrix.name }}" --output "parity/${{ matrix.name }}/comparison.json"
-          --summary "$GITHUB_STEP_SUMMARY"
+          --summary "$GITHUB_STEP_SUMMARY" ${{ matrix.options }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

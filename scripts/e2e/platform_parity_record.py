@@ -130,8 +130,25 @@ def ffmpeg_frames(bundle: Path, _work: Path, _output: Path, tools: dict[str, str
         video, start_sec=2.9, end_sec=3.7, source_video_sha256=parity_input.sha256(video),
         ffmpeg=tools["ffmpeg"], ffprobe=tools["ffprobe"], timeout_sec=300,
     ) as frames:
-        return [{"pts_tick": frame.pts_ticks, "pixel_sha256": frame.pixel_sha256}
+        rows = [{"pts_tick": frame.pts_ticks, "pixel_sha256": frame.pixel_sha256}
                 for frame in frames]
+    return {"frames": rows, "steps": {name: _decoding_steps(bundle / name, tools["ffmpeg"])
+                                      for name in ("stills.mp4", "hud.mp4")}}
+
+
+def _decoding_steps(video: Path, ffmpeg: str) -> dict[str, str]:
+    """Tells the H.264 decoder apart from the colour conversion that follows it."""
+    steps = {
+        "decoded_pixel_sha256": "format=yuv420p",
+        "converted_pixel_sha256": "format=bgr24",
+        "exactly_converted_pixel_sha256":
+            "scale=flags=bicubic+accurate_rnd+bitexact,format=bgr24",
+    }
+    return {name: hashlib.sha256(subprocess.run(
+        [ffmpeg, "-v", "error", "-nostdin", "-i", str(video), "-vf", filters,
+         "-frames:v", "10", "-f", "rawvideo", "pipe:1"],
+        check=True, capture_output=True, timeout=120).stdout).hexdigest()
+        for name, filters in steps.items()}
 
 
 # --- readers ----------------------------------------------------------------------------
@@ -180,6 +197,19 @@ class PublicReaders:
                         if key != "map_signature"},
             "motion": [features.motion_features(frame, later, self.mask) for later in after],
         }
+
+
+def same_pixels(bundle: Path, work: Path, _output: Path, _tools: dict[str, str]) -> Any:
+    """The same readers on pictures that need no video decoder: only arithmetic can differ."""
+    PublicReaders.digits = bundle / "digits.npz"
+    readers = PublicReaders(work)
+    scenes: dict[str, list[ImageU8]] = {}
+    for path in sorted((bundle / "pictures").glob("*.png")):
+        image = np.asarray(cv2.imread(str(path)), np.uint8)
+        scenes.setdefault(path.stem.rpartition("_")[0], []).append(image)
+    result = {name: {"pixel_sha256": [pixel_sha256(image) for image in images],
+                     **readers.read(images[0], images[1:])} for name, images in scenes.items()}
+    return json.loads(json.dumps(result))
 
 
 def second_features(bundle: Path, work: Path, _output: Path, tools: dict[str, str]) -> Any:
@@ -288,7 +318,7 @@ def rules(_bundle: Path, _work: Path, _output: Path, _tools: dict[str, str]) -> 
 
 STAGES: dict[str, Callable[[Path, Path, Path, dict[str, str]], Any]] = {
     "opencv_frames": opencv_frames, "ffmpeg_frames": ffmpeg_frames,
-    "second_features": second_features, "timeline": timeline,
+    "same_pixels": same_pixels, "second_features": second_features, "timeline": timeline,
     "application": application, "rules": rules,
 }
 
