@@ -69,7 +69,7 @@ Mock AIをOFFにした実AIでは、OpenAI Responses APIへ主に次の情報を
 - local pathを安定化したRound Package
 - 選択された候補ruleとそのpolicy情報
 - deterministic decisions / Factsに由来する構造化情報
-- 選択されたevidence frame画像（AI Coach側は最大32枚）
+- 選択されたevidence frame画像の、名前を隠した写し（AI Coach側は最大32枚）
 - Schemaに従うための要求情報
 
 元動画全体を送信しません。text payloadではsource video pathをbasenameへ置き換え、
@@ -83,25 +83,41 @@ Visual Semanticは既定OFFのopt-in機能です。現在のservice構築では�
 Mock AIがOFFで、Visual Semanticを有効にし、API keyとVisual専用modelが設定されている
 場合にremote adapterが作られます。
 
-Semantic Visionでは選択されたframe画像、対応timestamp、visible factを返すための
+Semantic Visionでは選択されたframe画像の名前を隠した写し、対応timestamp、visible factを返すための
 Schema/instructionが送信されます。こちらも `store=False` を指定します。
 
 ## Known privacy limitation: SEC-07
 
-Security reviewのSEC-07は現在未解決のaccepted feature/privacy riskです。
+raw video全体は送りません。選択されたframe画像は、送る直前に写しを作り、名前を隠してから
+送ります（`ai/image_privacy.py`）。PCに保存したevidence画像は変わりません。
 
-**raw video全体を送るわけではありませんが、remote AIへ送られるselected gameplay frame
-自体はprivacy-redacted cropを保証していません。**
+隠すもの:
 
-そのためselected frameに映っている次の情報もremote入力になり得ます。
+- キルフィードの名前
+- 戦闘レポートと購入画面の名前
+- 左下のチャット欄、味方の一覧、観戦中のプレイヤー名
+- 味方の頭上などに出る、白い小さな文字の名前
+- 左上に出るDiscordの名前、アイコン、通知
 
-- player name
-- chat
-- minimap
-- overlay
-- その他gameplay画面上の識別情報・表示情報
+採点に使うため、残すもの:
 
-Mock AIをONにするとAI CoachのOpenAI送信を避けられます。Semantic Visionもremote画像送信を
+- キルフィードの顔、武器、ヘッドショットなどの印、チームの色、自分の黄色い枠
+- 戦闘レポートのダメージと命中箇所
+- HP、弾数、アビリティ、クレジット、スコア、残り時間、ミニマップ
+
+**完全な匿名化ではありません。** 次のものは送る画像に残ることがあります。
+
+- 明るい背景に重なった薄い名前、とても小さい名前、白以外の色の名前
+- 上に挙げた場所以外に出る、ほかのアプリの表示
+- プレイヤーカードの絵や称号
+- スコアボード（Tab）と、相手が複数いる戦闘レポート。見本の画面がなく、確かめていません
+
+ミニマップに重なったDiscordの名前を隠すと、その下の地図は少しぼけます。Discordの表示を
+消すか、ミニマップから離しておくと、名前も送られず、地図もそのまま使えます。
+
+16:9でない画像と読めない画像は、名前の場所を決められないため送りません。
+
+画像を送りたくない場合は、Mock AIをONにするとAI CoachのOpenAI送信を避けられます。Semantic Visionもremote画像送信を
 避けたい場合はOFFのまま使用してください。
 
 この制約の技術的な正本は [Security review](security_review.md) のSEC-07です。

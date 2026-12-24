@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from valorant_ai_coach.ai import FileResultCache, OpenAICoach
+from valorant_ai_coach.ai.image_privacy import NameHidingTransport
 from valorant_ai_coach.application import (
     FramePlanner,
     HudVideoProcessor,
@@ -171,7 +172,9 @@ def build_services(
             if not key or not selected.visual_semantic_model.strip():
                 raise ValueError("Visual SemanticにはAPIキーと専用モデル名が必要です")
             semantic = SemanticVisualAdapter(
-                transport=OpenAIVisualTransport(api_key=key, model=selected.visual_semantic_model),
+                transport=NameHidingTransport(
+                    OpenAIVisualTransport(api_key=key, model=selected.visual_semantic_model)
+                ),
                 budget=SemanticBudget(data_dir / "visual-semantic-budget.sqlite"),
             )
         hud_processor = HudVideoProcessor(
