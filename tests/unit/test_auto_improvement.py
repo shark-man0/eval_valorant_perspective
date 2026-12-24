@@ -597,3 +597,20 @@ def test_export_scratch_is_removed_even_when_the_export_fails(tmp_path: Path,
             signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
     finally:
         signal.signal(signal.SIGTERM, previous)
+
+
+def test_cached_exports_follow_the_export_code(tmp_path: Path, monkeypatch) -> None:
+    from valorant_ai_coach.learning import temporal_tuning
+
+    runner = temporal_tuning.ExportRunner(tmp_path / "runs", tmp_path / "policy.json")
+    (tmp_path / "runs" / "rec_a").mkdir(parents=True)
+    first = runner.cache_key("rec_a")
+    assert first
+    assert temporal_tuning.export_code_digest() == temporal_tuning.export_code_digest()
+
+    monkeypatch.setattr(temporal_tuning, "export_code_digest", lambda: "changed code")
+    assert runner.cache_key("rec_a") != first
+    changed = runner.cache_key("rec_a")
+    (tmp_path / "runs" / "rec_a" / temporal_tuning.SUPPLEMENTS[1]).write_text(
+        "{}", encoding="utf-8")
+    assert runner.cache_key("rec_a") != changed
