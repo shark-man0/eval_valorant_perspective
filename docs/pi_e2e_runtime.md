@@ -1,5 +1,7 @@
 # Raspberry Pi 実動画 E2E の runtime 修復
 
+実機を使わない機種間の比較は [Linux・Windows・ARM の解析結果の比較](platform_parity.md) にあります。
+
 検証環境: Raspberry Pi 4 Model B Rev 1.5、Linux aarch64、Python 3.12.3。
 この記録は認識精度や全 assertion の PASS を保証するものではない。
 
