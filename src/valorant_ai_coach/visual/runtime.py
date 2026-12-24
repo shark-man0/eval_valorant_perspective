@@ -15,7 +15,7 @@ import cv2
 
 from valorant_ai_coach.events import EventSourceContract
 from valorant_ai_coach.parallel import in_order
-from valorant_ai_coach.resources import resource_path
+from valorant_ai_coach.resources import portable_order, resource_path
 from valorant_ai_coach.schema_validation import SchemaValidator
 from valorant_ai_coach.video import FrameSample, VideoMetadata
 
@@ -92,11 +92,11 @@ class RealVisualAnalyzer:
     def fingerprint(self) -> dict[str, Any]:
         root = resource_path("config/visual_v2/MANIFEST.json").parent
         digest = hashlib.sha256()
-        for path in sorted(root.rglob("*.json")):
+        for path in sorted(root.rglob("*.json"), key=portable_order):
             digest.update(path.relative_to(root).as_posix().encode())
             digest.update(path.read_bytes())
         map_root = MapTimeline(self.profile).registry.root
-        for path in sorted(map_root.rglob("*")):
+        for path in sorted(map_root.rglob("*"), key=portable_order):
             if path.is_file() and path.suffix in {".json", ".png"}:
                 digest.update(path.relative_to(map_root).as_posix().encode())
                 digest.update(path.read_bytes())

@@ -29,7 +29,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from valorant_ai_coach.diagnostics.runtime_timing import timing_stage
-from valorant_ai_coach.resources import resource_path
+from valorant_ai_coach.resources import portable_order, resource_path
 from valorant_ai_coach.video.service import _subprocess_environment
 
 from .hp_glyphs import StrictHpGlyphReader, UnavailableStrictHpGlyphReader
@@ -109,7 +109,7 @@ class HudTemplateProfile:
             )
         else:
             self.ocr_fallback_rois = frozenset(fallback_rois)
-        self.asset_paths = tuple(sorted(self._find_asset_paths(self.raw)))
+        self.asset_paths = tuple(sorted(self._find_asset_paths(self.raw), key=portable_order))
         self._signal_templates: dict[str, tuple[str, LoadedTemplate]] = {}
         self._signal_bounds: dict[str, tuple[float, float, float, float]] = {}
         self._signal_masks: dict[str, ImageU8] = {}
@@ -668,7 +668,8 @@ class HudTemplateProfile:
         digest.update(self.path.read_bytes())
         for relative in self.asset_paths:
             asset = self.resolve_asset(str(relative))
-            digest.update(str(relative).encode("utf-8"))
+            # An approval made on one system must match the same files on another.
+            digest.update(relative.as_posix().encode("utf-8"))
             try:
                 digest.update(asset.read_bytes())
             except OSError:

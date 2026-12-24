@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
-from pathlib import Path
+from pathlib import Path, PurePath
 
 LOGGER = logging.getLogger(__name__)
 
@@ -42,6 +42,15 @@ def resource_path(relative_path: str | Path) -> Path:
     if not path.is_file():
         raise ResourceNotFoundError(f"リソースが見つかりません: {relative_path}")
     return path
+
+
+def portable_order(path: PurePath) -> list[str]:
+    """Sort key that orders paths alike on every system.
+
+    Windows compares ``Path`` objects without regard to case, so a digest over
+    sorted paths would differ there. This is the order macOS and Linux use.
+    """
+    return path.as_posix().split("/")
 
 
 _MAX_LINK_HOPS = 8
