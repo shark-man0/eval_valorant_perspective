@@ -47,6 +47,10 @@ PEEK_TO_SHOT_SEC = 2.0
 MAX_READ_GAP_SEC = 3.5  # magazine readings further apart are not compared
 INFO_PEEK_MAX_SEC = 3.0
 VICTIM_MIN_SCORE = 0.6
+# Kill-feed readers whose local-player mark is the frame around the player's half. A
+# row of another reader, or without ``feed_reader`` (the first one), took any yellow
+# near the killer end (an assist, a portrait) for the local player's entry.
+FRAME_READERS = frozenset({"kill_feed_v3"})
 
 
 @dataclass(frozen=True)
@@ -86,20 +90,19 @@ _NO_REREAD: list[dict[str, Any]] = []
 
 
 def _feed(
-    row: dict[str, Any], newer: list[dict[str, Any]] | None,
+    row: dict[str, Any], newer: list[dict[str, Any]] | None, reader: str | None,
 ) -> tuple[FeedKill, ...] | None:
     """The row's kill feed (None: unreadable); ``newer`` (a ``--feed-only`` re-read of
     the same sample, None when that read found the feed unreadable) replaces it. A
     re-read without portrait identities keeps the older read's victim identity only
     when both reads have the same entries' teams in the same order.
 
-    A row without ``feed_reader`` that was not re-read comes from the first reader,
-    which took any yellow near the killer end (an assist, a portrait) for the local
-    player's entry. Its entries stay; whose they are is unknown."""
+    ``reader`` made the read that is used. The entries of a reader outside
+    ``FRAME_READERS`` stay; whose they are is unknown."""
     if newer is None or (newer is _NO_REREAD and "feed" in row and row["feed"] is None):
         return None
     entries = row.get("feed") or []
-    frame_read = newer is not _NO_REREAD or bool(row.get("feed_reader"))
+    frame_read = reader in FRAME_READERS
     if newer is not _NO_REREAD:
         older = entries
         same = [(e["killer_team"], e["victim_team"]) for e in older] == [
@@ -126,7 +129,8 @@ def load_second_records(
     """Rows of ``extract_second_features.py``; ``ammo_path`` (``--ammo-only`` rows)
     adds the reserve count to rows written before it was read, and ``feed_path``
     (``--feed-only`` rows) replaces the kill feed by a newer reader's read. Rows are
-    matched by native sample identity (PTS tick and encoded-packet SHA-256)."""
+    matched by native sample identity (PTS tick and encoded-packet SHA-256).
+    A ``feed_path`` that does not exist is an error."""
     rows = _rows(path)
     rows.sort(key=lambda r: r["sec"])
     reserve: dict[tuple[int, str], int | None] = {}
@@ -134,16 +138,19 @@ def load_second_records(
         for extra in _rows(ammo_path):
             reserve[_sample_key(extra)] = extra.get("reserve")
     feeds: dict[tuple[int, str], list[dict[str, Any]] | None] = {}
-    if feed_path is not None and feed_path.exists():
+    readers: dict[tuple[int, str], str | None] = {}
+    if feed_path is not None:
         for extra in _rows(feed_path):
             feeds[_sample_key(extra)] = extra.get("feed")
+            readers[_sample_key(extra)] = extra.get("feed_reader")
     out = []
     for row in rows:
         hud = row.get("hud") or {}
         alive = row.get("alive") or [None, None]
         score = row.get("score") or [None, None]
         key = _sample_key(row)
-        feed = _feed(row, feeds.get(key, _NO_REREAD))
+        feed = _feed(row, feeds.get(key, _NO_REREAD),
+                     readers.get(key, row.get("feed_reader")))
         observation = Observation(
             float(row["sec"]), bool(hud.get("present")), hud.get("agent"),
             float(hud.get("agent_score", 0.0)), tuple(hud.get("charges") or (0, 0, 0, 0)),
@@ -155,9 +162,8 @@ def load_second_records(
                                 row.get("reserve", reserve.get(key))))
     if unread := sum(record.feed_frame_unread for record in out):
         LOGGER.warning(
-            "キルフィード%d行は、本人の枠を読む前の古い特徴量です。本人のキルと被撃破の"
-            "根拠には使いません（extract_second_features.py --feed-only の出力を "
-            "--feed で渡してください）", unread)
+            "キルフィード%d行は、本人の枠を読まない古い読み取りです。本人のキルと被撃破の"
+            "根拠には使いません", unread)
     return out
 
 

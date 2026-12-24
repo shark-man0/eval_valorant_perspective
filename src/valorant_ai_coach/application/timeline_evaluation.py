@@ -1722,12 +1722,15 @@ def run(
         promoter = TimelinePromoter(PromotionPolicy.load(promotion_policy))
     features = None
     reserve_readings = None
-    feed_frame_unread = None
     if second_features_path is not None:
         records = load_records(second_features_path, ammo_path, feed_path)
         features = (records, records_source_sha256(second_features_path))
-        # Features written before the local player's frame was read need --feed.
-        feed_frame_unread = sum(record.feed_frame_unread for record in records)
+        # Without the local player's frame no kill is known to be the recorder's or a
+        # teammate's: rules would abstain for a reason that a re-read removes.
+        if unread := sum(record.feed_frame_unread for record in records):
+            raise TimelineEvaluationError(
+                f"キルフィード{unread}行が、本人の枠を読まない古い読み取りです。"
+                "extract_second_features.py --feed-only で読み直し、--feed で渡してください")
         # Features written before the reserve was read need --ammo for it.
         reserve_readings = sum(1 for record in records if record.reserve is not None)
         if not reserve_readings:
@@ -1832,7 +1835,6 @@ def run(
         "kind": "replay_projection" if replay_path is not None else "application_bundle",
         "projection": bundle.get("projection"),
         "feature_reserve_readings": reserve_readings,
-        "feature_feed_frame_unread_rows": feed_frame_unread,
         "coach": type(coach).__name__ if coach is not None else "MissingFactAbstentionCoach(Mock)",
     }
     output.mkdir(parents=True, mode=0o700)

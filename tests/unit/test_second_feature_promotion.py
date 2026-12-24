@@ -14,6 +14,7 @@ from tests.unit.test_timeline_formal_promotion import SOURCE_VIDEO, Timeline, ad
 from valorant_ai_coach.application.timeline_evaluation import (
     API_NOT_RUN_MESSAGE,
     MissingFactAbstentionCoach,
+    TimelineEvaluationError,
     evaluate_timeline,
 )
 from valorant_ai_coach.facts import FactBuilder
@@ -469,6 +470,29 @@ def test_one_feed_entry_serves_only_one_elimination():
     assert [k["actor"] for k in kills] == ["player", "unknown"]
     assert report.counts["feed_assigned"] == 1
     assert report.counts["eliminations_without_feed"] == 2  # second enemy, recorder
+
+
+def test_the_highlight_goes_to_the_elimination_closest_in_time():
+    def bar(second: int) -> tuple[int, int]:
+        if second < 30:
+            return (5, 5)
+        if second < 33:
+            return (5, 4)
+        if second < 46:
+            return (5, 3)
+        return (4, 3) if second < 66 else (5, 5)
+
+    teammate = FeedKill("ally", "enemy", "Jett", False, False)
+    own = FeedKill("ally", "enemy", "Sage", True, False)
+    feature_records = records(140, bar)
+    feature_records[30] = observation(30, bar=(5, 4), feed=(teammate,))
+    feature_records[31] = observation(31, bar=(5, 4), feed=(teammate,))
+    feature_records[33] = observation(33, bar=(5, 3), feed=(teammate, own))
+    result, _ = augment(two_rounds_bundle(), feature_records)
+    kills = [e for e in result.rounds[0].events if e["type"] == "kill"]
+    # The highlight at 33 is within the feed delay of the drop at 30 too.
+    assert [(k["time_sec"], k["actor"] == "player") for k in kills] == [
+        (30.0, False), (33.0, True)]
 
 
 def test_an_ally_entry_read_twice_without_the_frame_names_a_teammate():
@@ -1164,3 +1188,24 @@ def test_missing_reserve_readings_are_reported(tmp_path: Path, caplog, reserve, 
                  second_features_path=features)
     assert report["input"]["feature_reserve_readings"] == int(not warned)
     assert ("予備弾数がありません" in caplog.text) is warned
+
+
+def test_a_feed_read_without_the_local_players_frame_stops_the_evaluation(tmp_path: Path):
+    from valorant_ai_coach.application.timeline_evaluation import run
+
+    bundle = two_rounds_bundle()
+    timeline, features = tmp_path / "timeline.json", tmp_path / "features.jsonl"
+    timeline.write_text(json.dumps(bundle), encoding="utf-8")
+    entry = {"killer_team": "ally", "victim_team": "enemy", "victim": None,
+             "victim_score": 0.0, "recorder_killer": True, "recorder_victim": False}
+    row = {"sec": 90.4, "alive": [5, 5], "feed": [entry],
+           "sample": {"source_sha256": bundle["source"]["source_sha256"],
+                      "native_pts_tick": 1, "acquired_frame_sha256": "p"}}
+    features.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    arguments = {"timeline_path": timeline, "match_id": "DEV-feed",
+                 "second_features_path": features}
+    with pytest.raises(TimelineEvaluationError, match="--feed"):
+        run(output=tmp_path / "stopped", **arguments)
+    reread = tmp_path / "feed.jsonl"
+    reread.write_text(json.dumps({**row, "feed_reader": "kill_feed_v3"}), encoding="utf-8")
+    run(output=tmp_path / "out", feed_path=reread, **arguments)
