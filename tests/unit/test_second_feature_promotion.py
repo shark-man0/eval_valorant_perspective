@@ -465,6 +465,26 @@ def test_a_frame_read_late_belongs_to_the_entry_it_is_on():
         (10, False), (12, True)]
 
 
+def test_a_drawn_entry_is_gone_five_seconds_later():
+    mate = FeedKill("ally", "enemy", "Jett", False, False, weapon_px=60)
+    own = FeedKill("ally", "enemy", "Sage", True, False, weapon_px=60)
+    series = [*(_obs(s, mate) for s in range(10, 15)), _obs(15, own), _obs(16, own)]
+    arrivals = feed_arrivals(series, 2.0)
+    assert [(a.sec, a.unframed) for a in arrivals if a.kind == "elimination"] == [
+        (10, True), (15, False)]
+    assert [a.sec for a in arrivals if a.kind == "highlight"] == [15]
+    # First read while it slides in: the entry is still there after five seconds.
+    fresh = [_obs(10, replace(mate, weapon_px=None)), *(_obs(s, mate) for s in range(11, 16))]
+    assert [a.sec for a in feed_arrivals(fresh, 2.0)] == [10]
+
+
+def test_a_victim_frame_on_a_teammates_kill_is_ignored():
+    odd = FeedKill("ally", "ally", None, False, True)
+    plain = FeedKill("ally", "enemy", "Jett", False, False)
+    arrivals = feed_arrivals([_obs(10, plain), _obs(11, plain), _obs(12, odd)], 2.0)
+    assert [(a.kind, a.unframed) for a in arrivals] == [("elimination", True)]
+
+
 def test_an_entry_read_again_after_an_unreadable_stretch_is_not_new():
     own = FeedKill("ally", "enemy", "Jett", True, False)
     unreadable = [replace(_obs(s), feed=None) for s in (11, 12, 13)]

@@ -116,8 +116,12 @@ class FeedArrival:
 _OTHER_TEAM = {"ally": "enemy", "enemy": "ally"}
 
 
-# An entry leaves the feed this long after it appeared, whatever was read in between.
-FEED_ENTRY_SEC = 5.0
+# An entry leaves the feed this long after it appeared, whatever was read in between
+# (measured at 60 fps on development recordings).
+FEED_ENTRY_SEC = 5.05
+# An entry slides in and its weapon icon is drawn last: once the icon is read, the entry
+# is at least this old.
+_ENTRY_DRAWN_SEC = 0.1
 
 
 @dataclass(slots=True)
@@ -126,8 +130,13 @@ class _FeedEntry:
 
     sec: float  # the read it first appears in, and its row there
     row: int
+    drawn: bool = False  # the weapon icon was already there in that read
     own_killer: bool = False  # the local player's frame was read in any of them
     own_victim: bool = False
+
+    def age(self, sec: float) -> float:
+        """The least time the entry has been shown at ``sec``."""
+        return sec - self.sec + (_ENTRY_DRAWN_SEC if self.drawn else 0.0)
 
 
 def _killer_team(kill: FeedKill) -> str:
@@ -149,21 +158,23 @@ def _follow_entries(series: Sequence[Observation], team: str, entry_sec: float,
         rows = [row for row, kill in enumerate(obs.feed or ()) if _killer_team(kill) == team]
         if not rows:
             continue
-        shown = [entry for entry in entries if obs.sec - entry.sec <= entry_sec]
+        assert obs.feed is not None
+        shown = [entry for entry in entries if entry.age(obs.sec) <= entry_sec]
         if (new := len(rows) - len(shown)) > 0:
-            added = [_FeedEntry(obs.sec, row) for row in rows[-new:]]
+            added = [_FeedEntry(obs.sec, row, obs.feed[row].weapon_px is not None)
+                     for row in rows[-new:]]
             entries.extend(added)
             shown.extend(added)
         # The last sample second of an entry's time: it may be gone already.
-        certain = sum(obs.sec - entry.sec <= entry_sec - 1 for entry in shown)
+        certain = sum(entry.age(obs.sec) <= entry_sec - 1 for entry in shown)
         if certain > len(rows):
             continue
-        assert obs.feed is not None
         for entry, row in zip(reversed(shown), reversed(rows), strict=False):
             kill = obs.feed[row]
             if kill.recorder_killer != kill.recorder_victim:
                 entry.own_killer |= kill.recorder_killer
-                entry.own_victim |= kill.recorder_victim
+                # No teammate's kill has the recorder as its victim.
+                entry.own_victim |= kill.recorder_victim and team == "enemy"
     return entries
 
 
