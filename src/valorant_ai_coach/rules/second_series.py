@@ -216,14 +216,6 @@ def _clock_restarted(before: SecondRecord, after: SecondRecord) -> bool:
     return early is not None and late is not None and late > early
 
 
-def is_switch(before: SecondRecord, after: SecondRecord, limits: WeaponLimits) -> bool:
-    """The weapon changed between two readings (see ``classify_ammo_change``)."""
-    return classify_ammo_change(before, after, limits) == "weapon_switch"
-
-
-AMMO_KINDS = ("shot", "reload", "weapon_switch", "rise_unexplained", "misread", "unchanged")
-
-
 def classify_ammo_change(before: SecondRecord, after: SecondRecord,
                          limits: WeaponLimits) -> str:
     """What happened between two magazine readings of the viewed weapon.

@@ -74,6 +74,8 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
+from valorant_ai_coach.file_io import write_json_atomic
+
 VERSION = "auto_intake_v1"
 REPO = Path(__file__).resolve().parents[3]
 NEVER_AUTOMATIC = frozenset({"FINAL_HOLDOUT"})
@@ -101,6 +103,8 @@ ACQUISITION_OPTIONS: dict[str, Any] = {
 COMPACT_MIN_BYTES = 64 * 1024 * 1024
 EXIT_OK, EXIT_FAILED, EXIT_BUSY, EXIT_LOW_DISK, EXIT_INTERRUPTED = 0, 1, 2, 4, 5
 STOP_REQUEST = "stop_request"
+# A lock file exists for a moment before its owner has written its process id.
+LOCK_WRITE_SECONDS = 10.0
 
 
 class IntakeError(RuntimeError):
@@ -241,7 +245,7 @@ def open_catalog(config: IntakeConfig) -> Any:
     return RecordingCatalog(config.catalog, path_map=config.path_map)
 
 
-def admitted(config: IntakeConfig, catalog: Any) -> list[Recording]:
+def admitted(catalog: Any) -> list[Recording]:
     return recordings_from_view(catalog.learning_view(include_authorised_exposed=True))
 
 
@@ -284,11 +288,17 @@ def is_done(config: IntakeConfig, recording: Recording, stage: Stage) -> bool:
     return all(_exists(p) for p in outputs(config, recording, stage))
 
 
+def _saved_state(path: Path) -> dict[str, Any]:
+    """A small state file; {} when it is missing or was cut off by a crash."""
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
 def attempts(config: IntakeConfig, recording: Recording, stage: Stage) -> int:
-    path = marker(config, recording, stage, "failed")
-    if not path.exists():
-        return 0
-    return int(json.loads(path.read_text(encoding="utf-8")).get("attempts", 0))
+    return int(_saved_state(marker(config, recording, stage, "failed")).get("attempts", 0))
 
 
 def stage_status(config: IntakeConfig, recording: Recording) -> dict[str, str]:
@@ -369,6 +379,10 @@ def single_run(config: IntakeConfig) -> Iterator[bool]:
                 held = json.loads(lock.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 held = {}
+                with contextlib.suppress(OSError):
+                    if abs(time.time() - lock.stat().st_mtime) < LOCK_WRITE_SECONDS:
+                        yield False
+                        return
             if int(held.get("pid", 0)) > 0 and _alive(int(held["pid"])):
                 yield False
                 return
@@ -457,16 +471,20 @@ def _child_env() -> dict[str, str]:
     return env
 
 
-def run_bounded(command: Sequence[str], log: Any, seconds: float) -> int:
-    """Run ``command`` in its own process group; stop the whole group on timeout."""
+def run_bounded(command: Sequence[str], log: Any, seconds: float | None) -> int:
+    """Run ``command`` in its own process group.
+
+    The whole group is stopped on timeout (``seconds``; None waits without a limit) and
+    when the run is interrupted.
+    """
     process = subprocess.Popen(list(command), stdout=log, stderr=subprocess.STDOUT,
                                cwd=REPO, env=_child_env(),
                                start_new_session=sys.platform != "win32")
     try:
         return process.wait(timeout=seconds)
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired as expired:
         _stop_group(process)
-        log.write(f"timeout after {seconds / 3600:g} hours\n")
+        log.write(f"timeout after {expired.timeout / 3600:g} hours\n")
         return -int(signal.SIGTERM)
     except Interrupted:
         _stop_group(process)
@@ -511,18 +529,17 @@ def run_stage(config: IntakeConfig, recording: Recording, stage: Stage,
     done = code == 0 and is_done(config, recording, stage)
     if done:
         marker(config, recording, stage, "failed").unlink(missing_ok=True)
-        marker(config, recording, stage, "done").write_text(json.dumps({
+        write_json_atomic(marker(config, recording, stage, "done"), {
             "stage": stage.name, "definition": stage.definition(), "finished_at": _now(),
-            "seconds": seconds}, indent=1), encoding="utf-8")
+            "seconds": seconds}, indent=1)
         journal.log(f"done {recording.rid} {stage.name} {seconds}s")
         return True
-    failed = marker(config, recording, stage, "failed")
     count = attempts(config, recording, stage) + 1
-    failed.write_text(json.dumps({
+    write_json_atomic(marker(config, recording, stage, "failed"), {
         "stage": stage.name, "attempts": count, "exit_code": code, "last_at": _now(),
         "outputs_missing": [str(p) for p in outputs(config, recording, stage)
                             if not _exists(p)],
-        "log": str(log_path)}, indent=1), encoding="utf-8")
+        "log": str(log_path)}, indent=1)
     journal.log(f"failed {recording.rid} {stage.name} exit={code} attempt={count}")
     return False
 
@@ -560,12 +577,14 @@ def run_cycle(config: IntakeConfig, journal: Journal, fingerprint: str) -> int:
     with log_path.open("a", encoding="utf-8") as log:
         log.write(f"\n=== {_now()} {' '.join(command)}\n")
         log.flush()
-        code = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, cwd=REPO,
-                              env=_child_env()).returncode
+        try:
+            code = run_bounded(command, log, None)
+        except Interrupted:
+            journal.log("interrupted auto_cycle")
+            raise
     journal.log(f"auto_cycle exit={code}")
-    (config.state / "last_cycle.json").write_text(json.dumps({
-        "finished_at": _now(), "exit_code": code, "inputs": fingerprint}, indent=1),
-        encoding="utf-8")
+    write_json_atomic(config.state / "last_cycle.json", {
+        "finished_at": _now(), "exit_code": code, "inputs": fingerprint}, indent=1)
     return code
 
 
@@ -626,7 +645,7 @@ def _run_locked(config: IntakeConfig, journal: Journal, max_hours: float | None,
                 cycle: str, catalog: Any, only: set[str] | None = None) -> int:
     began = time.monotonic()
     catalog = catalog if catalog is not None else open_catalog(config)
-    recordings = admitted(config, catalog)
+    recordings = admitted(catalog)
     write_recordings_tsv(config, recordings)
     write_development_policy(config, recordings)
     journal.save(recordings=len(recordings))
@@ -669,12 +688,16 @@ def _run_locked(config: IntakeConfig, journal: Journal, max_hours: float | None,
     cycle_code = None
     if config.cycle_config is not None and not stopped and cycle != "never":
         fingerprint = _cycle_inputs(config, ready)
-        last = config.state / "last_cycle.json"
-        previous = json.loads(last.read_text(encoding="utf-8")) if last.exists() else {}
+        previous = _saved_state(config.state / "last_cycle.json")
         if cycle == "always" or previous.get("inputs") != fingerprint:
-            cycle_code = run_cycle(config, journal, fingerprint)
-            if cycle_code != 0:
-                exit_code = exit_code or EXIT_FAILED
+            try:
+                cycle_code = run_cycle(config, journal, fingerprint)
+            except Interrupted:
+                stopped = "interrupted"
+                exit_code = EXIT_INTERRUPTED
+            else:
+                if cycle_code != 0:
+                    exit_code = exit_code or EXIT_FAILED
     journal.save(state=stopped or "finished", current=None, finished_at=_now(),
                  ready=len(ready), todo=summary["todo"], failed_recordings=summary["failed"],
                  cycle_exit_code=cycle_code, exit_code=exit_code)
@@ -740,7 +763,7 @@ def compact_acquisition(acquisition: Path) -> list[dict[str, Any]]:
 def execute_builtin(config: IntakeConfig, rid: str, stage: str) -> int:
     catalog = open_catalog(config)
     catalog.guard([rid], "development_analysis")
-    recording = next((r for r in admitted(config, catalog) if r.rid == rid), None)
+    recording = next((r for r in admitted(catalog) if r.rid == rid), None)
     if recording is None:
         raise IntakeError(f"{rid} is not an admitted development recording")
     run = config.runs / rid
@@ -878,7 +901,7 @@ def main(argv: list[str] | None = None) -> int:
         print(path.read_text(encoding="utf-8") if path.exists() else "{}")
         return 0
     if args.command == "plan":
-        print(json.dumps(plan(config, admitted(config, open_catalog(config))),
+        print(json.dumps(plan(config, admitted(open_catalog(config))),
                          ensure_ascii=False, indent=1))
         return 0
     return run(config, max_hours=args.max_hours, cycle=args.cycle,

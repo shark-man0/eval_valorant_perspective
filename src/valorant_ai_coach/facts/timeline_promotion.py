@@ -37,6 +37,7 @@ from statistics import median
 from typing import Any
 
 from valorant_ai_coach.events.source_contract import EventSourceContract, Producer
+from valorant_ai_coach.file_io import sha256_file
 from valorant_ai_coach.knowledge import GameKnowledge, load_game_knowledge
 from valorant_ai_coach.resources import resource_path
 
@@ -129,7 +130,7 @@ class PromotionPolicy:
             hp_range=(int(snapshot["hp_range"][0]), int(snapshot["hp_range"][1])),
             armor_range=(int(snapshot["armor_range"][0]), int(snapshot["armor_range"][1])),
             score_range=(int(snapshot["score_range"][0]), int(snapshot["score_range"][1])),
-            source_sha256=_sha256_of(Path(source)),
+            source_sha256=sha256_file(Path(source)),
         )
         for name in ("boundary_confidence", "death_confidence", "buy_confidence",
                      "snapshot_min_field_confidence"):
@@ -137,12 +138,6 @@ class PromotionPolicy:
             if not 0.0 < value <= 1.0:
                 raise PromotionError(f"{name} は (0, 1] の範囲で指定してください")
         return policy
-
-
-def _sha256_of(path: Path) -> str:
-    import hashlib
-
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 # -------------------------------------------------------------- timeline view
@@ -554,7 +549,7 @@ class TimelinePromoter:
             # that Round was not confirmed: a candidate there belongs to it, not here.
             previous_end = max(previous_end, ordered[position - 1][2] if position else 0)
             item = RoundPromotion(round_no=round_no, segment=(seg_start, seg_end))
-            item.start = self._promote_start(view, item, seg_start, seg_end, previous_end)
+            item.start = self._promote_start(view, item, seg_end, previous_end)
             item.end = self._promote_end(view, item, seg_start, seg_end, next_start)
             if item.start is not None and item.end is not None:
                 if item.end.time_sec <= item.start.time_sec:
@@ -640,8 +635,7 @@ class TimelinePromoter:
         return first
 
     def _promote_start(
-        self, view: TimelineView, item: RoundPromotion, seg_start: int, seg_end: int,
-        previous_end: int,
+        self, view: TimelineView, item: RoundPromotion, seg_end: int, previous_end: int,
     ) -> PromotedBoundary | None:
         label = "round_start"
         candidates = self._transition_candidates(

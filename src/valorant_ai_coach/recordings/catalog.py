@@ -44,11 +44,13 @@ import sys
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from valorant_ai_coach.file_io import read_json_lines, sha256_file
 
 CATALOG_VERSION = "recording_catalog.v1"
 SPLITS: tuple[str, ...] = ("DEVELOPMENT", "QUALIFICATION", "FINAL_HOLDOUT")
@@ -110,7 +112,6 @@ DEFAULT_RATIOS: Mapping[str, float] = {
 VIDEO_SUFFIXES: frozenset[str] = frozenset({".mp4", ".mkv", ".mov", ".avi", ".webm"})
 _SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$")
 _SHA = re.compile(r"^[0-9a-f]{64}$")
-_CHUNK = 8 * 1024 * 1024
 
 
 class CatalogError(ValueError):
@@ -152,14 +153,6 @@ else:
 
 def utc_now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(_CHUNK), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def _canonical(value: Any) -> str:
@@ -544,16 +537,17 @@ class RecordingCatalog:
 
     def _journal_lines(self) -> list[str]:
         path = self.root / self.JOURNAL
-        if not path.exists():
-            return []
-        return path.read_text(encoding="utf-8").splitlines()
+        return read_json_lines(path) if path.exists() else []
 
     def _replay(self) -> CatalogState:
         state = CatalogState()
         previous: str | None = None
         lines = self._journal_lines()
         for number, line in enumerate(lines, start=1):
-            event = json.loads(line)
+            try:
+                event = json.loads(line)
+            except ValueError as exc:
+                raise CatalogIntegrityError(f"journalの{number}行目を読めません") from exc
             if event.get("prev") != previous or event.get("seq") != number:
                 raise CatalogIntegrityError(f"journalの{number}行目で履歴の連鎖が切れています")
             _apply(state, event)
@@ -609,8 +603,17 @@ class RecordingCatalog:
         flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT
         descriptor = os.open(path, flags, 0o600)
         try:
-            os.write(descriptor, (line + "\n").encode("utf-8"))
-            os.fsync(descriptor)
+            size = os.fstat(descriptor).st_size
+            rest = (line + "\n").encode("utf-8")
+            try:
+                while rest:
+                    rest = rest[os.write(descriptor, rest):]
+                os.fsync(descriptor)
+            except BaseException:
+                # Half a line would make the whole journal unreadable.
+                with suppress(OSError):
+                    os.ftruncate(descriptor, size)
+                raise
         finally:
             os.close(descriptor)
         self.state.events += 1
@@ -946,6 +949,14 @@ class RecordingCatalog:
             id_of_sha[sha] = rid
         return conflicts
 
+    @staticmethod
+    def _legacy_identity(row: Mapping[str, Any]) -> tuple[str, str, str]:
+        """Source SHA-256, recording id and physical match id of one allocation row."""
+        sha = _require_sha(str(row.get("source_sha256")))
+        rid = _safe_id(str(row.get("video_id") or row.get("source_id")), "recording_id")
+        physical = _safe_id(str(row.get("physical_match_id") or rid), "physical_match_id")
+        return sha, rid, physical
+
     def import_legacy(self, path: Path, *, atomic: bool = False) -> dict[str, Any]:
         """Adopt an existing frozen allocation without re-deciding any split.
 
@@ -963,16 +974,15 @@ class RecordingCatalog:
             raise CatalogError("recordsを持つ割当ファイルが必要です")
         report: dict[str, Any] = {"adopted": 0, "already_present": 0, "skipped_rejected": 0,
                                   "conflicts": []}
+        # Every row is checked before the first one is written.
+        identities = [self._legacy_identity(row) for row in records]
         with self._locked():
             if atomic:
                 # Registration paths: either the whole allocation is adopted or nothing.
                 report["conflicts"] = self.legacy_conflicts(records)
                 if report["conflicts"]:
                     return report
-            for row in records:
-                sha = _require_sha(str(row.get("source_sha256")))
-                rid = _safe_id(str(row.get("video_id") or row.get("source_id")), "recording_id")
-                physical = _safe_id(str(row.get("physical_match_id") or rid), "physical_match_id")
+            for row, (sha, rid, physical) in zip(records, identities, strict=True):
                 split = LEGACY_SPLIT_NAMES.get(str(row.get("split")))
                 if split is None:
                     report["conflicts"].append({"recording_id": rid, "reason": "unknown_split"})

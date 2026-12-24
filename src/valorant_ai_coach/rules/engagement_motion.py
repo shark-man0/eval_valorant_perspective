@@ -40,8 +40,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-LAG_SEC = 0.2
-MIN_TRACKS = 40
 CONFIRM_FRAMES = 3
 MOVING_SPAN_SEC = 0.45
 MOVING_H_ERR_PX = 0.6

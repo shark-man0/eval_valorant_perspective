@@ -22,14 +22,13 @@ from valorant_ai_coach.application.map_library import (
     verified_map_package,
 )
 from valorant_ai_coach.recordings.catalog import RecordingCatalog
-from valorant_ai_coach.resources import resource_root
+from valorant_ai_coach.resources import map_worker_root, resource_root
 from valorant_ai_coach.temporal.replay import file_sha, read_json, write_private
 from valorant_ai_coach.ui.lifecycle import release_qobject_tree
 from valorant_ai_coach.ui.map_analysis_dialog import (
     MapAnalysisDialog,
     map_external_program,
     map_worker_environment,
-    map_worker_root,
 )
 
 LOGGER = logging.getLogger(__name__)

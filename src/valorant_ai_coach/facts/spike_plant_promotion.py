@@ -51,8 +51,8 @@ from valorant_ai_coach.facts.timeline_promotion import (
     PromotionResult,
     RoundPromotion,
     TimelineView,
-    _sha256_of,
 )
+from valorant_ai_coach.file_io import sha256_file
 from valorant_ai_coach.resources import resource_path
 
 VERSION = "spike_plant_promotion_v1"
@@ -90,7 +90,7 @@ class SpikePlantPolicy:
             site_confidence=confidence,
             min_audio_margin=float(raw["min_audio_margin"]),
             minimap_audio_conflict=str(raw.get("minimap_audio_conflict", "unknown")),
-            source_sha256=_sha256_of(Path(source)),
+            source_sha256=sha256_file(Path(source)),
         )
         if policy.minimap_audio_conflict not in ("unknown", "minimap"):
             raise PromotionError("spike_plant.minimap_audio_conflict は unknown か minimap です")

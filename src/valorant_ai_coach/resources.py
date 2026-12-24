@@ -30,6 +30,13 @@ def resource_root() -> Path:
     raise ResourceNotFoundError(f"正本リソースが見つかりません。検索先: {searched}")
 
 
+def map_worker_root() -> Path:
+    """Folder of the ``scripts`` package: ``map_worker`` in the packaged app."""
+    root = resource_root()
+    bundled = root / "map_worker"
+    return bundled if bundled.is_dir() else root
+
+
 def resource_path(relative_path: str | Path) -> Path:
     path = resource_root() / Path(relative_path)
     if not path.is_file():

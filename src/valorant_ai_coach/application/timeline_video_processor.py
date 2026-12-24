@@ -21,6 +21,7 @@ from threading import Event
 from typing import Any
 
 from valorant_ai_coach.build_identity import build_identity
+from valorant_ai_coach.file_io import write_json_atomic
 from valorant_ai_coach.video import VideoMetadata
 
 from .hud_video_processor import HudVideoProcessingError, HudVideoProcessingResult
@@ -180,7 +181,7 @@ class TimelineVideoProcessor:
     def _bind(work: Path, binding: dict[str, Any]) -> None:
         path = work / "binding.json"
         if not path.exists():
-            path.write_text(json.dumps(binding, ensure_ascii=False), encoding="utf-8")
+            write_json_atomic(path, binding)
         elif json.loads(path.read_text(encoding="utf-8")) != binding:
             raise HudVideoProcessingError(
                 "再開できません: 録画・読み取り設定・アプリの版のどれかが前回から変わっています。"

@@ -242,4 +242,4 @@ def test_tone_extraction_reuses_only_matching_video_and_stream(tmp_path, monkeyp
     assert extract.main([*args, "--stream", "0:a:0"]) == 0
     assert calls == [(b"A", extract.GAME_AUDIO_STREAM), (b"B", extract.GAME_AUDIO_STREAM),
                      (b"B", "0:a:0")]
-    assert ToneTrack.load(tmp_path / "match.npz").source_sha256 == extract.file_sha256(video)
+    assert ToneTrack.load(tmp_path / "match.npz").source_sha256 == extract.sha256_file(video)

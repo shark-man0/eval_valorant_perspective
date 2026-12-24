@@ -12,7 +12,6 @@ a second when the start was not heard. The result says which cue gave the time.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -207,7 +206,3 @@ def detect_spike_trains(track: ToneTrack) -> list[SpikeTrain]:
         end = float(times[min(k, len(times) - 1)])
         trains.append(SpikeTrain(f0, cue, last, float(comb[i]), end, tuple(beeps)))
     return trains
-
-
-def trains_in(trains: Sequence[SpikeTrain], start_s: float, end_s: float) -> list[SpikeTrain]:
-    return [t for t in trains if start_s <= t.first_beep_s <= end_s]

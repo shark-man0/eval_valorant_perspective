@@ -8,7 +8,6 @@ The broadband RMS per channel is kept too. A whole match is about 200 000 frames
 
 from __future__ import annotations
 
-import hashlib
 import subprocess
 import tempfile
 from collections.abc import Iterator, Sequence
@@ -164,14 +163,6 @@ def decode_tone_track(video: Path, *, stream: str = GAME_AUDIO_STREAM, ffmpeg: s
     feats = np.concatenate(parts) if parts else np.zeros((0, len(tone_columns())), np.float32)
     return ToneTrack(features=feats, columns=tone_columns(), stream=stream,
                      source_sha256=source_sha256)
-
-
-def file_sha256(path: Path, block: int = 8 << 20) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        while data := handle.read(block):
-            digest.update(data)
-    return digest.hexdigest()
 
 
 def track_roles(mix: NDArray[np.float32], game: NDArray[np.float32], mic: NDArray[np.float32]

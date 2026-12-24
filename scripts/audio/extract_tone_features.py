@@ -19,8 +19,8 @@ from valorant_ai_coach.audio.game_audio import (
     GAME_AUDIO_STREAM,
     ToneTrack,
     decode_tone_track,
-    file_sha256,
 )
+from valorant_ai_coach.file_io import sha256_file
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -45,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
             return 3
         source = Path(video)
         before = source.stat()
-        sha = file_sha256(source)
+        sha = sha256_file(source)
         if target.exists():
             try:
                 cached = ToneTrack.load(target)

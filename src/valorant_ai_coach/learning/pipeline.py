@@ -177,7 +177,7 @@ def evaluate_independent(workspace: Workspace, context: Context,
     return result
 
 
-def learning_curve(workspace: Workspace, context: Context, sizes: list[int],
+def learning_curve(context: Context, sizes: list[int],
                    config: dict[str, Any] | None = None,
                    reviewed_labels: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """DEV_COMPARISON metrics as TRAIN grows (intake order), plus ablations at full size.
