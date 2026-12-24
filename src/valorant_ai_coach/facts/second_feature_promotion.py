@@ -941,8 +941,9 @@ class SecondFeaturePromoter:
         Promoted only if: the timeline never observes the own live view again in the
         Round after its last observed own live second L; exactly one ally drop of the
         top bar falls in [L - 1, L + death_drop_after_sec + 1]; and the drop is backed
-        by an observed spectator view after L or by the ally count reaching 0. The
-        Round must have no promoted death yet.
+        by an observed spectator view after L or by the ally count reaching 0. Of
+        several drops, one before L is a teammate's: the recorder still lived at L.
+        The Round must have no promoted death yet.
         """
         assert item.start is not None and item.end is not None and item.window is not None
         if any(e["type"] == "player_death" for e in item.events):
@@ -966,6 +967,9 @@ class SecondFeaturePromoter:
             previous = pair
         if not drops:
             return
+        if len(drops) > 1:
+            # Not from L on: the own HUD can stay up in the read that shows the drop.
+            drops = [drop for drop in drops if drop[0] >= last]
         if len(drops) != 1:
             report.rejected["recovered_death_ambiguous_ally_drops"] += 1
             return
@@ -1243,14 +1247,15 @@ class SecondFeaturePromoter:
     ) -> tuple[dict[tuple[int, int], int], dict[tuple[int, int], int]]:
         """Assign each new kill-feed entry to at most one top-bar elimination.
 
-        Eliminations are taken in time order and each takes the earliest unused
-        entry whose victim team is the dropping team, within the feed delay of the
-        drop interval. Highlight arrivals (the recorder as victim or as killer) are
-        assigned in their own pass, the pair closest in time first: a highlight says
-        whose elimination it is, so with two drops within the feed delay it must not
-        go to the earlier one because that comes first. Entries left over are phantom
-        reads and name nobody. Returns (elimination entry, highlight entry) per
-        elimination.
+        Highlight arrivals (the recorder as victim or as killer) go first, the pair
+        closest in time first: a highlight says whose elimination it is, so with two
+        drops within the feed delay it must not go to the earlier one because that
+        comes first. Its elimination takes the very entry that carries the highlight,
+        so the order of the recorder's elimination is that entry's and not a
+        teammate's. The others are taken in time order and each takes the earliest
+        unused entry whose victim team is the dropping team, within the feed delay of
+        the drop interval. Entries left over are phantom reads and name nobody.
+        Returns (elimination entry, highlight entry) per elimination.
         """
         assert item.start is not None and item.end is not None
         window = self.policy.feed_match_window_sec
@@ -1261,9 +1266,12 @@ class SecondFeaturePromoter:
         ordered = sorted(units, key=lambda u: (drops[u[0]][1], drops[u[0]][0], u))
         used: set[int] = set()
 
-        def assign(kind: str) -> dict[tuple[int, int], int]:
-            out: dict[tuple[int, int], int] = {}
+        def assign(
+            kind: str, out: dict[tuple[int, int], int]
+        ) -> dict[tuple[int, int], int]:
             for unit in ordered:
+                if unit in out:
+                    continue
                 low, high, team, _ = drops[unit[0]]
                 for i in in_round:
                     arrival = feed_new[i]
@@ -1300,8 +1308,17 @@ class SecondFeaturePromoter:
                     used.add(i)
             return out
 
-        assigned = assign("elimination")
         highlighted = assign_nearest("highlight")
+        entries = {
+            (feed_new[i].sec, feed_new[i].row): i
+            for i in in_round if feed_new[i].kind == "elimination"
+        }
+        marked = {
+            unit: entries[place] for unit, i in highlighted.items()
+            if (place := (feed_new[i].sec, feed_new[i].row)) in entries
+        }
+        used.update(marked.values())
+        assigned = assign("elimination", marked)
         inside = [i for i in in_round if feed_new[i].sec <= item.end.time_sec]
         phantom = [i for i in inside if i not in used]
         eliminations = [i for i in inside if feed_new[i].kind == "elimination"]

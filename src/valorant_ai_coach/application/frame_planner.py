@@ -183,14 +183,21 @@ class FramePlanner:
 
     @staticmethod
     def _moment(event: Mapping[str, Any]) -> float:
-        """The Event's time; of a death, the kill feed's frame unless it came much later."""
+        """The Event's time; of a death, a moment at which it has surely happened.
+
+        That is the kill feed's frame unless it came much later. A death dated by the
+        top bar carries the whole second in which the lower count was read, and the
+        player may still live at its start: its end is taken.
+        """
         time_sec = float(event["time_sec"])
-        feed = ((event.get("attributes") or {}).get("evidence_provenance") or {}).get("feed_sec")
-        if (
-            event["type"] == "player_death" and feed is not None
-            and 0 <= float(feed) - time_sec <= _MAX_FEED_DELAY_SEC
-        ):
+        if event["type"] != "player_death":
+            return time_sec
+        evidence = (event.get("attributes") or {}).get("evidence_provenance") or {}
+        feed = evidence.get("feed_sec")
+        if feed is not None and 0 <= float(feed) - time_sec <= _MAX_FEED_DELAY_SEC:
             return float(feed)
+        if evidence.get("elimination_sec") == time_sec:
+            return time_sec + 1.0
         return time_sec
 
     @classmethod
