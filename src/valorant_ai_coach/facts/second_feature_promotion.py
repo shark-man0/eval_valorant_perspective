@@ -1255,10 +1255,12 @@ class SecondFeaturePromoter:
                         arrival.kind == kind and arrival.victim_team == team
                         and low - window <= arrival.sec <= high + window
                     ):
-                        # Drops are whole seconds. On a tie the earlier drop: the
-                        # entry shows after the elimination, not before it.
+                        # Drops are whole seconds, and at ``low`` the count was still
+                        # the old one: the elimination came after it. On a tie the
+                        # earlier drop, since the entry shows after its elimination.
                         second = int(arrival.sec)
-                        pairs.append((max(low - second, second - high, 0), rank, i, unit))
+                        away = max(low + 1 - second, second - high, 0)
+                        pairs.append((away, rank, i, unit))
             out: dict[tuple[int, int], int] = {}
             for _, _, i, unit in sorted(pairs):
                 if unit not in out and i not in used:

@@ -495,6 +495,26 @@ def test_the_highlight_goes_to_the_elimination_closest_in_time():
         (30.0, False), (33.0, True)]
 
 
+def test_a_highlight_before_the_count_fell_stays_with_the_earlier_elimination():
+    def bar(second: int) -> tuple[int, int]:
+        if second < 30:
+            return (5, 5)
+        if second < 32:
+            return (5, 4)
+        if second < 46:
+            return (5, 3)
+        return (4, 3) if second < 66 else (5, 5)
+
+    own = FeedKill("ally", "enemy", "Sage", True, False)
+    feature_records = records(140, bar)
+    # Read one second late, while the next elimination has not happened yet.
+    feature_records[31] = observation(31, bar=(5, 4), feed=(own,))
+    result, _ = augment(two_rounds_bundle(), feature_records)
+    kills = [e for e in result.rounds[0].events if e["type"] == "kill"]
+    assert [(k["time_sec"], k["actor"] == "player") for k in kills] == [
+        (30.0, True), (32.0, False)]
+
+
 def test_an_ally_entry_read_twice_without_the_frame_names_a_teammate():
     def bar(second: int) -> tuple[int, int]:
         if second < 30:
@@ -1206,6 +1226,8 @@ def test_a_feed_read_without_the_local_players_frame_stops_the_evaluation(tmp_pa
                  "second_features_path": features}
     with pytest.raises(TimelineEvaluationError, match="--feed"):
         run(output=tmp_path / "stopped", **arguments)
+    with pytest.raises(TimelineEvaluationError, match="ファイルがありません"):
+        run(output=tmp_path / "stopped", feed_path=tmp_path / "none.jsonl", **arguments)
     reread = tmp_path / "feed.jsonl"
     reread.write_text(json.dumps({**row, "feed_reader": "kill_feed_v3"}), encoding="utf-8")
     run(output=tmp_path / "out", feed_path=reread, **arguments)

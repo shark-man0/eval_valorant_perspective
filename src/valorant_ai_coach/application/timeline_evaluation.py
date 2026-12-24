@@ -1723,6 +1723,8 @@ def run(
     features = None
     reserve_readings = None
     if second_features_path is not None:
+        if feed_path is not None and not feed_path.exists():
+            raise TimelineEvaluationError("--feed で指定したファイルがありません")
         records = load_records(second_features_path, ammo_path, feed_path)
         features = (records, records_source_sha256(second_features_path))
         # Without the local player's frame no kill is known to be the recorder's or a
