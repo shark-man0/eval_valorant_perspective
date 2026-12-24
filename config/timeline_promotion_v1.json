@@ -52,6 +52,7 @@
     "kill_confidence": 0.85,
     "feed_match_window_sec": 3.0,
     "feed_repeat_sec": 2.0,
+    "feed_entry_sec": 5.0,
     "spike_clear_score": 0.9,
     "spike_carried_confidence": 0.85,
     "spike_absent_confidence": 0.8,
