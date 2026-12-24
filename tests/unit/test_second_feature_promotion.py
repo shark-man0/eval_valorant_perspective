@@ -784,6 +784,73 @@ def test_keyframe_ammo_fills_unread_timeline_seconds_in_the_recorders_hud_only()
     assert _shots(result) == []
 
 
+def _with_ammo(readings: dict[int, tuple[int, int | None]], agent: str = "Sova",
+               ) -> list[SecondRecord]:
+    """Feature records whose keyframes (second + 0.4) also read the ammo."""
+    out = records(140, lambda s: (5, 5))
+    for second, (magazine, reserve) in readings.items():
+        out[second] = replace(observation(second, agent=agent), magazine=magazine, reserve=reserve)
+    return out
+
+
+def _infer(bundle: dict[str, Any], *seconds: int, life: str = "ALIVE") -> dict[str, Any]:
+    for second in seconds:
+        row = bundle["seconds"][second]
+        row["life_state"].update(value=life, status="INFERRED")
+        row["camera_state"].update(status="INFERRED")
+    return bundle
+
+
+def test_a_burst_over_inferred_seconds_counts_when_the_own_hud_is_read():
+    # Seen in a real burst: the timeline observed only some of its seconds directly.
+    burst = {90: (25, 50), 91: (21, 50), 92: (17, 50), 93: (12, 50), 94: (7, 50)}
+    result, report = augment(_infer(_ammo_bundle({}), 90, 91, 93), _with_ammo(burst))
+    assert [(s["time_sec"], s["attributes"]["rounds_fired"]) for s in _shots(result)] == [
+        (91.0, 4), (92.0, 4), (93.0, 5), (94.0, 5)]
+    assert report.counts["ammo_seconds_confirmed_by_own_hud"] == 3
+    # A teammate's HUD, or a life state that is not ALIVE, confirms nothing.
+    result, _ = augment(_infer(_ammo_bundle({}), 90, 91, 92, 93, 94), _with_ammo(burst, "Jett"))
+    assert _shots(result) == []
+    dead = _infer(_ammo_bundle({}), 90, 91, 92, 93, 94, life="UNKNOWN")
+    assert _shots(augment(dead, _with_ammo(burst))[0]) == []
+    # Without a keyframe HUD the inferred second still separates the readings.
+    unread = _with_ammo({})
+    unread[91] = replace(unread[91], observation=replace(
+        unread[91].observation, hud_present=False, viewed_agent=None))
+    timeline = _infer(_ammo_bundle({90: (25, 50), 92: (17, 50)}), 91)
+    assert _shots(augment(timeline, unread)[0]) == []
+
+
+def test_a_reload_or_switch_over_inferred_seconds_is_still_no_shot():
+    changes = {90: (20, 50), 91: (25, 45), 93: (12, 36), 94: (12, 36)}
+    result, report = augment(_infer(_ammo_bundle({}), 90, 91, 93), _with_ammo(changes))
+    assert _shots(result) == []
+    assert report.counts["ammo_reload"] == 1 and report.counts["ammo_weapon_switch"] == 1
+
+
+def test_rounds_fired_between_the_two_samples_of_the_last_live_second():
+    # The timeline sampled second 91 before the shot, the keyframe after it; then death.
+    timeline = {90: (25, 32), 91: (25, 32)}
+    result, report = augment(_ammo_bundle(timeline), _with_ammo({91: (24, 32)}))
+    (shot,) = _shots(result)
+    assert (shot["time_sec"], shot["attributes"]["magazine"]) == (91.0, [25, 24])
+    assert shot["attributes"]["ammo_sources"] == ["timeline", "features"]
+    assert report.counts["ammo_drops_within_second"] == 1
+
+
+@pytest.mark.parametrize("keyframes", [
+    {91: (24, None)},  # reserve unread: maybe another weapon
+    {91: (12, 36)},  # another reserve: a switch
+    {91: (25, 32)},  # no change
+    {91: (24, 32), 92: (25, 32)},  # the next second shows the round again: a misread
+])
+def test_a_keyframe_that_does_not_show_firing_leaves_the_timeline_reading(keyframes):
+    result, report = augment(
+        _ammo_bundle({90: (25, 32), 91: (25, 32)}), _with_ammo(keyframes))
+    assert _shots(result) == []
+    assert report.counts["ammo_drops_within_second"] == 0
+
+
 def test_a_revive_needs_the_top_bar_to_explain_live_own_view_after_a_death():
     from valorant_ai_coach.facts.timeline_promotion import verify_promotion
 

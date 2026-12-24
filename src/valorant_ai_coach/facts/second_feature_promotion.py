@@ -1332,6 +1332,30 @@ class SecondFeaturePromoter:
         reserve = single("ammo_reserve")
         return magazine[0], None if reserve is None else reserve[0], magazine[1]
 
+    @staticmethod
+    def _own_inferred(row: SecondView | None) -> bool:
+        """The recorder's own live view, at least one part of it only inferred."""
+        return (
+            row is not None and row.camera_value == "SELF" and row.life_value == "ALIVE"
+            and row.camera_status in _KNOWN and row.life_status in _KNOWN
+        )
+
+    def _fired_within_second(
+        self, reading: tuple[int, int | None, str], keyframe: tuple[int, int | None],
+        second: int,
+    ) -> bool:
+        """The keyframe shows fewer rounds than the timeline's sample of the same second.
+
+        With the same reserve read in both it is the same weapon and no reload, so the
+        lower count is the later one: rounds were fired in between. A next second that
+        shows more rounds with that reserve contradicts it (a misread).
+        """
+        magazine, reserve = keyframe
+        if reserve is None or reserve != reading[1] or magazine >= reading[0]:
+            return False
+        after = self._ammo_by_second.get(second + 1)
+        return after is None or after[1] != reserve or after[0] <= magazine
+
     def _weapon_at(self, row: SecondView | None) -> str | None:
         if row is None:
             return None
@@ -1382,15 +1406,25 @@ class SecondFeaturePromoter:
                 obs is not None and obs.hud_present and obs.viewed_agent is not None
                 and agent is not None and obs.viewed_agent != agent
             )
+            if not own and self._own_inferred(row) and self._own_hud(obs, agent):
+                # The timeline only inferred this second from its neighbours; the
+                # recorder's own HUD read on the second's keyframe confirms it.
+                own = True
+                report.counts["ammo_seconds_confirmed_by_own_hud"] += 1
             capacity = self._magazine_size(view, second) if own else None
             reading = self._ammo_reading(row) if own else None
             source = "timeline"
-            if reading is None and own and self._own_hud(obs, agent) \
-                    and second in self._ammo_by_second:
+            keyframe = self._ammo_by_second.get(second) \
+                if own and self._own_hud(obs, agent) else None
+            if keyframe is not None and (
+                reading is None or self._fired_within_second(reading, keyframe, second)
+            ):
                 # The same #169 reader on the second's keyframe fills seconds the
-                # timeline did not read, in the recorder's own HUD only.
-                magazine, reserve = self._ammo_by_second[second]
-                reading = (magazine, reserve, self._refs.get(second, ""))
+                # timeline did not read, in the recorder's own HUD only, and shows
+                # rounds fired between the two samples of one second.
+                if reading is not None:
+                    report.counts["ammo_drops_within_second"] += 1
+                reading = (*keyframe, self._refs.get(second, ""))
                 source = "features"
             if reading is not None and capacity is not None and reading[0] > capacity:
                 # More rounds than the named weapon holds: the count was misread.
