@@ -96,6 +96,8 @@ def main() -> int:
     parser.add_argument("--seconds", type=int, default=8)
     parser.add_argument("--source", type=Path, default=Path(__file__).resolve().parents[2] / "src")
     args = parser.parse_args()
+    if not (args.source / "valorant_ai_coach").is_dir():
+        parser.error(f"--source has no valorant_ai_coach folder: {args.source}")
     sys.path.insert(0, str(args.source.resolve()))
     from valorant_ai_coach.bootstrap import build_services
     from valorant_ai_coach.diagnostics.runtime_timing import RuntimeTimingCollector
