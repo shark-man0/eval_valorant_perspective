@@ -126,12 +126,13 @@ def test_trace_adapter_keeps_unknowns_confidence_and_package_order() -> None:
     pack_root = Path(
         os.environ.get(
             "VALORANT_E2E_VALIDATION_PACK",
-            str(Path(__file__).resolve().parents[3] / "valorant_e2e_validation_pack_v3"),
+            str(
+                Path(__file__).resolve().parents[2]
+                / "ValorantData/valorant_e2e_validation_pack_v3"
+            ),
         )
     )
     evaluator_dir = pack_root / "tests"
-    if not evaluator_dir.is_dir():
-        pytest.skip("sibling E2E validation pack is not present")
     sys.path.insert(0, str(evaluator_dir))
     from reference_evaluator import evaluate
 
