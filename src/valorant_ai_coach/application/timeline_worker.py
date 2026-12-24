@@ -22,6 +22,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from valorant_ai_coach.parallel import default_workers
 from valorant_ai_coach.resources import map_worker_root
 from valorant_ai_coach.temporal.media_tools import ENVIRONMENT, media_tool, stop_decoders
 
@@ -124,7 +125,7 @@ def run_request(request: dict[str, Any], progress: Callable[[str, float], None])
     )
     from valorant_ai_coach.facts.timeline_promotion import PromotionPolicy, TimelinePromoter
     from valorant_ai_coach.knowledge import second_features
-    from valorant_ai_coach.temporal import display_measurements, independent_evaluation
+    from valorant_ai_coach.temporal import independent_evaluation
     from valorant_ai_coach.temporal.lean_bundle import load_lean_bundle
     from valorant_ai_coach.temporal.replay import (
         file_sha,
@@ -191,7 +192,7 @@ def run_request(request: dict[str, Any], progress: Callable[[str, float], None])
     if not features.exists():
         second_features.extract(
             video, source_id, source_sha256, features, cache=cache, ffmpeg=ffmpeg,
-            ffprobe=ffprobe, workers=display_measurements.default_workers(),
+            ffprobe=ffprobe, workers=default_workers(),
             progress=lambda share: progress("second_features", share),
         )
 

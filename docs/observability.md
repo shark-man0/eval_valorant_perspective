@@ -25,6 +25,10 @@ The runner records these phases when present:
 
 Some phases are nested, so phase durations are not additive. For example, frame extraction occurs inside HUD processing, and rule/coach processing occurs inside round analysis.
 
+Stage times (`diagnostics/runtime_timing.py`) are added up over the threads that read frames side by side, so their sum can exceed the elapsed time.
+
+`scripts/diagnostics/benchmark_long_video.py` times the HUD analysis on a made-up recording and prints a digest of the result. Run it with two versions of the code on the same computer: equal digests mean that only the speed changed. It says nothing about accuracy on real recordings.
+
 Example:
 
 ```bash

@@ -26,6 +26,7 @@ from valorant_ai_coach.facts import FactBuilder
 from valorant_ai_coach.hud import HudAnalyzer, MockHudAnalyzer, RealHudAnalyzer
 from valorant_ai_coach.models import RoleResolver
 from valorant_ai_coach.non_video.features import NonVideoFeatures
+from valorant_ai_coach.parallel import default_workers
 from valorant_ai_coach.resources import executable_path, resource_path, resource_root
 from valorant_ai_coach.rounds import RoundPackageBuilder
 from valorant_ai_coach.rules import (
@@ -145,6 +146,7 @@ def build_services(
                 Path(selected.scene_reference_profile_path).expanduser()
                 if selected.scene_reference_profile_path else None
             ),
+            frame_workers=default_workers(),
         )
         if selected.hud_template_profile_path.strip() and real_hud.template_profile is None:
             raise ValueError("選択したHUD参照画像設定を読み込めませんでした")
@@ -178,7 +180,8 @@ def build_services(
             video=video,
             analyzer=real_hud,
             visual_analyzer=RealVisualAnalyzer(
-                event_contract, profile=visual_profile, semantic=semantic
+                event_contract, profile=visual_profile, semantic=semantic,
+                frame_workers=default_workers(),
             ),
             package_builder=RoundPackageBuilder(contract=event_contract, validator=validator),
             validator=validator,

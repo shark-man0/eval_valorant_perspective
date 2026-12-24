@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import math
 from collections.abc import Callable, Sequence
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Event
@@ -155,6 +155,32 @@ class HudVideoProcessor:
         native_lifecycle_options: NativeLifecycleOptions | None = None,
         boundary_mode: str = "strict",
         practical_lifecycle: PracticalLifecycleAnalysis | None = None,
+    ) -> HudVideoProcessingResult:
+        # The final analysis contains every frame of pass A again.
+        keep_readings = getattr(self.analyzer, "keep_readings", None)
+        with keep_readings() if callable(keep_readings) else nullcontext():
+            return self._process(
+                metadata=metadata, match_id=match_id, output_dir=output_dir,
+                cancel_event=cancel_event, progress_cb=progress_cb,
+                require_detected_rounds=require_detected_rounds,
+                native_lifecycle=native_lifecycle,
+                native_lifecycle_options=native_lifecycle_options,
+                boundary_mode=boundary_mode, practical_lifecycle=practical_lifecycle,
+            )
+
+    def _process(
+        self,
+        *,
+        metadata: VideoMetadata,
+        match_id: str,
+        output_dir: Path,
+        cancel_event: Event | None,
+        progress_cb: Callable[[float, str], None] | None,
+        require_detected_rounds: bool,
+        native_lifecycle: NativeLifecycleAnalysis | None,
+        native_lifecycle_options: NativeLifecycleOptions | None,
+        boundary_mode: str,
+        practical_lifecycle: PracticalLifecycleAnalysis | None,
     ) -> HudVideoProcessingResult:
         practical_state = self._practical_boundaries(
             metadata, boundary_mode, practical_lifecycle,

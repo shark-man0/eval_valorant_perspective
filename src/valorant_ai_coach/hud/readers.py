@@ -180,9 +180,13 @@ class OpenCvHudFeatureReader:
         *,
         times: Sequence[float] | None = None,
         cancel_event: Event | None = None,
+        measured: Sequence[FrameFeatureObservation] | None = None,
     ) -> tuple[FrameFeatureObservation, ...]:
-        initial: list[FrameFeatureObservation] = []
-        for index, frame in enumerate(frames):
+        """``measured`` holds the result of ``observe`` for every frame, if already known."""
+        initial = [] if measured is None else list(measured)
+        if measured is not None and len(initial) != len(frames):
+            raise ValueError("One measured observation per frame required")
+        for index, frame in enumerate(frames if measured is None else ()):
             if cancel_event is not None and cancel_event.is_set():
                 raise InterruptedError("HUD frame analysis was cancelled")
             initial.append(
