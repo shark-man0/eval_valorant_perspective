@@ -223,7 +223,10 @@ def test_backend_history_and_presentation_read_same_saved_aggregation(
     assert len(view.match_aggregation["evaluations"]) == len(view.evaluations)
     rendered = format_match_summary(view.match_aggregation, view.match_aggregation_error)
     assert "Match集計:" in rendered and "Rule別" in rendered
-    assert "完全性: unverifiable" in rendered
+    assert "ラウンドのそろい具合: 欠けは見つかっていません" in rendered
+    assert "unverifiable" not in rendered
+    assert not any(row["evaluation_id"] in rendered
+                   for row in view.match_aggregation["evaluations"])
 
 
 def test_summary_on_failure_does_not_echo_private_error_content() -> None:

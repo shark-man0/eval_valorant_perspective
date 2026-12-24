@@ -111,6 +111,8 @@ class VideoMetadata:
     audio_tracks: tuple[AudioTrackMetadata, ...] = ()
     video_start_sec: float = 0.0
     video_duration_sec: float | None = None
+    # First timestamp of the whole file. Players count their position from here.
+    container_start_sec: float = 0.0
 
     @property
     def presentation_end_sec(self) -> float:
@@ -155,6 +157,14 @@ def _positive_number(value: Any) -> float:
     except (ValueError, ZeroDivisionError, TypeError, OverflowError):
         return 0.0
     return parsed if math.isfinite(parsed) and parsed > 0 else 0.0
+
+
+def _finite_number(value: Any) -> float:
+    try:
+        parsed = float(value)
+    except (ValueError, TypeError, OverflowError):
+        return 0.0
+    return parsed if math.isfinite(parsed) else 0.0
 
 
 def _audio_track(stream: dict[str, Any], fallback_index: int) -> AudioTrackMetadata:
@@ -358,7 +368,7 @@ class VideoService:
             "error",
             "-show_entries",
             (
-                "format=duration,size:"
+                "format=start_time,duration,size:"
                 "stream=index,codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate,"
                 "start_time,duration:"
                 "stream_disposition=default:stream_tags=language,title"
@@ -426,6 +436,7 @@ class VideoService:
             audio_tracks=audio_tracks,
             video_start_sec=_positive_number(video_stream.get("start_time")),
             video_duration_sec=_positive_number(video_stream.get("duration")) or None,
+            container_start_sec=_finite_number(format_info.get("start_time")),
         )
 
     def extract_frames(

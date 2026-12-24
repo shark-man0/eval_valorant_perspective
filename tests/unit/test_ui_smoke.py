@@ -542,7 +542,8 @@ def test_real_main_window_renders_results_filters_evidence_and_page_transition(
         if card is not None
         for label in card.findChildren(QLabel)
     )
-    assert "使用したfact: F-SAFE-1" in scored_text
+    assert "使った事実: 1件" in scored_text
+    assert "F-SAFE-1" not in scored_text
     assert "該当時刻: 00:30" in scored_text
     assert any(card is not None and card.findChildren(QPushButton) for card in cards)
 
@@ -553,7 +554,8 @@ def test_real_main_window_renders_results_filters_evidence_and_page_transition(
     unscored_text = "\n".join(label.text() for label in unscored_card.findChildren(QLabel))
     assert "UNSCORED" in unscored_text
     assert "必要な視覚情報が不足しています" in unscored_text
-    assert "insufficient_visual_evidence" in unscored_text
+    assert "画面の映像から十分に読み取れませんでした" in unscored_text
+    assert "insufficient_visual_evidence" not in unscored_text
     assert not any(
         button.text() == "根拠クリップを再生"
         for button in unscored_card.findChildren(QPushButton)

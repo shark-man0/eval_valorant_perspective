@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (  # noqa: E402
     QWidget,
 )
 
-from valorant_ai_coach.ui.contracts import EvaluationView  # noqa: E402
+from valorant_ai_coach.ui.contracts import EvaluationView, SourceJump  # noqa: E402
 from valorant_ai_coach.ui.main_window import MainWindow  # noqa: E402
 
 
@@ -45,6 +45,7 @@ def evaluation(label: str, evaluation_id: str, **overrides: object) -> Evaluatio
         "needs_review": False,
         "unscored_reason_code": "low_confidence" if label == "unscored" else None,
         "fact_refs": ("F010", "F011") if label != "unscored" else (),
+        "fact_names": ("武器",) if label != "unscored" else (),
         "time_range": (30.0, 31.5) if label != "unscored" else None,
     }
     values.update(overrides)
@@ -82,6 +83,7 @@ class Harness:
         self.category_filter.addItem("すべてのカテゴリ", "all")
         self.round_filter = QComboBox()
         self.round_filter.addItem("すべてのラウンド", -1)
+        self.source_moments: list[float] = []
         self.current_evaluations: tuple[EvaluationView, ...] = (
             evaluation("good", "g1", clip_path="/clips/g1.mp4"),
             evaluation("improve", "i1"),
@@ -90,6 +92,9 @@ class Harness:
 
     def _play_clip(self, _path: str) -> None:
         return None
+
+    def _play_source_at(self, time_sec: float) -> None:
+        self.source_moments.append(time_sec)
 
 
 @pytest.fixture
@@ -127,14 +132,16 @@ def test_unscored_filter_shows_only_unscored_with_missing_information(window: Ha
     (text,) = card_texts(window)
     assert "UNSCORED" in text
     assert "不足A" in text
-    assert "low_confidence" in text
+    assert "採点しなかった理由: 読み取りの信頼度が足りませんでした" in text
+    assert "low_confidence" not in text
 
 
 def test_card_shows_time_range_facts_and_clip_status(window: Harness) -> None:
     select_label(window, "good")
     (text,) = card_texts(window)
     assert "該当時刻: 00:30–00:32（30.0–31.5秒）" in text
-    assert "使用したfact: F010, F011" in text
+    assert "使った事実: 武器" in text
+    assert "F010" not in text
     assert "クリップあり" in text
     select_label(window, "improve")
     (text,) = card_texts(window)
@@ -150,6 +157,23 @@ def test_clip_button_exists_only_when_a_clip_is_stored(window: Harness) -> None:
     assert buttons("good") == 1
     assert buttons("improve") == 0
     assert buttons("unscored") == 0
+
+
+def test_the_source_button_is_separate_from_the_clip_and_passes_the_stored_time(
+    window: Harness,
+) -> None:
+    window.current_evaluations = (
+        evaluation(
+            "good", "g1", clip_path="/clips/g1.mp4",
+            source_jumps=(SourceJump("元動画で根拠の場面を見る（00:30）", 30.123456),),
+        ),
+    )
+    select_label(window, "good")
+    card = window.cards_layout.itemAt(0).widget()
+    buttons = {button.text(): button for button in card.findChildren(QPushButton)}
+    assert set(buttons) == {"根拠クリップを再生", "元動画で根拠の場面を見る（00:30）"}
+    buttons["元動画で根拠の場面を見る（00:30）"].click()
+    assert window.source_moments == [30.123456]
 
 
 def test_no_match_shows_the_empty_message(window: Harness) -> None:
