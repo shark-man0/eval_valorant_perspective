@@ -116,63 +116,90 @@ class FeedArrival:
 _OTHER_TEAM = {"ally": "enemy", "enemy": "ally"}
 
 
-def _arrivals(
-    series: Sequence[Observation], keys: Any, repeat_sec: float,
-) -> list[tuple[float, Any, int]]:
-    """(sec, key, row) of each new entry: the last entries of a key in a read whose
-    count exceeds the most seen in the previous ``repeat_sec`` seconds (new entries
-    are added at the bottom of the feed)."""
-    out: list[tuple[float, Any, int]] = []
-    history: list[tuple[float, Counter[Any]]] = []
+# An entry leaves the feed this long after it appeared, whatever was read in between
+# (measured at 60 fps on development recordings).
+FEED_ENTRY_SEC = 5.05
+# An entry slides in and its weapon icon is drawn last: once the icon is read, the entry
+# is at least this old.
+_ENTRY_DRAWN_SEC = 0.1
+
+
+@dataclass(slots=True)
+class _FeedEntry:
+    """One entry of the feed, followed over the reads it is shown in."""
+
+    sec: float  # the read it first appears in, and its row there
+    row: int
+    drawn: bool = False  # the weapon icon was already there in that read
+    own_killer: bool = False  # the local player's frame was read in any of them
+    own_victim: bool = False
+
+    def age(self, sec: float) -> float:
+        """The least time the entry has been shown at ``sec``."""
+        return sec - self.sec + (_ENTRY_DRAWN_SEC if self.drawn else 0.0)
+
+
+def _killer_team(kill: FeedKill) -> str:
+    return "ally" if kill.recorder_killer else kill.killer_team
+
+
+def _follow_entries(series: Sequence[Observation], team: str, entry_sec: float,
+                    ) -> list[_FeedEntry]:
+    """The feed's entries of one killer team.
+
+    New entries are added at the bottom and every entry leaves ``entry_sec`` after it
+    appeared. So the entries on screen are known without comparing reads: more rows
+    than those are new entries, and the rows, from the bottom up, are the entries from
+    the newest back. A read with fewer rows than entries that must still be shown lost
+    a row, and does not say which: its frames mark nobody.
+    """
+    entries: list[_FeedEntry] = []
     for obs in series:
-        if obs.feed is None:
+        rows = [row for row, kill in enumerate(obs.feed or ()) if _killer_team(kill) == team]
+        if not rows:
             continue
-        history = [(t, c) for t, c in history if obs.sec - t <= repeat_sec]
-        rows: dict[Any, list[int]] = {}
-        for row, kill in enumerate(obs.feed):
-            for key in keys(kill):
-                rows.setdefault(key, []).append(row)
-        for key, positions in sorted(rows.items(), key=lambda kv: str(kv[0])):
-            before = max((c[key] for _, c in history), default=0)
-            new = len(positions) - before
-            if new > 0:
-                out.extend((obs.sec, key, row) for row in positions[-new:])
-        history.append((obs.sec, Counter({key: len(p) for key, p in rows.items()})))
-    return out
+        assert obs.feed is not None
+        shown = [entry for entry in entries if entry.age(obs.sec) <= entry_sec]
+        if (new := len(rows) - len(shown)) > 0:
+            added = [_FeedEntry(obs.sec, row, obs.feed[row].weapon_px is not None)
+                     for row in rows[-new:]]
+            entries.extend(added)
+            shown.extend(added)
+        # An entry may have appeared up to a sample second before its first read.
+        certain = sum(obs.sec - entry.sec <= entry_sec - 1 for entry in shown)
+        if certain > len(rows):
+            continue
+        for entry, row in zip(reversed(shown), reversed(rows), strict=False):
+            kill = obs.feed[row]
+            if kill.recorder_killer != kill.recorder_victim:
+                entry.own_killer |= kill.recorder_killer
+                # No teammate's kill has the recorder as its victim.
+                entry.own_victim |= kill.recorder_victim and team == "enemy"
+    return entries
 
 
 def feed_arrivals(
     series: Sequence[Observation], repeat_sec: float = FEED_REPEAT_SEC,
+    entry_sec: float = FEED_ENTRY_SEC,
 ) -> list[FeedArrival]:
-    """New kill-feed entries, counted by multiplicity.
+    """New kill-feed entries, followed over time (``_follow_entries``).
 
-    Entries persist in the feed for several seconds, drop out of single reads, and
-    the victim's team colour, the victim name and the own-player highlight flicker
-    from read to read. So an entry is keyed by its killer's team only (the
-    highlight fixes the recorder's side to ``ally``), and an arrival is counted when
-    the number of entries with that key in a read exceeds the most seen in any read
-    of the previous ``repeat_sec`` seconds. Highlights are counted the same way in a
-    stream of their own.
+    Entries drop out of single reads, and the victim's team colour, the victim name and
+    the own-player highlight flicker from read to read. So an entry is keyed by its
+    killer's team only (the highlight fixes the recorder's side to ``ally``). An entry
+    is the recorder's when any read of it carries the highlight, and its highlight
+    arrival is dated where the entry first appears: the frame may be read seconds later.
+    ``unframed`` compares an entry's first two reads, at most ``repeat_sec`` apart.
     """
 
-    def killer(kill: FeedKill) -> list[str]:
-        team = "ally" if kill.recorder_killer else kill.killer_team
-        return [team] if team in _OTHER_TEAM else []
-
-    def highlight(kill: FeedKill) -> list[str]:
-        if kill.recorder_victim and not kill.recorder_killer:
-            return ["victim"]
-        if kill.recorder_killer and not kill.recorder_victim:
-            return ["killer"]
-        return []
-
+    followed = [(team, entry) for team in sorted(_OTHER_TEAM)
+                for entry in _follow_entries(series, team, entry_sec)]
     reads = [obs for obs in series if obs.feed is not None]
     index = {obs.sec: i for i, obs in enumerate(reads)}
-    eliminations = _arrivals(series, killer, repeat_sec)
-    ally_arrivals = {sec for sec, team, _ in eliminations if team == "ally"}
+    ally_arrivals = {entry.sec for team, entry in followed if team == "ally"}
 
     def ally_rows(obs: Observation) -> list[int]:
-        return [row for row, kill in enumerate(obs.feed or ()) if killer(kill) == ["ally"]]
+        return [row for row, kill in enumerate(obs.feed or ()) if _killer_team(kill) == "ally"]
 
     def unframed(sec: float, team: str, row: int) -> bool:
         """The new ally entry and the same entry in the next read (within
@@ -198,17 +225,19 @@ def feed_arrivals(
         feed = reads[index[sec]].feed
         return None if feed is None else feed[row].weapon_px
 
-    out = [
-        FeedArrival(sec, "elimination", team, _OTHER_TEAM[team],
-                    unframed=unframed(sec, team, row), row=row, weapon_px=weapon(sec, row))
-        for sec, team, row in eliminations
-    ]
-    for sec, side, row in _arrivals(series, highlight, repeat_sec):
+    out = []
+    for team, entry in followed:
+        own = entry.own_killer or entry.own_victim
         out.append(FeedArrival(
-            sec, "highlight", "enemy" if side == "victim" else "ally",
-            "ally" if side == "victim" else "enemy",
-            recorder_killer=side == "killer", recorder_victim=side == "victim", row=row,
-        ))
+            entry.sec, "elimination", team, _OTHER_TEAM[team],
+            unframed=not own and unframed(entry.sec, team, entry.row), row=entry.row,
+            weapon_px=weapon(entry.sec, entry.row)))
+        if entry.own_killer != entry.own_victim:
+            out.append(FeedArrival(
+                entry.sec, "highlight", "enemy" if entry.own_victim else "ally",
+                "ally" if entry.own_victim else "enemy",
+                recorder_killer=entry.own_killer, recorder_victim=entry.own_victim,
+                row=entry.row))
     return sorted(out, key=lambda a: (a.sec, a.kind, a.row))
 
 
@@ -223,6 +252,7 @@ class SecondFeaturePolicy:
     kill_confidence: float
     feed_match_window_sec: float
     feed_repeat_sec: float
+    feed_entry_sec: float
     top_bar_min_coverage: float
     death_drop_before_sec: int
     death_drop_after_sec: int
@@ -265,6 +295,7 @@ class SecondFeaturePolicy:
             kill_confidence=float(raw["kill_confidence"]),
             feed_match_window_sec=float(raw["feed_match_window_sec"]),
             feed_repeat_sec=float(raw["feed_repeat_sec"]),
+            feed_entry_sec=float(raw["feed_entry_sec"]),
             top_bar_min_coverage=float(raw["top_bar_min_coverage"]),
             death_drop_before_sec=int(raw["death_drop_before_sec"]),
             death_drop_after_sec=int(raw["death_drop_after_sec"]),
@@ -454,7 +485,8 @@ class SecondFeaturePromoter:
             row.index: row.evidence_refs for row in view.seconds if row.evidence_refs
         }
         feed_new = feed_arrivals(
-            [by_second[s] for s in sorted(by_second)], self.policy.feed_repeat_sec
+            [by_second[s] for s in sorted(by_second)], self.policy.feed_repeat_sec,
+            self.policy.feed_entry_sec,
         )
         report.counts["feed_arrivals"] = len(feed_new)
         self._feed_refs = {

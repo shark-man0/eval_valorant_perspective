@@ -442,6 +442,67 @@ def test_feed_arrivals_ignore_victim_colour_and_name_flicker_and_dropouts():
     ]
 
 
+def test_an_own_entry_that_replaces_another_is_new():
+    own = FeedKill("ally", "enemy", "Jett", True, False)
+    # The first entry is last seen at 14, an empty read, and the second one from 16.
+    series = [*(_obs(s, own) for s in range(10, 15)), _obs(15),
+              *(_obs(s, own) for s in range(16, 21)), _obs(21)]
+    arrivals = feed_arrivals(series, 2.0)
+    assert [a.sec for a in arrivals if a.recorder_killer] == [10, 16]
+    assert [a.sec for a in arrivals if a.kind == "elimination"] == [10, 16]
+
+
+def test_a_frame_read_late_belongs_to_the_entry_it_is_on():
+    plain = FeedKill("ally", "enemy", "Jett", False, False)
+    own = FeedKill("ally", "enemy", "Jett", True, False)
+    # The upper entry is the recorder's; its frame is first read under a newer entry.
+    series = [_obs(10, plain), _obs(11, plain), _obs(12, plain, plain),
+              _obs(13, own, plain), _obs(14, own, plain)]
+    arrivals = feed_arrivals(series, 2.0)
+    assert [(a.sec, a.row) for a in arrivals if a.kind == "highlight"] == [(10, 0)]
+    # An own entry whose frame was missed at first is not a teammate's.
+    assert [(a.sec, a.unframed) for a in arrivals if a.kind == "elimination"] == [
+        (10, False), (12, True)]
+
+
+def test_a_drawn_entry_is_gone_five_seconds_later():
+    mate = FeedKill("ally", "enemy", "Jett", False, False, weapon_px=60)
+    own = FeedKill("ally", "enemy", "Sage", True, False, weapon_px=60)
+    series = [*(_obs(s, mate) for s in range(10, 15)), _obs(15, own), _obs(16, own)]
+    arrivals = feed_arrivals(series, 2.0)
+    assert [(a.sec, a.unframed) for a in arrivals if a.kind == "elimination"] == [
+        (10, True), (15, False)]
+    assert [a.sec for a in arrivals if a.kind == "highlight"] == [15]
+    # First read while it slides in: the entry is still there after five seconds.
+    fresh = [_obs(10, replace(mate, weapon_px=None)), *(_obs(s, mate) for s in range(11, 16))]
+    assert [a.sec for a in feed_arrivals(fresh, 2.0)] == [10]
+
+
+def test_a_victim_frame_on_a_teammates_kill_is_ignored():
+    odd = FeedKill("ally", "ally", None, False, True)
+    plain = FeedKill("ally", "enemy", "Jett", False, False)
+    arrivals = feed_arrivals([_obs(10, plain), _obs(11, plain), _obs(12, odd)], 2.0)
+    assert [(a.kind, a.unframed) for a in arrivals] == [("elimination", True)]
+
+
+def test_an_entry_read_again_after_an_unreadable_stretch_is_not_new():
+    own = FeedKill("ally", "enemy", "Jett", True, False)
+    unreadable = [replace(_obs(s), feed=None) for s in (11, 12, 13)]
+    arrivals = feed_arrivals([_obs(10, own), *unreadable, _obs(14, own)], 2.0)
+    assert [(a.sec, a.kind) for a in arrivals] == [(10, "elimination"), (10, "highlight")]
+
+
+def test_a_read_that_lost_a_row_marks_nobody():
+    plain = FeedKill("ally", "enemy", "Jett", False, False)
+    own = FeedKill("ally", "enemy", "Jett", True, False)
+    arrivals = feed_arrivals([_obs(10, plain, plain), _obs(11, own)], 2.0)
+    assert not [a for a in arrivals if a.kind == "highlight"]
+    # Four seconds after its first read a drawn entry must still be shown.
+    drawn = replace(plain, weapon_px=60)
+    series = [_obs(10, drawn), _obs(11, drawn), _obs(12, drawn, drawn), _obs(14, own)]
+    assert not [a for a in feed_arrivals(series, 2.0) if a.kind == "highlight"]
+
+
 def _one_enemy_then_recorder_bar(second: int) -> tuple[int, int]:
     if second < 30:
         return (5, 5)

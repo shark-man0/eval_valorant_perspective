@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import atexit
 import csv
+import functools
 import gzip
 import hashlib
 import json
@@ -157,6 +158,31 @@ SUPPLEMENTS = ("camera_panel_PRIVATE.json", "spike_icon_PRIVATE.json",
                "decimal_timer_PRIVATE.json")
 
 
+# The code that turns a saved acquisition into 1-second states. A change to any of
+# these gives the cached exports a new key (``ExportRunner.cache_key``).
+EXPORT_CODE: tuple[str, ...] = (
+    "temporal", "hud", "knowledge", "maps",
+    "learning/temporal_tuning.py", "learning/tunable.py",
+)
+
+
+@functools.cache
+def export_code_digest() -> str:
+    """Digest of the modules named in ``EXPORT_CODE`` (paths and contents)."""
+    package = Path(__file__).resolve().parent.parent
+    files: list[Path] = []
+    for entry in EXPORT_CODE:
+        path = package / entry
+        files.extend(sorted(path.rglob("*.py")) if path.is_dir() else [path])
+    digest = hashlib.sha256()
+    for path in files:
+        if "__pycache__" in path.parts:
+            continue
+        digest.update(path.relative_to(package).as_posix().encode("utf-8"))
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
 class ExportRunner:
     """Re-run the timeline export from a saved acquisition (no video decoding).
 
@@ -177,19 +203,17 @@ class ExportRunner:
         return None
 
     def cache_key(self, rid: str) -> str:
-        """Digest of the supplements that change the states beyond the camera panel.
+        """Digest of the export code and of the supplements beyond the camera panel.
 
-        Empty when only the camera panel is present, so states cached before the
-        other supplements existed stay valid.
+        States exported by older code are never mixed with new ones: a change to
+        any module the export reads (``EXPORT_CODE``) gives every recording a new
+        key, and so does a new or changed supplement.
         """
-        extra = [path for name in SUPPLEMENTS[1:]
-                 if (path := self.runs / rid / name).exists()]
-        if not extra:
-            return ""
-        digest = hashlib.sha256()
-        for path in extra:
-            digest.update(path.name.encode("utf-8"))
-            digest.update(path.read_bytes())
+        digest = hashlib.sha256(export_code_digest().encode("utf-8"))
+        for name in SUPPLEMENTS[1:]:
+            if (path := self.runs / rid / name).exists():
+                digest.update(path.name.encode("utf-8"))
+                digest.update(path.read_bytes())
         return digest.hexdigest()[:12]
 
     def ready(self, rid: str) -> bool:
