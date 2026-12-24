@@ -231,12 +231,12 @@ The previous PyInstaller whole-`config/` risk (SEC-06) was resolved by the Windo
   - Mock AI mode avoids API upload
   - bounded frame selection; no raw video upload
   - `store=False`
-  - `ai/image_privacy.py` hides names in the copies sent by both paths: kill feed, combat report, buy menu, lower-left chat/voice/spectated name, small white text in the scene, and the Discord voice overlay and notification at the upper left
+  - `ai/image_privacy.py` hides names in the copies sent by both paths: kill feed, combat report, buy menu, scoreboard, lower-left chat/voice/spectated name, small white text in the scene, and the Discord voice overlay and notification at the upper left
   - an image that cannot be read or is not 16:9 is not sent
   - local evidence images and the recognisers' input are unchanged
 - Residual risk:
-  - faint names over a bright background, very small names, coloured names, overlays elsewhere, player card art and titles can remain
-  - the scoreboard and combat reports with several opponents are unverified (no sample frame)
+  - faint names over a bright background, very small names, coloured names, teammates' buy-phase cards that overlap each other or the minimap, overlays elsewhere, player card art and titles can remain
+  - checked by eye on frames of two recordings only; other resolutions, languages and HUD settings are unverified
 - Recommended follow-up:
   - make the specific image-upload surface explicit in user consent/help text
 
@@ -496,7 +496,7 @@ Resolved:
 
 ### Vision / UI owner
 
-1. Verify name hiding on the scoreboard and on combat reports with several opponents (SEC-07 residual risk).
+1. Verify name hiding with other resolutions, languages and HUD settings (SEC-07 residual risk).
 2. Keep user consent/help text explicit that selected frame images—not the raw VOD—leave the machine in real API modes.
 
 ## Residual risks

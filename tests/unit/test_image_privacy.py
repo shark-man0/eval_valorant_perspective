@@ -72,6 +72,57 @@ def test_fading_kill_feed_entry_is_hidden_too() -> None:
     assert is_same(before, after, (1535, 98, 1610, 118))  # weapon
 
 
+def draw_feed_entry(image: np.ndarray, background: tuple[int, int, int]) -> None:
+    """An own kill whose band lets the background through at the killer's end."""
+    x0, x1, top = 1480, 1900, 96
+    green, red = np.array((172, 209, 111)), np.array((87, 80, 224))
+    for x in range(x0, x1):
+        clear = np.clip((1700 - x) / 220, 0, 0.9) if x < 1764 else 0
+        colour = green if x < 1764 else red
+        image[top : top + 34, x] = colour * (1 - clear) + np.array(background) * clear
+    portraits = np.random.default_rng(1).integers(0, 255, (34, 58, 3), np.uint8)
+    image[top : top + 34, x0 : x0 + 58] = portraits
+    image[top : top + 34, 1842:1900] = portraits
+    white = (250, 250, 250)
+    cv2.putText(image, "somebody", (1550, 119), 0, 0.55, white, 1, cv2.LINE_AA)
+    cv2.putText(image, "other", (1785, 119), 0, 0.5, white, 1, cv2.LINE_AA)
+    cv2.rectangle(image, (1646, 104), (1722, 114), white, -1)  # weapon
+    cv2.rectangle(image, (1650, 114), (1662, 124), white, -1)
+
+
+@pytest.mark.parametrize("background", [(110, 0, 60), (110, 160, 150), (40, 20, 190), (60, 60, 60)])
+def test_kill_feed_does_not_depend_on_the_background(background: tuple[int, int, int]) -> None:
+    """The band is translucent: a purple, pale green or red scene shows through it."""
+    before = np.full((1080, 1920, 3), background, np.uint8)
+    draw_feed_entry(before, background)
+    after = hide_names([before])[0]
+
+    assert is_plain(after, (1548, 102, 1640, 124))
+    assert is_plain(after, (1780, 102, 1840, 124))
+    # The portraits, and the weapon up to the boundary.
+    for kept in ((1480, 96, 1532, 130), (1644, 96, 1762, 130), (1843, 96, 1900, 130)):
+        assert is_same(before, after, kept)
+    assert is_same(before, after, (300, 140, 1900, 1000))
+
+
+def test_scoreboard_hides_the_names_and_keeps_the_numbers() -> None:
+    before = np.full((1080, 1920, 3), 90, np.uint8)
+    before[312:760, 572:1348] = 50
+    before[340:510, 572:1348] = (90, 110, 60)
+    before[570:738, 572:1348] = (60, 50, 110)
+    for y in (338, 739):
+        before[y : y + 1, 572:1348] = 170
+    rows = [*range(357, 510, 34), *range(587, 738, 34)]
+    for y in rows:
+        for x, text in ((643, "somebody"), (858, "4 / 7"), (1225, "3,150")):
+            cv2.putText(before, text, (x, y + 6), 0, 0.55, (250, 250, 250), 1, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    for y in rows:
+        assert is_plain(after, (642, y - 12, 836, y + 12))
+        assert is_same(before, after, (842, y - 12, 1340, y + 12))
+
+
 def test_combat_report_keeps_the_damage() -> None:
     before = frame("r2_death_ui_148.000s.jpg")
     after = hide_names([before])[0]

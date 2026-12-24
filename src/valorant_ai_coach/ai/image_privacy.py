@@ -8,11 +8,11 @@ Hidden (positions are the game's at 1920x1080, scaled to the image):
 
 * the kill feed: everything between the two portraits except the weapon and its icons;
 * the combat report: the killer's name and the names under the weapons;
-* the buy menu: the name on each player's card;
+* the buy menu and the scoreboard: the players' names;
 * the lower left: chat, voice, the spectated player's name;
 * the Discord overlay at its default place: voice members and the notification;
 * any other line of small white text outside the game's own text, such as the names over
-  teammates' heads and the scoreboard.
+  teammates' heads and on their cards in the buy phase.
 
 This lowers what leaves the computer; it does not make an image anonymous. Text is found
 by its shape, so a name that is faint, coloured or over a white background can stay, and an
@@ -49,7 +49,10 @@ _FILL = (96, 96, 96)
 _FEED_LEFT, _FEED_TOP, _FEED_ROWS, _FEED_PITCH, _FEED_HEIGHT = 1200, 96, 6, 39.6, 34
 _FEED_VICTIM_PORTRAIT = 1842
 _FEED_PRESENT = (1740, 1815)  # inside the victim's name, whatever its length
-_FEED_KILLER_PORTRAIT = 70
+_FEED_KILLER_PORTRAIT = 50  # at least
+_FEED_BOUNDARY = (1560, 1826)  # where the killer's colour can meet the victim's
+_FEED_BOUNDARY_LEAST = 0.75
+_FEED_WEAPON_REACH, _FEED_NAME_REACH = 230, 200
 
 _REPORT = (1510, 325, 1900, 760)
 _REPORT_NAMES = (1590, 1800)  # columns of the names; the damage stands on both sides
@@ -69,6 +72,9 @@ _LOWER_LEFT = (0, 660, 520, 1050)
 _CHAT_TOP = 885
 _SPECTATE_HINT = (100, 853, 280, 880)  # "switch player": the game's own text
 _BUY_PHASE_WORDS = (770, 178, 1150, 238)
+_SCOREBOARD = (572, 312, 1348, 760)
+_SCOREBOARD_LINES = (338, 739)  # under the headings and under the last player
+_SCOREBOARD_NAMES = ((640, 342, 838, 509), (640, 570, 838, 738))
 _BIG_MAP = (530, 160, 1375, 860)
 _BIG_MAP_GREY = 118
 
@@ -76,12 +82,15 @@ _BIG_MAP_GREY = 118
 _GAME_TEXT: tuple[Box, ...] = (
     (395, 0, 1530, 128),  # scores and portraits
     (0, 0, 480, 510),  # place name and minimap
-    (690, 105, 1230, 292),  # phase banner
-    (500, 850, 1440, 1080),  # HP, abilities, ammo
-    (1650, 600, 1920, 1080),  # weapons and credits
+    (500, 930, 1440, 1080),  # HP, abilities, ammo
+    (1650, 960, 1920, 1080),  # credits
     (1735, 0, 1920, 45),  # spectator count
     (1735, 175, 1920, 285),  # frame rate
 )
+# These only where a teammate's card cannot stand in front of or behind them.
+_PHASE_BANNER: Box = (690, 105, 1230, 292)
+_WEAPON_LIST: Box = (1650, 600, 1920, 960)
+_ABILITIES: Box = (500, 850, 1440, 930)
 
 
 class UnsendableImage(ValueError):
@@ -183,7 +192,7 @@ def _hide(image: Image, view: Image, voice: Sequence[Box]) -> Image:
     buy_menu = _is_buy_menu(view)
     for label in voice:
         _hide_voice_label(result, view, label)
-    if np.all(np.abs(_part(view, _TOAST).astype(int) - _TOAST_BGR) <= 8, axis=2).mean() > 0.4:
+    if np.all(np.abs(_part(view, _TOAST).astype(int) - _TOAST_BGR) <= 2, axis=2).mean() > 0.3:
         _fill(result, _TOAST)
     if buy_menu:
         for top in _BUY_CARD_TOPS:
@@ -192,6 +201,8 @@ def _hide(image: Image, view: Image, voice: Sequence[Box]) -> Image:
         return result
     known = list(_GAME_TEXT)
     known.append((_FEED_LEFT, 90, _WIDTH, _FEED_TOP + _FEED_HEIGHT))
+    feed, entries = _feed_names(view)
+    known += [(_FEED_LEFT, y0 - 3, _WIDTH, y1 + 3) for y0, y1 in entries]
     if _is_big_map(view):
         known.append(_BIG_MAP)
     if _is_report(view):
@@ -205,15 +216,34 @@ def _hide(image: Image, view: Image, voice: Sequence[Box]) -> Image:
     lines = _text_lines(_white(view), strict=True)
     lines += _text_lines(faint, strict=True, short=False)
     lines = [_whole_line(line, glyphs) for line in lines]
-    if _is_buy_phase(view):
+    lines = [line for line in lines if not _is_hit_effect(view, line)]
+    buy_phase, scoreboard = _is_buy_phase(view), _is_scoreboard(view)
+    if buy_phase or scoreboard:
         # Teammates' cards float in the scene with coloured, faint names, and nobody aims.
         gray = np.asarray(cv2.cvtColor(view, cv2.COLOR_BGR2GRAY), np.uint8)
-        lines += _text_lines(_strokes(gray, 24) & (gray > 70))
+        for level in (gray, view[:, :, 1]):
+            strokes = _strokes(level, 24) & (level > 70)
+            level_glyphs = _glyphs(strokes)
+            lines += [_whole_line(line, level_glyphs) for line in _text_lines(strokes)]
+    if not buy_phase:
+        known += [_WEAPON_LIST, _ABILITIES]
+    if not scoreboard:
+        known.append(_PHASE_BANNER)
+    else:
+        # The table's own text is pure white; fainter text shines through from behind it.
+        lines = [
+            line
+            for line in lines
+            if not _inside(line, _SCOREBOARD)
+            or np.percentile(_part(view, line).min(axis=2), 97) < 200
+        ]
+        for box in _SCOREBOARD_NAMES:
+            _fill(result, box)
     for box in lines:
         if not any(_inside(box, area) for area in known):
             _fill(result, _grown(box, 5))
     # Last: it keeps the team colours of the entries.
-    for box, colour in _feed_names(view):
+    for box, colour in feed:
         _fill(result, box, colour)
     return result
 
@@ -246,6 +276,13 @@ def _glyphs(strokes: NDArray[np.bool_]) -> list[Box]:
         for x, y, w, h, area in stats[1:count]
         if 3 <= h <= 28 and w <= 44 and area >= 4
     ]
+
+
+def _is_hit_effect(view: Image, line: Box) -> bool:
+    """White sparks in the bright red of a hit, not letters."""
+    area = _part(view, line)
+    red = (area[:, :, 2] > 190) & (area[:, :, :2].max(axis=2) < 130)
+    return bool(red.mean() > 0.15)
 
 
 def _whole_line(line: Box, glyphs: Sequence[Box]) -> Box:
@@ -325,8 +362,12 @@ def _lower_left_lines(view: Image) -> list[Box]:
 # --- kill feed ------------------------------------------------------------------------
 
 
-def _feed_names(view: Image) -> list[tuple[Box, tuple[int, int, int]]]:
-    """The parts of each entry between the portraits that are not weapon or icon."""
+def _feed_names(
+    view: Image,
+) -> tuple[list[tuple[Box, tuple[int, int, int]]], list[tuple[int, int]]]:
+    """The parts of each entry between the portraits that are not weapon or icon, and the
+    top and bottom of the entries."""
+    rows: list[tuple[int, int]] = []
     boxes: list[tuple[Box, tuple[int, int, int]]] = []
     area = (
         _FEED_LEFT,
@@ -346,55 +387,39 @@ def _feed_names(view: Image) -> list[tuple[Box, tuple[int, int, int]]]:
     for row in range(_FEED_ROWS):
         top = _FEED_TOP + round(row * _FEED_PITCH)
         band = view[top + 2 : top + _FEED_HEIGHT - 2, _FEED_LEFT:_FEED_VICTIM_PORTRAIT]
+        y0, y1 = top + 4, top + _FEED_HEIGHT - 4  # the local player's frame stays
         hsv = cv2.cvtColor(band, cv2.COLOR_BGR2HSV)
         hue, sat, val = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
         ally = (hue >= 65) & (hue <= 100) & (sat > 35) & (val > 90)
         enemy = ((hue < 10) | (hue > 168)) & (sat > 35) & (val > 110)
+        middle = _team_boundary(ally, enemy)
+        if middle is not None:
+            rows.append((top, top + _FEED_HEIGHT))
+            kept = _weapon_start(band, middle)
+            start = _killer_portrait_end(view, top, kept)
+            for x0, x1, near in (
+                (start, kept, slice(middle - 20, middle - 8)),
+                (middle + 5, band.shape[1], slice(middle + 4, middle + 16)),
+            ):
+                box = (_FEED_LEFT + x0, y0, _FEED_LEFT + x1, y1)
+                boxes.append((box, _median_colour(band[:, near], (ally | enemy)[:, near])))
+            continue
         white = (sat < 90) & (val > 150)
-        colour = (ally | enemy).mean(axis=0)
         solid = (ally | enemy | white).mean(axis=0) >= 0.85
+        full = (sat > 90) & (ally & (hue >= 74) & (hue <= 84) | enemy & ((hue < 4) | (hue > 173)))
         present = slice(_FEED_PRESENT[0] - _FEED_LEFT, _FEED_PRESENT[1] - _FEED_LEFT)
-        if solid[present].mean() < 0.8 or colour[present].mean() < 0.4:
-            # Not an entry, or one fading away: only what still looks like text.
-            for line in lines:
-                if top <= (line[1] + line[3]) / 2 < top + _FEED_PITCH:
-                    blue, green, red = np.median(_part(view, line).reshape(-1, 3), axis=0)
-                    boxes.append((line, (int(blue), int(green), int(red))))
-            continue
-        start = _run_start(solid)
-        # The portrait ends the run; colour going on beyond it is background.
-        beyond = solid[
-            max(0, start - 2 * _FEED_KILLER_PORTRAIT) : max(0, start - _FEED_KILLER_PORTRAIT)
-        ]
-        clear = start >= _FEED_KILLER_PORTRAIT and (not beyond.size or beyond.mean() < 0.5)
-        y0, y1 = top + 4, top + _FEED_HEIGHT - 4  # the local player's frame stays
-        middle = _team_boundary(ally, enemy, start) if clear else None
-        if middle is None:
+        if solid[present].mean() >= 0.8 and full[:, present].mean() >= 0.4:
             # An entry sliding in is one plain bar, with the start of a name before it.
-            left = start - 24 if clear else 0
-            boxes.append(
-                (
-                    (_FEED_LEFT + left, y0, _FEED_VICTIM_PORTRAIT, y1),
-                    _median_colour(band[:, left:], (ally | enemy)[:, left:]),
-                )
-            )
+            left = max(0, _run_start(solid) - 32)
+            box = (_FEED_LEFT + left, y0, _FEED_VICTIM_PORTRAIT, y1)
+            boxes.append((box, _median_colour(band[:, left:], (ally | enemy)[:, left:])))
             continue
-        kept = _weapon_start(hsv, start, middle)
-        teams = ally | enemy
-        if kept > start:
-            boxes.append(
-                (
-                    (_FEED_LEFT + start, y0, _FEED_LEFT + kept, y1),
-                    _median_colour(band[:, start:kept], teams[:, start:kept]),
-                )
-            )
-        boxes.append(
-            (
-                (_FEED_LEFT + middle + 5, y0, _FEED_VICTIM_PORTRAIT, y1),
-                _median_colour(band[:, middle:], teams[:, middle:]),
-            )
-        )
-    return boxes
+        # Not an entry, or one fading away: only what still looks like text.
+        for line in lines:
+            if top <= (line[1] + line[3]) / 2 < top + _FEED_PITCH:
+                blue, green, red = np.median(_part(view, line).reshape(-1, 3), axis=0)
+                boxes.append((line, (int(blue), int(green), int(red))))
+    return boxes, rows
 
 
 def _run_start(solid: NDArray[np.bool_]) -> int:
@@ -410,22 +435,34 @@ def _run_start(solid: NDArray[np.bool_]) -> int:
     return start
 
 
-def _team_boundary(ally: NDArray[np.bool_], enemy: NDArray[np.bool_], start: int) -> int | None:
-    """The column where the killer's colour gives way to the victim's, None if it does not."""
-    score = ally[:, start:].sum(axis=0).astype(int) - enemy[:, start:].sum(axis=0)
-    left, right = np.sign(score[:10].sum()), np.sign(score[-60:-20].sum())
-    if left == 0 or right == 0 or left == right:
+def _team_boundary(ally: NDArray[np.bool_], enemy: NDArray[np.bool_]) -> int | None:
+    """The column where the killer's colour gives way to the victim's, None without an entry.
+
+    Both colours are full there, whatever shows through the rest of the band.
+    """
+    score = ally.mean(axis=0) - enemy.mean(axis=0)
+    total = np.concatenate(([0.0], np.cumsum(score)))
+    first, last = (x - _FEED_LEFT for x in _FEED_BOUNDARY)
+    best, found = _FEED_BOUNDARY_LEAST, None
+    for x in range(first, last):
+        left, right = (total[x - 8] - total[x - 20]) / 12, (total[x + 14] - total[x + 2]) / 12
+        if left * right < 0 and min(abs(left), abs(right)) > best:
+            best, found = min(abs(left), abs(right)), x
+    if found is None:
         return None
     # The best place to cut: the most killer colour before it and victim colour after it.
-    return start + int(np.argmax(np.cumsum(score * left)))
+    near = score[found - 20 : found + 20]
+    side = np.sign(total[found - 8] - total[found - 20])
+    return found - 20 + int(np.argmax(np.cumsum(near * side)))
 
 
-def _weapon_start(hsv: NDArray[Any], start: int, middle: int) -> int:
+def _weapon_start(band: Image, middle: int) -> int:
     """The left end of the weapon and its icons, which stand right before the boundary.
 
     Only shapes that text of this size cannot have are kept; at anything else it stops.
     """
-    white = ((hsv[:, start:middle, 1] < 110) & (hsv[:, start:middle, 2] > 165)).astype(np.uint8)
+    first = middle - _FEED_WEAPON_REACH
+    white = (band[:, first:middle].min(axis=2) > 170).astype(np.uint8)
     count, _, stats, _ = cv2.connectedComponentsWithStats(white, connectivity=8)
     parts = sorted(
         (
@@ -435,6 +472,9 @@ def _weapon_start(hsv: NDArray[Any], start: int, middle: int) -> int:
         ),
         key=lambda part: -part[1],
     )
+    weapons = [p for p in parts if p[1] - p[0] >= 40 and p[3] - p[2] >= 12]
+    if weapons:
+        return first + max(0, weapons[0][0] - 3)
     groups: list[list[tuple[int, int, int, int]]] = []
     for part in parts:
         if groups and min(p[0] for p in groups[-1]) - part[1] < 6:
@@ -445,15 +485,31 @@ def _weapon_start(hsv: NDArray[Any], start: int, middle: int) -> int:
     for group in groups:
         x0, x1 = min(p[0] for p in group), max(p[1] for p in group)
         height = max(p[3] for p in group) - min(p[2] for p in group)
-        widest = max(p[1] - p[0] for p in group)
-        if x0 >= middle - start - 14:
+        if x0 >= _FEED_WEAPON_REACH - 14:
             continue  # the boundary's own edge
-        if widest >= 40 and widest >= 0.7 * (x1 - x0):
-            return start + max(0, x0 - 3)
-        if not (height >= 21 and 14 <= x1 - x0 <= 34):
+        if not (height >= 21 and 14 <= x1 - x0 <= 40):
             break
-        kept = start + max(0, x0 - 3)
+        kept = first + max(0, x0 - 3)
     return kept
+
+
+def _killer_portrait_end(view: Image, top: int, kept: int) -> int:
+    """The right end of the killer's portrait, from which the name runs to the weapon.
+
+    Above and below the letters the band is smooth, while a portrait fills its height.
+    """
+    gray = cv2.cvtColor(view[:, _FEED_LEFT:_FEED_VICTIM_PORTRAIT], cv2.COLOR_BGR2GRAY)
+    margins = np.concatenate((gray[top + 3 : top + 8], gray[top + 27 : top + 31])).astype(int)
+    edges = np.zeros(margins.shape[1])
+    edges[1:-1] = (np.abs(margins[:, 2:] - margins[:, :-2]) > 25).mean(axis=0)
+    total = np.concatenate(([0.0], np.cumsum(edges)))
+    width = _FEED_KILLER_PORTRAIT
+
+    def contrast(x: int) -> float:
+        portrait = (total[x] - total[x - width]) / width
+        return float(portrait - (total[kept] - total[x]) / (kept - x))
+
+    return max(range(max(width, kept - _FEED_NAME_REACH), kept - 14), key=contrast)
 
 
 # --- panels ---------------------------------------------------------------------------
@@ -474,6 +530,16 @@ def _is_buy_phase(view: Image) -> bool:
     x0, y0, x1, y1 = _BUY_PHASE_WORDS
     letters = view[y0:y1, x0:x1].min(axis=2) > 190
     return bool(letters[:, :80].mean() > 0.12 and letters[:, -80:].mean() > 0.12)
+
+
+def _is_scoreboard(view: Image) -> bool:
+    """The two thin lines across the table."""
+    x0, _, x1, _ = _SCOREBOARD
+    gray = cv2.cvtColor(view[:, x0 + 4 : x1 - 4], cv2.COLOR_BGR2GRAY).astype(int)
+    return all(
+        bool((gray[y - 2 : y + 3].max(axis=0) - gray[y - 6 : y - 3].max(axis=0) > 12).mean() > 0.8)
+        for y in _SCOREBOARD_LINES
+    )
 
 
 def _is_big_map(view: Image) -> bool:
