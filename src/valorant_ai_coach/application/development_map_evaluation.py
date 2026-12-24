@@ -36,13 +36,13 @@ for each rule, how many of its trigger Events have an eligible position within
 
 from __future__ import annotations
 
-import hashlib
 import json
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from valorant_ai_coach.file_io import sha256_file
 from valorant_ai_coach.rules.policy_runtime import (
     DEVELOPMENT_QUALIFICATION,
     split_development_candidates,
@@ -67,10 +67,6 @@ class DevelopmentMapError(ValueError):
     """The candidate file is not a development Map candidate file for this timeline."""
 
 
-def _sha(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def load_candidates(path: Path, *, timeline_sha256: str) -> dict[str, Any]:
     """Read a candidate file bound to the canonical timeline with ``timeline_sha256``."""
     data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
@@ -84,7 +80,7 @@ def load_candidates(path: Path, *, timeline_sha256: str) -> dict[str, Any]:
         raise DevelopmentMapError("A development Map position candidate file is required")
     if data.get("timeline_sha256") != timeline_sha256:
         raise DevelopmentMapError("The candidates belong to another timeline")
-    data["file_sha256"] = _sha(path)
+    data["file_sha256"] = sha256_file(path)
     return data
 
 

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path, PureWindowsPath
@@ -83,20 +82,3 @@ def sanitize_value(value: Any, *, _depth: int = 0) -> Any:
     if value is None or isinstance(value, (bool, int, float)):
         return value
     return sanitize_text(str(value))
-
-
-class RedactingFormatter:
-    """Mixin helper used by logging_setup to sanitize a rendered log line."""
-
-    @staticmethod
-    def redact(rendered: str) -> str:
-        return sanitize_text(rendered)
-
-
-def safe_environment_subset(names: Sequence[str]) -> dict[str, str]:
-    """Return only explicitly allowlisted environment variables, sanitized."""
-    result: dict[str, str] = {}
-    for name in names:
-        if name in os.environ:
-            result[name] = sanitize_text(os.environ[name])
-    return result

@@ -38,7 +38,7 @@ from valorant_ai_coach.application.map_library import (
 )
 from valorant_ai_coach.observability.sanitize import sanitize_text
 from valorant_ai_coach.recordings.catalog import RecordingCatalog
-from valorant_ai_coach.resources import resource_root
+from valorant_ai_coach.resources import map_worker_root, resource_root
 from valorant_ai_coach.temporal.replay import file_sha
 
 _FIELDS = (
@@ -56,12 +56,6 @@ _PHASES = {
     "display_recovered": "回復後の表示を準備", "analysis_standard": "標準結果を評価",
     "analysis_recovered": "回復後の結果を評価", "publication": "ライブラリへ結果を登録",
 }
-
-
-def map_worker_root() -> Path:
-    root = resource_root()
-    bundled = root / "map_worker"
-    return bundled if bundled.is_dir() else root
 
 
 def map_worker_environment(root: Path) -> dict[str, str]:

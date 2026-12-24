@@ -6,7 +6,9 @@ import gzip
 import json
 import os
 import plistlib
+import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -189,6 +191,35 @@ def test_only_one_run_at_a_time(tmp_path: Path) -> None:
     assert intake.run(config, catalog=FakeCatalog([_row("r1")])) == intake.EXIT_OK
     assert (tmp_path / "runs" / "r1" / "a.txt").exists()
     assert not (state / "lock.json").exists()
+
+
+def test_a_lock_without_its_owner_yet_is_not_taken_over(tmp_path: Path) -> None:
+    config = _config(tmp_path, [_write_stage("a", "{run}/a.txt")])
+    state = tmp_path / "ws" / "intake"
+    state.mkdir(parents=True)
+    lock = state / "lock.json"
+    lock.write_text("", encoding="utf-8")  # another run created it a moment ago
+    assert intake.run(config, catalog=FakeCatalog([_row("r1")])) == intake.EXIT_BUSY
+    assert lock.exists()
+    old = lock.stat().st_mtime - 2 * intake.LOCK_WRITE_SECONDS
+    os.utime(lock, (old, old))  # its owner ended before writing
+    assert intake.run(config, catalog=FakeCatalog([_row("r1")])) == intake.EXIT_OK
+    assert not lock.exists()
+
+
+def test_state_files_cut_off_by_a_crash_do_not_stop_later_runs(tmp_path: Path,
+                                                               monkeypatch) -> None:
+    (tmp_path / "cycle.json").write_text("{}", encoding="utf-8")
+    config = _config(tmp_path, [_write_stage("a", "{run}/a.txt")],
+                     cycle_config=str(tmp_path / "cycle.json"))
+    config.state.mkdir(parents=True)
+    (config.state / "last_cycle.json").write_text("", encoding="utf-8")
+    failed = tmp_path / "runs" / "r1" / "intake" / "a.failed.json"
+    failed.parent.mkdir(parents=True)
+    failed.write_text('{"attem', encoding="utf-8")
+    monkeypatch.setattr(intake, "run_cycle", lambda *args: 0)
+    assert intake.run(config, catalog=FakeCatalog([_row("r1")])) == intake.EXIT_OK
+    assert not failed.exists()
 
 
 def test_cycle_runs_only_when_its_inputs_change(tmp_path: Path, monkeypatch) -> None:
@@ -415,6 +446,42 @@ def test_sigterm_stops_the_running_stage_without_counting_a_failure(tmp_path: Pa
     assert not (state / "lock.json").exists()
     log = (state / "stage_logs" / "r1.slow.log").read_text(encoding="utf-8")
     assert "interrupted" in log
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+def test_sigterm_during_the_cycle_stops_it_with_its_children(tmp_path: Path,
+                                                             monkeypatch) -> None:
+    child = tmp_path / "child.pid"
+    script = tmp_path / "repo" / "scripts" / "learning" / "auto_cycle.py"
+    script.parent.mkdir(parents=True)
+    script.write_text(
+        "import os, pathlib, signal, subprocess, sys, time\n"
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+        f"pathlib.Path({str(child)!r}).write_text(str(child.pid), encoding='utf-8')\n"
+        "os.kill(os.getppid(), signal.SIGTERM)\n"
+        "time.sleep(30)\n", encoding="utf-8")
+    (tmp_path / "cycle.json").write_text("{}", encoding="utf-8")
+    config = _config(tmp_path, [_write_stage("a", "{run}/a.txt")],
+                     cycle_config=str(tmp_path / "cycle.json"))
+    monkeypatch.setattr(intake, "REPO", tmp_path / "repo")
+    assert intake.run(config, catalog=FakeCatalog([_row("r1")])) == intake.EXIT_INTERRUPTED
+    status = json.loads((config.state / "status.json").read_text(encoding="utf-8"))
+    assert status["state"] == "interrupted" and status["current"] is None
+    assert not (config.state / "last_cycle.json").exists()  # the next run starts it again
+    assert not (config.state / "lock.json").exists()
+    pid = int(child.read_text(encoding="utf-8"))
+    for _ in range(100):
+        if not _running(pid):
+            break
+        time.sleep(0.05)
+    assert not _running(pid)
+
+
+def _running(pid: int) -> bool:
+    """False for an ended process, also while nothing has collected it yet."""
+    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True,
+                           text=True, encoding="utf-8").stdout.strip()
+    return bool(state) and not state.startswith("Z")
 
 
 def test_stages_do_not_inherit_another_pythonpath(monkeypatch) -> None:

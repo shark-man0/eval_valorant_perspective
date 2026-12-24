@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import os
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -78,8 +80,11 @@ class FakeBackend:
     def compare_matches(self, first: str, second: str) -> dict[str, Any]:
         return self.non_video.compare(first, second)
 
-    def get_api_usage(self, prices: dict[str, Any]) -> list[dict[str, Any]]:
-        return self.non_video.usage(prices)
+    def get_api_usage(self, prices: dict[str, Any], **page: int) -> list[dict[str, Any]]:
+        return self.non_video.usage(prices, **page)
+
+    def get_api_usage_totals(self, prices: dict[str, Any], *, month: str = "") -> dict[str, Any]:
+        return self.non_video.usage_totals(prices, month=month)
 
 
 def test_nonvideo_dialog_navigation_uses_only_persisted_results(tmp_path: Path) -> None:
@@ -109,6 +114,41 @@ def test_nonvideo_dialog_navigation_uses_only_persisted_results(tmp_path: Path) 
     assert dialog.query_table.rowCount() == 1
     dialog._compare()
     assert "M1" in dialog.compare_text.toPlainText()
+    dialog.close()
+    dialog.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    application.processEvents()
+    del dialog
+
+
+def test_usage_tab_totals_cover_events_beyond_the_shown_page(tmp_path: Path) -> None:
+    application = QApplication.instance() or QApplication([])
+    backend = FakeBackend(SQLiteRepository(tmp_path / "app.db"), tmp_path)
+    (tmp_path / "api_prices.json").write_text(json.dumps({
+        "prices": {"m": {
+            "input_per_million": 1.0, "output_per_million": 2.0, "currency": "USD",
+        }},
+        "monthly_budget": 2.001,
+    }), encoding="utf-8")
+    now = datetime.now(UTC).isoformat()
+    with backend.non_video._connect() as db:
+        db.executemany(
+            """INSERT INTO api_usage_events(
+               recorded_at,feature,model,status,input_tokens,output_tokens)
+               VALUES(?,'ai_coach','m','response_received',?,?)""",
+            [(now, 1000, 0)] * 2001,
+        )
+    dialog = NonVideoDialog(backend)
+    summary = dialog.usage_summary.text()
+    assert summary.count("記録 2001件") == 2  # this month and all time
+    assert summary.count("2.001000 USD") == 2
+    assert "予算目安へ到達" in summary
+    assert dialog.usage_page.maximum() == 9
+    assert dialog.usage_table.rowCount() == 250
+    dialog.usage_page.setValue(9)
+    dialog._refresh_usage()
+    assert dialog.usage_table.rowCount() == 1
+    assert "9/9ページ" in dialog.usage_summary.text()
     dialog.close()
     dialog.deleteLater()
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)

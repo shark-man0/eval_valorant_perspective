@@ -26,18 +26,12 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from valorant_ai_coach.file_io import sha256_file
+
 SPLITS = ("TRAIN", "VALIDATION", "DEV_COMPARISON", "INDEPENDENT_TEST")
 DEVELOPMENT_SPLITS = ("TRAIN", "VALIDATION", "DEV_COMPARISON")
 DEFAULT_RATIOS = {"TRAIN": 0.6, "VALIDATION": 0.2, "DEV_COMPARISON": 0.2}
 _LEGACY_SPLITS = {"FROZEN_TEST": "DEV_COMPARISON"}
-
-
-def file_sha256(path: Path, chunk: int = 1 << 20) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        while block := handle.read(chunk):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def _bucket(physical_match_id: str, seed: str) -> float:
@@ -118,7 +112,7 @@ class DatasetRegistry:
         """
         if len(source_video_sha256) != 64:
             raise ValueError("source_video_sha256 (SHA-256 of the original recording) is required")
-        digest = file_sha256(archive)
+        digest = sha256_file(archive)
         for record in self.records.values():
             if record.archive_sha256 == digest:
                 if record.source_id != source_id:

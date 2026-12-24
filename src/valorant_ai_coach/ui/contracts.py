@@ -41,6 +41,15 @@ class VideoMetadataView:
     has_audio: bool
     file_size: int
     audio_tracks: tuple[AudioTrackMetadata, ...] = ()
+    container_start_sec: float = 0.0
+
+
+@dataclass(frozen=True, slots=True)
+class SourceJump:
+    """A stored time of the source recording, in container seconds, and its button text."""
+
+    text: str
+    time_sec: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,6 +77,8 @@ class EvaluationView:
     time_range: tuple[float, float] | None = None
     # Clips of the example scenes of a Match verdict: (button text, path).
     example_clips: tuple[tuple[str, str], ...] = ()
+    fact_names: tuple[str, ...] = ()
+    source_jumps: tuple[SourceJump, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,6 +125,7 @@ class MatchResultView:
 __all__ = [
     "EvaluationView",
     "MatchResultView",
+    "SourceJump",
     "UiSettings",
     "VideoMetadataView",
 ]

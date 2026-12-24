@@ -18,6 +18,8 @@ from typing import Any
 
 import numpy as np
 
+from valorant_ai_coach.file_io import read_json_lines
+
 STATUSES = ("CANDIDATE", "ACTIVE", "RETIRED", "REJECTED", "ROLLED_BACK")
 MIN_INDEPENDENT_MATCHES = 5
 
@@ -261,4 +263,4 @@ class ModelRegistry:
         path = self.root / "history.jsonl"
         if not path.exists():
             return []
-        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        return [json.loads(line) for line in read_json_lines(path)]

@@ -145,6 +145,67 @@ def test_usage_unknown_cost_and_restart_persistence(tmp_path: Path) -> None:
         app.record_usage("ai_coach", "model", "ok", -1)
 
 
+def insert_usage(app: NonVideoFeatures, rows: list[tuple[Any, ...]]) -> None:
+    with app._connect() as db:
+        db.executemany(
+            """INSERT INTO api_usage_events(
+               recorded_at,feature,model,status,input_tokens,output_tokens,cache_hit)
+               VALUES(?,'ai_coach',?,'x',?,?,?)""",
+            rows,
+        )
+
+
+def test_usage_totals_count_every_event_without_a_row_limit(tmp_path: Path) -> None:
+    _, app = fixture(tmp_path)
+    insert_usage(app, [
+        (f"2026-11-{1 + i % 30:02}T12:00:00+00:00", "m", 1000 + i, 10, 0) for i in range(2500)
+    ])
+    rates = {"m": {"input_per_million": 1.0, "output_per_million": 2.0, "currency": "USD"}}
+    totals = app.usage_totals(rates, month="2026-11")
+    assert totals["event_count"] == totals["priced_count"] == 2500
+    assert totals["input_tokens"] == sum(1000 + i for i in range(2500))
+    pages = [app.usage(rates, offset=offset) for offset in (0, 2000)]
+    assert [len(page) for page in pages] == [2000, 500]
+    rows = [row for page in pages for row in page]
+    assert len({row["id"] for row in rows}) == 2500
+    assert totals["cost_by_currency"] == {
+        "USD": pytest.approx(sum(row["estimated_cost"] for row in rows))
+    }
+    for page in ({"limit": 0}, {"limit": 2001}, {"offset": -1}):
+        with pytest.raises(ValueError):
+            app.usage(rates, **page)
+
+
+def test_usage_totals_keep_unknown_apart_and_split_months_in_utc(tmp_path: Path) -> None:
+    _, app = fixture(tmp_path)
+    insert_usage(app, [
+        ("2026-10-31T23:59:59.999999+00:00", "usd", 1_000_000, 0, 0),
+        ("2026-11-01T00:00:00+00:00", "usd", 1_000_000, 1_000_000, 0),
+        ("2026-11-30T23:59:59.999999+00:00", "jpy", 2_000_000, 0, 0),
+        ("2026-11-15T00:00:00+00:00", "usd", None, None, 0),
+        ("2026-11-15T00:00:00+00:00", "usd", 500, None, 0),
+        ("2026-11-15T00:00:00+00:00", "no-price", 700, 7, 0),
+        ("2026-11-15T00:00:00+00:00", "usd", None, None, 1),
+        ("2026-12-01T00:00:00+00:00", "usd", 1_000_000, 0, 0),
+    ])
+    rates = {
+        "usd": {"input_per_million": 1.0, "output_per_million": 2.0, "currency": "USD"},
+        "jpy": {"input_per_million": 150.0, "output_per_million": 300.0, "currency": "JPY"},
+    }
+    assert app.usage_totals(rates, month="2026-11") == {
+        "event_count": 6, "priced_count": 2, "cache_hit_count": 1, "unknown_count": 3,
+        "input_tokens": 3_000_700, "output_tokens": 1_000_007,
+        "cost_by_currency": {"JPY": 300.0, "USD": 3.0},
+    }
+    assert app.usage_totals(rates)["event_count"] == 8
+    assert app.usage_totals(rates)["cost_by_currency"]["USD"] == 5.0
+    empty = app.usage_totals(rates, month="2025-01")
+    assert empty["event_count"] == 0 and empty["cost_by_currency"] == {}
+    for month in ("2026-13", "2026-1", "2026-11-01"):
+        with pytest.raises(ValueError):
+            app.usage_totals(rates, month=month)
+
+
 def test_atomic_file_write_failure_preserves_original(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
