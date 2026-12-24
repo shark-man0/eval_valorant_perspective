@@ -1325,6 +1325,17 @@ class RoundPackageBuilder:
                 source[field] = hud
         if snapshot["round_time_remaining_sec"] is not None:
             source["round_time_remaining_sec"] = timer
+        if (
+            observation.get("primary_state") == "live_first_person"
+            and observation["values"].get("player_specific_hud_valid") is True
+        ):
+            # The recorder's own values, under the ownership rule of the HP Facts. HP has a
+            # reserved value-level score, 0 when its reading was not accepted; armor has none.
+            hp = _source_confidence(roi.get("hp_value")) if isinstance(roi, dict) else 0.0
+            if snapshot["hp"] is not None and hp > 0:
+                source["hp"] = hp
+            if snapshot["armor"] is not None and hud > 0:
+                source["armor"] = hud
         return source
 
     @staticmethod
