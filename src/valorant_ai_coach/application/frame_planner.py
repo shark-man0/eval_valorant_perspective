@@ -27,6 +27,12 @@ _MAX_FEED_DELAY_SEC = 1.0
 _SAME_MOMENT_SEC = 0.2
 # An image this close to a second of a fight shows it (Events carry whole seconds).
 _FIGHT_SHOWN_SEC = 0.6
+# Where the crosshair waits before the enemy shows is seen about this long before the
+# first shot of a fight; an image this close to that moment shows it.
+_BEFORE_CONTACT_SEC = 1.0
+_CONTACT_SHOWN_SEC = 0.5
+# A shot this long after the last one opens another fight.
+_FIGHT_PAUSE_SEC = 3.0
 
 
 class FramePlanner:
@@ -35,10 +41,10 @@ class FramePlanner:
     An Event carries a whole second, but some rules are decided inside it. Where an
     Event says when its moment lies (the frame of a first shot, the interval of a
     purchase or of a spent smoke charge), images are placed there first, at most
-    ``max_key`` of the dense budget and shared by all such moments. Next come the
-    seconds of the player's fights that no image shows yet (a fight goes on after its
-    first shot), then the other Event seconds. Sparse images cover the time the player
-    could act in.
+    ``max_key`` of the dense budget and shared by all such moments. Next comes the
+    moment before each fight, however many shots the fight has, then the seconds of the
+    player's fights that no image shows yet (a fight goes on after its first shot), then
+    the other Event seconds. Sparse images cover the time the player could act in.
     """
 
     _DENSE_OFFSETS: dict[str, tuple[float, ...]] = {
@@ -94,7 +100,13 @@ class FramePlanner:
                         self._clamp(round(center + offset, 3), played_from, played_to)
                     )
         key = self._key_times(events, candidates, start, played_to)
-        fights = self._unseen_fights(fight_centers, key, self.max_dense - len(key))
+        before = self._unseen(
+            self._before_contacts(events, candidates, played_from, played_to),
+            key, self.max_dense - len(key), _CONTACT_SHOWN_SEC,
+        )
+        key = key + before
+        fights = self._unseen(
+            fight_centers, key, self.max_dense - len(key), _FIGHT_SHOWN_SEC)
         unseen = [
             value for value in sorted(dense_centers)
             if all(abs(value - moment) > _SAME_MOMENT_SEC for moment in key + fights)
@@ -122,9 +134,33 @@ class FramePlanner:
             event["type"] == "kill" and event.get("actor") == "player"
         )
 
+    @classmethod
+    def _before_contacts(
+        cls, events: Iterable[Mapping[str, Any]], candidates: Iterable[RuleCandidate],
+        start: float, end: float,
+    ) -> list[float]:
+        """The moment before the first shot of every fight whose time is known."""
+        if not any("shot" in candidate.matched_event_types for candidate in candidates):
+            return []
+        moments = []
+        last: float | None = None
+        for event in sorted(events, key=lambda item: float(item["time_sec"])):
+            if event["type"] != "shot":
+                continue
+            attributes = event.get("attributes") or {}
+            shot = float(attributes.get("first_shot_frame_sec") or event["time_sec"])
+            opens = last is None or shot - last > _FIGHT_PAUSE_SEC
+            last = shot
+            moment = round(shot - _BEFORE_CONTACT_SEC, 3)
+            if opens and not attributes.get("time_uncertain_sec") and start <= moment <= end:
+                moments.append(moment)
+        return moments
+
     @staticmethod
-    def _unseen_fights(seconds: Iterable[float], shown: list[float], limit: int) -> list[float]:
-        """The fight seconds no image shows, the one farthest from every image first."""
+    def _unseen(
+        seconds: Iterable[float], shown: list[float], limit: int, near: float
+    ) -> list[float]:
+        """The seconds without an image within ``near``, the farthest from any first."""
         chosen: list[float] = []
         left = sorted(seconds)
         while left and len(chosen) < limit:
@@ -132,7 +168,7 @@ class FramePlanner:
             away = [min((abs(value - image) for image in images), default=float("inf"))
                     for value in left]
             farthest = max(away)
-            if farthest <= _FIGHT_SHOWN_SEC:
+            if farthest <= near:
                 break
             chosen.append(left.pop(away.index(farthest)))
         return chosen

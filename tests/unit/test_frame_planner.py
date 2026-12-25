@@ -76,6 +76,33 @@ def test_images_sit_just_before_a_first_shot_whose_frame_is_known() -> None:
     assert 254.137 not in coarse and 254.0 in coarse
 
 
+def _before(times: list[float], shot: float) -> bool:
+    return any(shot - 1.5 <= time <= shot - 0.5 for time in times)
+
+
+def test_every_fight_keeps_an_image_from_before_it() -> None:
+    """The crosshair before the enemy shows decides AIM-02, however crowded the Round."""
+    fights = (212.0, 230.0, 251.0, 270.0)
+    # A burst every 0.7 s, each called a first shot and without its frame.
+    bursts = [
+        {"type": "shot", "time_sec": fight + n * 0.7, "attributes": {"first_shot": True}}
+        for fight in fights for n in range(5)
+    ]
+    death = {"type": "player_death", "time_sec": 290.0, "attributes": {}}
+    candidates = (_candidate("AIM-02", "micro", "shot"),
+                  _candidate("UTL-01", "local", "player_death"))
+    times = _plan([*bursts, death], *candidates)
+    assert all(_before(times, fight) for fight in fights)
+
+    # First shots whose frames are known, with shots of the same fights between them.
+    seconds = [float(second) for second in range(205, 290, 12)]
+    shots = [_first_shot(second, second + 0.5) for second in seconds]
+    more = [{"type": "shot", "time_sec": second + n, "attributes": {"first_shot": False}}
+            for second in seconds for n in (1, 2)]
+    times = _plan([*shots, *more, death], *candidates)
+    assert sum(_before(times, second + 0.5) for second in seconds) >= 6
+
+
 def test_a_shot_somewhere_in_a_gap_gets_images_at_both_ends() -> None:
     shot = {"type": "shot", "time_sec": 251.0,
             "attributes": {"first_shot": True, "time_uncertain_sec": [250.0, 258.0]}}
