@@ -44,6 +44,14 @@ def _selector() -> RuleSelector:
     return RuleSelector(registry)
 
 
+def _stored_rule_ids(stored: list[dict[str, Any]]) -> frozenset[str]:
+    return frozenset(
+        str(rule_id)
+        for row in stored
+        for rule_id in (row.get("primary_rule_id"), *(row.get("related_rule_ids") or []))
+    )
+
+
 def _round_numbers(value: object) -> set[int]:
     if not isinstance(value, list):
         return set()
@@ -139,12 +147,20 @@ def aggregate_saved_match(repository: SQLiteRepository, match_id: str) -> dict[s
             # them exactly as the live view does (as Pipeline._restore_round does).
             # Without this the stored view reported every scope as "unknown".
             candidates = tuple(_selector().select(package))
+            candidate_ids = frozenset(c.rule_id for c in candidates)
+            # Each stored rule was a candidate of the version that saved it, but the
+            # triggers may have changed since. It stays a candidate; only its time scope
+            # is lost. A rule that no longer exists is still a contract violation.
+            older = (_stored_rule_ids(stored) & _selector().registry["rules"].keys()
+                     ) - candidate_ids
+            if older:
+                scopes_restored = False
             inputs.append(
                 RoundInput(
                     round_package=package,
                     output=output,
                     candidates=candidates,
-                    candidate_rule_ids=frozenset(c.rule_id for c in candidates),
+                    candidate_rule_ids=candidate_ids | older,
                 )
             )
             continue

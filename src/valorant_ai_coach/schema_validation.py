@@ -18,6 +18,10 @@ class ContractValidationError(ValueError):
     """Raised when data violates a canonical schema or cross-field contract."""
 
 
+# The coach reads times rounded to 3 digits (``ai/payload.py``) and may copy one of the very
+# edge of a Round or a window, so every time it writes may lie this far outside.
+_TIME_TOLERANCE_SEC = 0.05
+
 # What ``validate_ai_output`` and the analysis-scope check require beyond the JSON
 # Schema. The coach sends these lines with every request: keep them in step with the checks.
 AI_OUTPUT_RULES: tuple[str, ...] = (
@@ -425,7 +429,10 @@ class SchemaValidator:
             interval_end = float(interval["end_sec"])
             if interval_end <= interval_start:
                 problems.append(f"{key} の終了<=開始です")
-            if interval_start < round_start - 0.05 or interval_end > round_end + 0.05:
+            if (
+                interval_start < round_start - _TIME_TOLERANCE_SEC
+                or interval_end > round_end + _TIME_TOLERANCE_SEC
+            ):
                 problems.append(
                     f"{key} がラウンド範囲外です（{round_start:g}〜{round_end:g}秒）"
                 )
@@ -435,20 +442,26 @@ class SchemaValidator:
             if evidence_range is None or display_clip is None:
                 problems.append("採点済み評価にはevidence_rangeとdisplay_clipが必要です")
             elif (
-                float(display_clip["start_sec"]) > float(evidence_range["start_sec"]) + 0.05
-                or float(display_clip["end_sec"]) < float(evidence_range["end_sec"]) - 0.05
+                float(display_clip["start_sec"])
+                > float(evidence_range["start_sec"]) + _TIME_TOLERANCE_SEC
+                or float(display_clip["end_sec"])
+                < float(evidence_range["end_sec"]) - _TIME_TOLERANCE_SEC
             ):
                 problems.append("evidence_range がdisplay_clipに含まれていません")
         for number, evidence in enumerate(evaluation["evidence"]):
             evidence_time = float(evidence["time_sec"])
-            if not round_start <= evidence_time <= round_end:
+            if not (
+                round_start - _TIME_TOLERANCE_SEC
+                <= evidence_time
+                <= round_end + _TIME_TOLERANCE_SEC
+            ):
                 problems.append(
                     f"evidence[{number}].time_sec({evidence_time:g}) がラウンド範囲外です"
                 )
             elif evidence_range is None or not (
-                float(evidence_range["start_sec"])
+                float(evidence_range["start_sec"]) - _TIME_TOLERANCE_SEC
                 <= evidence_time
-                <= float(evidence_range["end_sec"])
+                <= float(evidence_range["end_sec"]) + _TIME_TOLERANCE_SEC
             ):
                 problems.append(
                     f"evidence[{number}].time_sec({evidence_time:g}) がevidence_range外です"

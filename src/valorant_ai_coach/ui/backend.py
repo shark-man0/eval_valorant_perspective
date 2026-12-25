@@ -15,11 +15,10 @@ from valorant_ai_coach.non_video.profiles import ProfileStore
 from valorant_ai_coach.resources import resource_path
 from valorant_ai_coach.rules.match_verdict import (
     is_match_scene,
-    match_scene_rule_ids,
+    replaced_scene_rule_ids,
     verdict_label_counts,
 )
 from valorant_ai_coach.rules.selector import DEFAULT_DISPLAY_LIMIT
-from valorant_ai_coach.rules.temporal_contract import TemporalPolicyTable
 from valorant_ai_coach.settings import AppSettings, SettingsStore, default_data_dir
 
 from .contracts import (
@@ -247,7 +246,7 @@ class BackendFacade:
             match_aggregation_error = "保存データの検証に失敗しました（Match集計を非表示）"
         # A rule judged over the whole Match shows its verdict, not its single scenes.
         verdicts = (match_aggregation or {}).get("match_verdicts", [])
-        scene_rules = match_scene_rule_ids(TemporalPolicyTable.load())
+        scene_rules = replaced_scene_rule_ids(verdicts)
         rows = {str(item["evaluation_id"]): item for item in stored["evaluations"]}
         views = (
             match_verdict_view(
