@@ -1,3 +1,6 @@
 *.sh text eol=lf
+# Their bytes are hashed into fingerprints, which have to be the same on every OS.
+*.py text eol=lf
+*.json text eol=lf
 # Hash-pinned knowledge snapshots must be byte-identical on every OS.
 config/game_knowledge/*.json -text
