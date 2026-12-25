@@ -10,8 +10,10 @@ Evidence and knowledge used:
   knowledge). Within regulation, one observed attack round therefore fixes the
   side of every other regulation round, provided all observations agree.
 
-Overtime rounds only get a side from direct observation: the knowledge base
-does not record the overtime side order. When observations disagree, only the
+- Overtime starts on the first-half side and switches every round. The spawn names
+  read in the purchase phase of 21 overtime rounds (6 DEVELOPMENT matches) all agree.
+
+A directly observed round keeps its own observation. When observations disagree, only the
 directly observed rounds get a side. Nothing here is a formal Fact.
 """
 
@@ -56,8 +58,12 @@ class SideInference:
         direct = [o for o in self.observations if o.ordinal == ordinal]
         if direct and len({o.side for o in direct}) == 1:
             return direct[0].side, direct[0].source
-        if self.first_half_side is None or ordinal >= 2 * self.rounds_per_half:
+        if self.first_half_side is None:
             return None
+        overtime = ordinal - 2 * self.rounds_per_half
+        if overtime >= 0:
+            side = self.first_half_side
+            return (_other(side) if overtime % 2 else side), "overtime_alternation"
         if ordinal < self.rounds_per_half:
             return self.first_half_side, "half_structure"
         return _other(self.first_half_side), "half_structure"
