@@ -18,6 +18,7 @@ import math
 import re
 import shutil
 import subprocess
+import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,7 +29,8 @@ import numpy as np
 from numpy.typing import NDArray
 
 from valorant_ai_coach.diagnostics.runtime_timing import timing_stage
-from valorant_ai_coach.resources import resource_path
+from valorant_ai_coach.resources import portable_order, resource_path
+from valorant_ai_coach.video.service import _subprocess_environment
 
 from .hp_glyphs import StrictHpGlyphReader, UnavailableStrictHpGlyphReader
 from .layout import HudLayout, NormalizedRoi
@@ -48,6 +50,18 @@ from .weapon_identity import masked_score, structural_score
 ImageU8 = NDArray[np.uint8]
 
 DEFAULT_DIGIT_OCR_ROIS = frozenset({"round_timer", "ally_score", "enemy_score"})
+
+# The only entries of ``detect_signals``'s context that it reads.
+SIGNAL_CONTEXT = (
+    "map_transition",
+    "partial_expanded_map",
+    "expanded_map_present",
+    "expanded_map_stable",
+    "flash_candidate",
+    "abrupt_luminance_spike",
+    "visual_transition",
+    "buy_menu_grid_present",
+)
 
 _MENU_WITNESS_ROIS = {
     "buy_menu_grid_present": "buy_menu_grid",
@@ -95,7 +109,7 @@ class HudTemplateProfile:
             )
         else:
             self.ocr_fallback_rois = frozenset(fallback_rois)
-        self.asset_paths = tuple(sorted(self._find_asset_paths(self.raw)))
+        self.asset_paths = tuple(sorted(self._find_asset_paths(self.raw), key=portable_order))
         self._signal_templates: dict[str, tuple[str, LoadedTemplate]] = {}
         self._signal_bounds: dict[str, tuple[float, float, float, float]] = {}
         self._signal_masks: dict[str, ImageU8] = {}
@@ -503,19 +517,7 @@ class HudTemplateProfile:
             if valid and "spectator_icon" in layout.regions:
                 x1, y1, x2, y2 = layout.normalized_roi("spectator_icon").pixel_bounds(width, height)
                 hints = {} if context is None else context
-                obscured = any(
-                    hints.get(key)
-                    for key in (
-                        "map_transition",
-                        "partial_expanded_map",
-                        "expanded_map_present",
-                        "expanded_map_stable",
-                        "flash_candidate",
-                        "abrupt_luminance_spike",
-                        "visual_transition",
-                        "buy_menu_grid_present",
-                    )
-                )
+                obscured = any(hints.get(key) for key in SIGNAL_CONTEXT)
                 if "buy_menu_close_anchor" in layout.regions:
                     cx1, cy1, cx2, cy2 = layout.normalized_roi(
                         "buy_menu_close_anchor"
@@ -666,7 +668,8 @@ class HudTemplateProfile:
         digest.update(self.path.read_bytes())
         for relative in self.asset_paths:
             asset = self.resolve_asset(str(relative))
-            digest.update(str(relative).encode("utf-8"))
+            # An approval made on one system must match the same files on another.
+            digest.update(relative.as_posix().encode("utf-8"))
             try:
                 digest.update(asset.read_bytes())
             except OSError:
@@ -1088,19 +1091,31 @@ class SubregionReader:
 # result depend on how busy the computer is. This limit only ends a call that hangs.
 OCR_TIMEOUT_SECONDS = 10.0
 _ocr_failures = 0
+_ocr_failures_lock = threading.Lock()
+
+
+def _count_ocr_failure() -> None:
+    global _ocr_failures
+    with _ocr_failures_lock:
+        _ocr_failures += 1
 
 
 def run_ocr(command: Sequence[str], image: bytes) -> subprocess.CompletedProcess[bytes]:
-    """Run Tesseract on one encoded image; calls that fail or hang are counted."""
-    global _ocr_failures
+    """Run Tesseract on one encoded image; calls that fail or hang are counted.
+
+    A Tesseract built with OpenMP starts one busy thread per core. A few such calls side
+    by side slow each other down until they reach the time limit, so each gets one thread;
+    the text it reads is the same.
+    """
+    environment = {**_subprocess_environment(), "OMP_THREAD_LIMIT": "1"}
     try:
         result = subprocess.run(command, input=image, capture_output=True, check=False,
-                                timeout=OCR_TIMEOUT_SECONDS)
+                                timeout=OCR_TIMEOUT_SECONDS, env=environment)
     except (OSError, subprocess.TimeoutExpired):
-        _ocr_failures += 1
+        _count_ocr_failure()
         raise
     if result.returncode != 0:
-        _ocr_failures += 1
+        _count_ocr_failure()
     return result
 
 

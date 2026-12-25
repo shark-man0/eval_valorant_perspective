@@ -45,6 +45,8 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
+from valorant_ai_coach.parallel import default_workers
+
 from .replay import file_sha, read_json, write_private
 
 VERSION = "independent_evaluation_v1"
@@ -300,7 +302,7 @@ def build_timeline(
     def advance(name: str) -> Callable[[float], None] | None:
         return None if progress is None else lambda share: progress(name, share)
 
-    workers = display_measurements.default_workers() if workers is None else workers
+    workers = default_workers() if workers is None else workers
     policy_path = work / "policy_PRIVATE.json"
     if policy_path.exists():
         if read_json(policy_path) != policy:

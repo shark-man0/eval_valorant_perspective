@@ -20,6 +20,7 @@ from threading import Event
 from typing import TYPE_CHECKING, Any
 
 from valorant_ai_coach.diagnostics.runtime_timing import timing_stage
+from valorant_ai_coach.parallel import default_workers
 
 if TYPE_CHECKING:
     from .native import NativeSourceFrame
@@ -260,7 +261,9 @@ class VideoService:
             selection = ["-show_packets", "-show_streams", "-show_entries",
                          "packet=pts_time,pts,flags:stream=time_base"]
         else:
+            # The decoder returns the same frames in the same order for any thread count.
             selection = [
+                "-threads", str(default_workers()),
                 "-show_frames", "-show_streams", "-show_entries",
                 "frame=best_effort_timestamp_time,best_effort_timestamp:stream=time_base",
             ]

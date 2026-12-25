@@ -4,15 +4,17 @@ import hashlib
 import json
 import math
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Event
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from valorant_ai_coach.diagnostics.runtime_timing import timing_stage
 from valorant_ai_coach.models import RoleResolver
+from valorant_ai_coach.parallel import in_order
 from valorant_ai_coach.video import FrameSample, VideoMetadata
 from valorant_ai_coach.video.native import NativeSourceFrame
 from valorant_ai_coach.video.sampling import HudFrameSampler
@@ -46,10 +48,12 @@ from .semantic_text import SemanticPhaseContext
 from .source_continuity import CompositeSourceContinuity
 from .templates import (
     DEFAULT_DIGIT_OCR_ROIS,
+    SIGNAL_CONTEXT,
     HudTemplateProfile,
     NumericFieldsReader,
     TesseractDigitsReader,
     load_profile_readers,
+    ocr_failures,
 )
 from .temporal import HudDirectEventBuilder
 from .unedited_input import UneditedInputContract
@@ -82,6 +86,48 @@ class HudFrameAnalysis:
     diagnostics: tuple[str, ...] = ()
     calibration_diagnostics: dict[str, Any] = field(default_factory=dict)
     native_ui_measurements: tuple[dict[str, Any], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class _Geometry:
+    """Anchor matches of one frame; they depend on its pixels only."""
+
+    size: tuple[int, int]
+    anchors: dict[str, NormalizedRoi]
+    scores: dict[str, float]
+    messages: tuple[str, ...]
+    letterboxed: bool
+
+
+@dataclass(slots=True)
+class _FrameStep:
+    """One frame with the calibration that applies to it, before its values are read."""
+
+    frame: Any
+    feature: FrameFeatureObservation
+    anchors: Mapping[str, Sequence[float] | NormalizedRoi]
+    anchor_scores: dict[str, float]
+    messages: tuple[str, ...]
+    current_calibration: CalibrationResult
+    calibration: CalibrationResult
+    image: Any = None
+
+    def pixels(self) -> Any:
+        if self.image is None:
+            self.image = load_frame(self.frame)
+        return self.image
+
+
+@dataclass(slots=True)
+class _FrameReadings:
+    """Signals and values read from one frame under one calibration."""
+
+    signals: dict[str, Any]
+    values: dict[str, Any]
+    confidence: dict[str, float]
+    diagnostics: list[str]
+    semantic: dict[str, Any] | None = None
+    raw_accepted: dict[str, Any] | None = None
 
 
 class HudAnalyzer(Protocol):
@@ -187,7 +233,11 @@ class RealHudAnalyzer:
         lifecycle_diagnostic_sink: Callable[[dict[str, Any]], None] | None = None,
         global_qualification_path: Path | None = None,
         scene_reference_profile_path: Path | None = None,
+        frame_workers: int = 1,
     ) -> None:
+        """``frame_workers`` above 1 reads saved frames in that many threads."""
+        self.frame_workers = frame_workers
+        self._kept: dict[tuple[Any, ...], Any] | None = None
         self.layout_path = Path(layout_path)
         self.layout = HudLayout.load(self.layout_path)
         self.ocr_reader = ocr_reader
@@ -431,6 +481,90 @@ class RealHudAnalyzer:
             deferred_initialization=deferred_initialization, video_metadata=video_metadata,
         )
 
+    @contextmanager
+    def keep_readings(self) -> Iterator[None]:
+        """Read a saved frame once here, even if several ``observe_frames`` contain it.
+
+        What one frame shows does not depend on the frames around it. Everything that
+        does (flash, feed changes, debouncing, events) is computed again in every call.
+        """
+        self._kept = {}
+        try:
+            yield
+        finally:
+            self._kept = None
+
+    def _reads_ahead(self, frames: Sequence[Any]) -> bool:
+        """Whether frames may be read out of turn: saved images and stateless readers."""
+        return (
+            (self.frame_workers > 1 or self._kept is not None)
+            and self._native_profile_readers
+            and self.diagnostic_sink is None
+            and type(self.template_profile) is HudTemplateProfile
+            and type(self.feature_reader) is OpenCvHudFeatureReader
+            and all(type(frame) is FrameSample for frame in frames)
+        )
+
+    def _once[R](self, frame: Any, key: tuple[Any, ...], read: Callable[[], R]) -> R:
+        """``read()``, or its earlier result for the same image file and ``key``."""
+        kept = self._kept
+        if kept is None or getattr(frame, "source_image_sha256", None) is None:
+            return read()
+        entry = (frame, *key)
+        if entry in kept:
+            return cast(R, kept[entry])
+        failed = ocr_failures()
+        result = read()
+        if ocr_failures() == failed:  # a failed OCR call is tried again next time
+            kept[entry] = result
+        return result
+
+    def _geometry(self, image: Any) -> _Geometry:
+        assert self.template_profile is not None
+        with timing_stage("hud_geometry"):
+            anchors, scores, messages = self.template_profile.detect_anchors(image, self.layout)
+            return _Geometry(
+                (image.shape[1], image.shape[0]), anchors, scores, tuple(messages),
+                _detect_letterbox(image),
+            )
+
+    def _measure_saved(self, frame: FrameSample) -> tuple[FrameFeatureObservation, _Geometry]:
+        def read() -> tuple[FrameFeatureObservation, _Geometry]:
+            image = load_frame(frame)
+            with timing_stage("hud_geometry"):
+                feature = self.feature_reader.observe(image, time_sec=_frame_time(frame, 0))
+            return feature, self._geometry(image)
+
+        return self._once(frame, ("geometry",), read)
+
+    def _read_step(self, step: _FrameStep) -> tuple[_FrameStep, _FrameReadings]:
+        context = step.feature.signals
+        obscured = tuple(bool(context.get(name)) for name in SIGNAL_CONTEXT)
+        return step, self._once(
+            step.frame, ("values", step.calibration, obscured), lambda: self._read_frame(step)
+        )
+
+    def _read_frame(self, step: _FrameStep) -> _FrameReadings:
+        sink = self.diagnostic_sink is not None
+        readings = _FrameReadings(
+            {}, empty_hud_values(), {}, [], {} if sink else None, {} if sink else None
+        )
+        if not step.calibration.calibrated:
+            return readings
+        if self.template_profile is not None:
+            options: dict[str, Any] = (
+                {} if readings.semantic is None else {"semantic_diagnostics": readings.semantic}
+            )
+            readings.signals = self.template_profile.detect_signals(
+                step.pixels(), self.layout, context=step.feature.signals, **options
+            )
+        with timing_stage("hud_numeric_ocr"):
+            self._read_values(
+                step.pixels(), readings.values, readings.confidence, step.calibration,
+                readings.diagnostics, readings.raw_accepted,
+            )
+        return readings
+
     def observe_frames(
         self,
         frames: Sequence[Any],
@@ -513,12 +647,22 @@ class RealHudAnalyzer:
             elif self.layout.reference_resolution == (first_width, first_height):
                 crop_state = False
 
-        with timing_stage("hud_geometry"):
+        times = [_frame_time(frame, index) for index, frame in enumerate(frames)]
+        measured: list[tuple[FrameFeatureObservation, _Geometry]] | None = None
+        if self._reads_ahead(frames):
+            measured = []
+            for item in in_order(self._measure_saved, frames, self.frame_workers):
+                if cancel_event is not None and cancel_event.is_set():
+                    raise InterruptedError("HUD frame analysis was cancelled")
+                measured.append(item)
             features = self.feature_reader.observe_sequence(
-                frames,
-                times=[_frame_time(frame, index) for index, frame in enumerate(frames)],
-                cancel_event=cancel_event,
+                frames, times=times, measured=[feature for feature, _ in measured],
             )
+        else:
+            with timing_stage("hud_geometry"):
+                features = self.feature_reader.observe_sequence(
+                    frames, times=times, cancel_event=cancel_event,
+                )
         dimensions_match = all(
             feature.signals.get("frame_width") == first_width
             and feature.signals.get("frame_height") == first_height
@@ -593,8 +737,6 @@ class RealHudAnalyzer:
         if not calibration.calibrated:
             diagnostics.append("calibration_required: " + ", ".join(calibration.reasons))
 
-        current_anchors = detected_anchors or {}
-        current_calibration = first_current_calibration
         roster_cut_indices = frozenset(
             position for position, feature in enumerate(features)
             if any(
@@ -606,51 +748,58 @@ class RealHudAnalyzer:
                 for marker in ("content_jump", "discontinuity")
             )
         )
-        for index, (frame, feature) in enumerate(zip(frames, features, strict=True)):
+
+        def steps() -> Iterator[_FrameStep]:
+            current_anchors = detected_anchors or {}
+            scores = anchor_scores
+            current = first_current_calibration
+            applied = calibration
+            for index, (frame, feature) in enumerate(zip(frames, features, strict=True)):
+                if cancel_event is not None and cancel_event.is_set():
+                    raise InterruptedError("HUD frame analysis was cancelled")
+                image = None
+                messages: tuple[str, ...] = ()
+                if index > 0 and dimensions_match and self.template_profile is not None:
+                    if measured is not None:
+                        geometry = measured[index][1]
+                    else:
+                        image = load_frame(frame)
+                        geometry = self._geometry(image)
+                    current_anchors, scores = geometry.anchors, geometry.scores
+                    messages = geometry.messages
+                    with timing_stage("hud_geometry"):
+                        current = self.layout.validate_calibration(
+                            *geometry.size,
+                            detected_anchors=current_anchors,
+                            letterboxed=geometry.letterboxed,
+                            crop_applied=crop_state,
+                        )
+                    # Overlays can hide anchors. Never reuse old anchor scores to
+                    # classify those frames as live. A later clear frame can calibrate
+                    # a recording that began with a buy menu or transition.
+                    # Missing anchors alone may be an overlay. A measured geometry
+                    # violation must invalidate the previous calibration even when
+                    # that violation also hides most anchors (e.g. letterboxing).
+                    geometry_invalid = any(
+                        reason != "insufficient_anchors" for reason in current.reasons
+                    )
+                    if current.calibrated or geometry_invalid:
+                        applied = current
+                yield _FrameStep(
+                    frame, feature, current_anchors, scores, messages, current, applied, image
+                )
+
+        readings_in_order = in_order(
+            self._read_step, steps(), self.frame_workers if measured is not None else 1
+        )
+        for index, (step, readings) in enumerate(readings_in_order):
             if cancel_event is not None and cancel_event.is_set():
                 raise InterruptedError("HUD frame analysis was cancelled")
-            image = load_frame(frame)
-            time_sec = _frame_time(frame, index)
-            if index > 0 and dimensions_match and self.template_profile is not None:
-                with timing_stage("hud_geometry"):
-                    current_anchors, anchor_scores, messages = (
-                        self.template_profile.detect_anchors(image, self.layout)
-                    )
-                diagnostics.extend(messages)
-                with timing_stage("hud_geometry"):
-                    current_calibration = self.layout.validate_calibration(
-                        image.shape[1],
-                        image.shape[0],
-                        detected_anchors=current_anchors,
-                        letterboxed=_detect_letterbox(image),
-                        crop_applied=crop_state,
-                    )
-                # Overlays can hide anchors. Never reuse old anchor scores to
-                # classify those frames as live. A later clear frame can calibrate
-                # a recording that began with a buy menu or transition.
-                # Missing anchors alone may be an overlay. A measured geometry
-                # violation must invalidate the previous calibration even when
-                # that violation also hides most anchors (e.g. letterboxing).
-                geometry_invalid = any(
-                    reason != "insufficient_anchors" for reason in current_calibration.reasons
-                )
-                if current_calibration.calibrated or geometry_invalid:
-                    calibration = current_calibration
-            signals = dict(feature.signals)
-            semantic_measurements: dict[str, Any] | None = (
-                {} if self.diagnostic_sink is not None else None
-            )
-            if calibration.calibrated and self.template_profile is not None:
-                if semantic_measurements is None:
-                    signals.update(
-                        self.template_profile.detect_signals(image, self.layout, context=signals)
-                    )
-                else:
-                    signals.update(self.template_profile.detect_signals(
-                        image, self.layout, context=signals,
-                        semantic_diagnostics=semantic_measurements,
-                    ))
-            signals["template_anchor_scores"] = dict(anchor_scores)
+            feature, calibration = step.feature, step.calibration
+            time_sec = times[index]
+            diagnostics.extend(step.messages)
+            signals = {**feature.signals, **readings.signals}
+            signals["template_anchor_scores"] = dict(step.anchor_scores)
             supplemental = {} if additional_signals is None else dict(additional_signals[index])
             if self.global_qualification is not None:
                 # Qualification binds the profile's source producers. External
@@ -669,22 +818,11 @@ class RealHudAnalyzer:
                     time_sec, signals, geometry_valid=calibration.calibrated
                 )
             )
-            values = empty_hud_values()
-            reader_confidence: dict[str, float] = {}
-            raw_accepted_reader_values: dict[str, Any] | None = (
-                {} if self.diagnostic_sink is not None else None
-            )
+            values = deepcopy(readings.values)  # the readings may be used again
+            reader_confidence = dict(readings.confidence)
+            diagnostics.extend(readings.diagnostics)
             identity_count = 0
             if calibration.calibrated:
-                with timing_stage("hud_numeric_ocr"):
-                    self._read_values(
-                        image,
-                        values,
-                        reader_confidence,
-                        calibration,
-                        diagnostics,
-                        raw_accepted_reader_values,
-                    )
                 for side, key in (("ally", "ally_alive"), ("enemy", "enemy_alive")):
                     debounced = _debounced_roster_count(
                         features, index, side, source_cut_indices=roster_cut_indices
@@ -710,10 +848,12 @@ class RealHudAnalyzer:
                         {
                             "frame_index": index,
                             "source_pts_sec": time_sec,
-                            "source_pixel_sha256": hashlib.sha256(image.tobytes()).hexdigest(),
-                            "semantic_text_measurements": semantic_measurements,
+                            "source_pixel_sha256": hashlib.sha256(
+                                step.pixels().tobytes()
+                            ).hexdigest(),
+                            "semantic_text_measurements": readings.semantic,
                             "signals": signals,
-                            "raw_accepted_reader_values": raw_accepted_reader_values or {},
+                            "raw_accepted_reader_values": readings.raw_accepted or {},
                             "reader_confidence": reader_confidence,
                             "geometry_calibrated": calibration.calibrated,
                             "identity": {
@@ -742,9 +882,9 @@ class RealHudAnalyzer:
                 )
 
             telemetry.record(
-                current_anchors,
-                anchor_scores,
-                current_calibration,
+                step.anchors,
+                step.anchor_scores,
+                step.current_calibration,
                 calibration,
                 classified.primary_state,
                 identity_count,
@@ -777,6 +917,7 @@ class RealHudAnalyzer:
             ):
                 with timing_stage("hud_numeric_ocr"):
                     try:
+                        image = step.pixels()
                         crop = crop_roi(
                             image, self.layout, "combat_report", calibration=calibration,
                         )
@@ -937,7 +1078,7 @@ class RealHudAnalyzer:
                 # opt-in producer uses actual camera pixels and accepted inputs.
                 assert global_continuity is not None
                 row_evidence["global_continuity"] = global_continuity.advance(
-                    image, observations[-1], row_evidence,
+                    step.pixels(), observations[-1], row_evidence,
                     geometry_valid=calibration.calibrated,
                 )
                 row_evidence["global_round_result_present"] = signals.get(

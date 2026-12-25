@@ -14,7 +14,8 @@ from typing import Any
 import cv2
 
 from valorant_ai_coach.events import EventSourceContract
-from valorant_ai_coach.resources import resource_path
+from valorant_ai_coach.parallel import in_order
+from valorant_ai_coach.resources import portable_order, resource_path
 from valorant_ai_coach.schema_validation import SchemaValidator
 from valorant_ai_coach.video import FrameSample, VideoMetadata
 
@@ -44,8 +45,10 @@ class RealVisualAnalyzer:
         *,
         profile: dict[str, Any] | None = None,
         semantic: SemanticVisualAdapter | None = None,
+        frame_workers: int = 1,
     ) -> None:
         self.contract = contract
+        self.frame_workers = frame_workers  # threads that load frames ahead of their use
         self.profile = profile or {}
         if {"map_registry", "peek_registry"} & self.profile.keys():
             raise ValueError(
@@ -89,11 +92,11 @@ class RealVisualAnalyzer:
     def fingerprint(self) -> dict[str, Any]:
         root = resource_path("config/visual_v2/MANIFEST.json").parent
         digest = hashlib.sha256()
-        for path in sorted(root.rglob("*.json")):
+        for path in sorted(root.rglob("*.json"), key=portable_order):
             digest.update(path.relative_to(root).as_posix().encode())
             digest.update(path.read_bytes())
         map_root = MapTimeline(self.profile).registry.root
-        for path in sorted(map_root.rglob("*")):
+        for path in sorted(map_root.rglob("*"), key=portable_order):
             if path.is_file() and path.suffix in {".json", ".png"}:
                 digest.update(path.relative_to(map_root).as_posix().encode())
                 digest.update(path.read_bytes())
@@ -131,7 +134,9 @@ class RealVisualAnalyzer:
         previous_hud: dict[str, Any] | None = None
         previous_segment: int | None = None
         pending_source_break = False
-        for index, frame in enumerate(sorted(frames, key=lambda item: item.time_sec)):
+        ordered = sorted(frames, key=lambda item: item.time_sec)
+        images = in_order(lambda item: cv2.imread(str(item.path)), ordered, self.frame_workers)
+        for index, (frame, image) in enumerate(zip(ordered, images, strict=True)):
             self._check_cancel()
             segment = bisect_right(continuity_breaks, frame.time_sec)
             pending_source_break |= previous_segment is not None and segment != previous_segment
@@ -142,7 +147,6 @@ class RealVisualAnalyzer:
                 extractor = PixelMeasurementExtractor()
                 timeline = MapTimeline(self.profile)
                 self.map_timeline = timeline
-            image = cv2.imread(str(frame.path))
             if image is None:
                 diagnostics.append(f"visual_frame_unreadable:{frame.time_sec:.6f}")
                 previous_image, previous_hud = None, None

@@ -12,7 +12,6 @@ run side by side. Results are taken in batch order, whatever finishes first.
 from __future__ import annotations
 
 import json
-import os
 from collections import deque
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -22,16 +21,14 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from valorant_ai_coach.parallel import default_workers
+
 from . import camera_panel, decimal_timer, spike_icon
 from .match import _native_audit_batches
 from .replay import file_sha
 
 Sample = dict[str, Any]
 Measure = Callable[[NDArray[np.uint8]], dict[str, Any]]
-
-
-def default_workers() -> int:
-    return max(1, min(4, os.cpu_count() or 1))
 
 
 def _batches(samples: list[Sample]) -> list[list[Sample]]:
