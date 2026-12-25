@@ -32,6 +32,7 @@ from valorant_ai_coach.temporal.media_tools import track_decoder
 from valorant_ai_coach.video.native import decoded_source_ticks
 from valorant_ai_coach.video.service import _subprocess_environment
 
+from .agent_portraits import AgentPortraitReader
 from .ammo_reader import AMMO_ROI, AmmoReader
 from .assets import ReferenceAssets
 from .catalog import load_game_knowledge
@@ -158,6 +159,7 @@ class Readers:
         assets = ReferenceAssets.load(cache)
         self.names = {a.uuid: a.name for a in knowledge.agents}
         self.hud = AbilityHudReader(knowledge, assets)
+        self.portraits = AgentPortraitReader(knowledge, assets)
         self.feed = KillFeedReader(knowledge, assets)
         self.score = ScoreReader.load(cache)
         self.spike = SpikeCarrierReader.load(cache)
@@ -172,8 +174,12 @@ class Readers:
         best = int(np.argmax(hud.agent_scores))
         spike = self.spike.read(crop(frame, TALL_INVENTORY_ROI, 0.5),
                                 roi=TALL_INVENTORY_ROI)
+        portraits = self.portraits.read(crop(frame, TOP_BAR_ROI)) if top.consistent else []
         record: dict[str, Any] = {
             "alive": ([top.ally.alive, top.enemy.alive] if top.consistent else [None, None]),
+            # Agents of the living players, in bar order; null: a portrait not read.
+            "agents": {team: [p.agent for p in portraits if p.team == team]
+                       for team in ("ally", "enemy")} if top.consistent else None,
             "score": [score.ally, score.enemy],
             "timer": self.score.read_timer(bar),
             "planted": spike_planted_indicator(bar)[0],
