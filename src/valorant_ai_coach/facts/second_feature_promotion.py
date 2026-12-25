@@ -508,7 +508,7 @@ class SecondFeaturePromoter:
                 stats["side"] = list(side)
                 report.counts["rounds_with_side"] += 1
             self._snapshots(view, by_second, item, agent, report, stats)
-            self._recover_deaths(view, by_second, item, report, stats)
+            self._recover_deaths(view, by_second, feed_new, item, report, stats)
             self._eliminations(view, by_second, feed_new, item, report, stats)
             self._revives_and_downed(view, by_second, item, report, stats)
             self._date_deaths(item, report)
@@ -931,7 +931,8 @@ class SecondFeaturePromoter:
 
     def _recover_deaths(
         self, view: TimelineView, by_second: Mapping[int, Observation],
-        item: RoundPromotion, report: SecondFeatureReport, stats: dict[str, Any],
+        feed_new: Sequence[FeedArrival], item: RoundPromotion,
+        report: SecondFeatureReport, stats: dict[str, Any],
     ) -> None:
         """A recorder death the spectator rule could not promote, from the timeline's
         own view ending plus one top-bar ally drop.
@@ -941,9 +942,10 @@ class SecondFeaturePromoter:
         Promoted only if: the timeline never observes the own live view again in the
         Round after its last observed own live second L; exactly one ally drop of the
         top bar falls in [L - 1, L + death_drop_after_sec + 1]; and the drop is backed
-        by an observed spectator view after L or by the ally count reaching 0. Of
-        several drops, one before L is a teammate's: the recorder still lived at L.
-        The Round must have no promoted death yet.
+        by an observed spectator view after L, by the ally count reaching 0 or by a
+        kill-feed entry that marks the recorder as the victim. Of several drops, one
+        before L is a teammate's: the recorder still lived at L; of those left, the one
+        closest to such an entry is taken. The Round must have no promoted death yet.
         """
         assert item.start is not None and item.end is not None and item.window is not None
         if any(e["type"] == "player_death" for e in item.events):
@@ -968,8 +970,11 @@ class SecondFeaturePromoter:
         if not drops:
             return
         if len(drops) > 1:
-            # Not from L on: the own HUD can stay up in the read that shows the drop.
+            # A drop at L stays: the own HUD can still be up in the read that shows it.
             drops = [drop for drop in drops if drop[0] >= last]
+        marked = self._marked_drops(drops, feed_new)
+        if len(drops) > 1 and marked:
+            drops = marked
         if len(drops) != 1:
             report.rejected["recovered_death_ambiguous_ally_drops"] += 1
             return
@@ -978,7 +983,7 @@ class SecondFeaturePromoter:
             (row.camera_value, row.camera_status) == ("SPECTATOR", _OBSERVED)
             for row in view.seconds[last + 1:item.end.time_sec + 1]
         )
-        if not spectated and remaining != 0:
+        if not spectated and remaining != 0 and not marked:
             report.rejected["recovered_death_not_backed"] += 1
             return
         last_row = view.row(last)
@@ -993,7 +998,8 @@ class SecondFeaturePromoter:
                 "last_self_alive_sec": last,
                 "promotion_rule": (
                     "own_view_end_with_single_top_bar_ally_drop"
-                    + ("_and_spectator" if spectated else "_team_eliminated")
+                    + ("_and_spectator" if spectated else
+                       "_team_eliminated" if remaining == 0 else "_and_kill_feed")
                 ),
                 "producer": PRODUCER,
                 "evidence_provenance": {"elimination_coverage": "self_death_only"},
@@ -1004,6 +1010,20 @@ class SecondFeaturePromoter:
         self.contract.validate_event(event, "hud_analyzer")
         report.counts["recovered_deaths"] += 1
         stats["recovered_death"] = second
+
+    def _marked_drops(
+        self, drops: list[tuple[int, int]], feed_new: Sequence[FeedArrival]
+    ) -> list[tuple[int, int]]:
+        """The drops closest to a feed entry that marks the recorder as the victim."""
+        window = self.policy.feed_match_window_sec
+        away = {
+            drop: min(near) for drop in drops
+            if (near := [
+                abs(int(arrival.sec) - drop[0]) for arrival in feed_new
+                if arrival.recorder_victim and abs(arrival.sec - drop[0]) <= window
+            ])
+        }
+        return [drop for drop, distance in away.items() if distance == min(away.values())]
 
     def _eliminations(
         self, view: TimelineView, by_second: Mapping[int, Observation],
@@ -1071,12 +1091,17 @@ class SecondFeaturePromoter:
             # Two assigned entries are ordered when first read in different reads, or
             # in one read with different killer teams (the upper entry came first).
             # Two new entries of one killer team in one read are interchangeable, so
-            # which drop each belongs to, and their order, is not known.
+            # which drop each belongs to, and their order, is not known - unless one
+            # is marked as the recorder's death, which tells them apart.
             first, second = assigned.get(a), assigned.get(b)
             if first is None or second is None:
                 return False
             x, y = feed_new[first], feed_new[second]
-            return x.sec != y.sec or (x.killer_team != y.killer_team and x.row != y.row)
+            told_apart = x.killer_team != y.killer_team or any(
+                unit in highlighted and feed_new[highlighted[unit]].recorder_victim
+                for unit in (a, b)
+            )
+            return x.sec != y.sec or (told_apart and x.row != y.row)
 
         def resolved(unit: tuple[int, int], others: Sequence[tuple[int, int]]) -> bool:
             return all(ordered(unit, other) for other in others)
