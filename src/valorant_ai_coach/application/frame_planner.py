@@ -18,6 +18,7 @@ class PlannedFrame:
 # Seconds around a moment whose time is known more finely than its Event's second, the
 # most telling first: a crowded Round keeps only the first ones of every moment.
 _FIRST_SHOT_OFFSETS = (-0.03, -0.25, 0.6, -0.12, -0.4, 1.2, 0.1)  # the stop, then the fight
+_FIRST_SHOT_TELLING = 3  # how many of these no other image may replace
 _FIRST_SHOT_SECOND_OFFSETS = (0.0, -1.0)  # its frame is unknown
 _DEATH_OFFSETS = (-0.6, -2.0, -1.2, 0.0)
 _BUY_END_OFFSETS = (-6.0, -2.0)
@@ -35,16 +36,22 @@ _CONTACT_SHOWN_SEC = 0.5
 _FIGHT_PAUSE_SEC = 3.0
 
 
+def _shot_time(event: Mapping[str, Any]) -> float:
+    frame = (event.get("attributes") or {}).get("first_shot_frame_sec")
+    return float(event["time_sec"] if frame is None else frame)
+
+
 class FramePlanner:
     """Plan sparse round context separately from dense candidate evidence.
 
     An Event carries a whole second, but some rules are decided inside it. Where an
     Event says when its moment lies (the frame of a first shot, the interval of a
     purchase or of a spent smoke charge), images are placed there first, at most
-    ``max_key`` of the dense budget and shared by all such moments. Next comes the
-    moment before each fight, however many shots the fight has, then the seconds of the
-    player's fights that no image shows yet (a fight goes on after its first shot), then
-    the other Event seconds. Sparse images cover the time the player could act in.
+    ``max_key`` of the dense budget and shared by all such moments. Next come the
+    seconds of the player's fights that no image shows yet (a fight goes on after its
+    first shot), then the moment before each fight, however many shots it has; both may
+    replace the least telling images of a first shot. The other Event seconds follow.
+    Sparse images cover the time the player could act in.
     """
 
     _DENSE_OFFSETS: dict[str, tuple[float, ...]] = {
@@ -100,13 +107,19 @@ class FramePlanner:
                         self._clamp(round(center + offset, 3), played_from, played_to)
                     )
         key = self._key_times(events, candidates, start, played_to)
-        before = self._unseen(
-            self._before_contacts(events, candidates, played_from, played_to),
-            key, self.max_dense - len(key), _CONTACT_SHOWN_SEC,
-        )
-        key = key + before
-        fights = self._unseen(
-            fight_centers, key, self.max_dense - len(key), _FIGHT_SHOWN_SEC)
+        contacts = self._before_contacts(events, candidates, played_from, played_to)
+
+        def fight_images(limit: int) -> list[float]:
+            seen = self._unseen(fight_centers, key, limit, _FIGHT_SHOWN_SEC)
+            return seen + self._unseen(
+                contacts, key + seen, limit - len(seen), _CONTACT_SHOWN_SEC)
+
+        # Later images of a first shot make room for a fight nothing else shows.
+        missing = len(key) + len(fight_images(self.max_dense)) - self.max_dense
+        details = self._first_shot_details(events)
+        for value in [value for value in reversed(key) if value in details][:max(0, missing)]:
+            key.remove(value)
+        fights = fight_images(self.max_dense - len(key))
         unseen = [
             value for value in sorted(dense_centers)
             if all(abs(value - moment) > _SAME_MOMENT_SEC for moment in key + fights)
@@ -134,6 +147,31 @@ class FramePlanner:
             event["type"] == "kill" and event.get("actor") == "player"
         )
 
+    @staticmethod
+    def _first_shot_details(events: Iterable[Mapping[str, Any]]) -> set[float]:
+        """The images of a first shot after its most telling ones."""
+        frames = [
+            float(frame) for event in events if event["type"] == "shot"
+            and (frame := (event.get("attributes") or {}).get("first_shot_frame_sec"))
+        ]
+        return {
+            round(frame + offset, 3) for frame in frames
+            for offset in _FIRST_SHOT_OFFSETS[_FIRST_SHOT_TELLING:]
+        }
+
+    @staticmethod
+    def _opening_shots(events: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+        """The first shot of every fight."""
+        opening = []
+        last: float | None = None
+        for event in sorted(events, key=lambda item: float(item["time_sec"])):
+            if event["type"] == "shot":
+                shot = _shot_time(event)
+                if last is None or shot - last > _FIGHT_PAUSE_SEC:
+                    opening.append(event)
+                last = shot
+        return opening
+
     @classmethod
     def _before_contacts(
         cls, events: Iterable[Mapping[str, Any]], candidates: Iterable[RuleCandidate],
@@ -142,19 +180,12 @@ class FramePlanner:
         """The moment before the first shot of every fight whose time is known."""
         if not any("shot" in candidate.matched_event_types for candidate in candidates):
             return []
-        moments = []
-        last: float | None = None
-        for event in sorted(events, key=lambda item: float(item["time_sec"])):
-            if event["type"] != "shot":
-                continue
-            attributes = event.get("attributes") or {}
-            shot = float(attributes.get("first_shot_frame_sec") or event["time_sec"])
-            opens = last is None or shot - last > _FIGHT_PAUSE_SEC
-            last = shot
-            moment = round(shot - _BEFORE_CONTACT_SEC, 3)
-            if opens and not attributes.get("time_uncertain_sec") and start <= moment <= end:
-                moments.append(moment)
-        return moments
+        moments = [
+            round(_shot_time(event) - _BEFORE_CONTACT_SEC, 3)
+            for event in cls._opening_shots(events)
+            if not (event.get("attributes") or {}).get("time_uncertain_sec")
+        ]
+        return [moment for moment in moments if start <= moment <= end]
 
     @staticmethod
     def _unseen(
@@ -182,9 +213,16 @@ class FramePlanner:
     ) -> list[float]:
         """One image of every moment, then the second of every moment, up to the budget."""
         wanted = {kind for candidate in candidates for kind in candidate.matched_event_types}
-        kinds: dict[str, list[tuple[float, ...]]] = {}
+        kinds: dict[str, list[tuple[float | None, ...]]] = {}
+        opening = {id(event) for event in self._opening_shots(events)}
         for event in events:
-            if event["type"] in wanted and (group := self._key_group(event)):
+            group: tuple[float | None, ...] | None = self._key_group(event)
+            if event["type"] in wanted and group:
+                if event["type"] == "shot" and id(event) not in opening and (
+                    _shot_time(event) == float(event["time_sec"])
+                ):
+                    # Another burst of a fight waits until every moment has two images.
+                    group = (None, None, *group)
                 kinds.setdefault(str(event["type"]), []).append(group)
         # What happened once goes before one of many fights.
         groups = [group for same in sorted(kinds.values(), key=len) for group in same]

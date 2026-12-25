@@ -94,13 +94,18 @@ def test_every_fight_keeps_an_image_from_before_it() -> None:
     times = _plan([*bursts, death], *candidates)
     assert all(_before(times, fight) for fight in fights)
 
-    # First shots whose frames are known, with shots of the same fights between them.
-    seconds = [float(second) for second in range(205, 290, 12)]
-    shots = [_first_shot(second, second + 0.5) for second in seconds]
-    more = [{"type": "shot", "time_sec": second + n, "attributes": {"first_shot": False}}
-            for second in seconds for n in (1, 2)]
-    times = _plan([*shots, *more, death], *candidates)
-    assert sum(_before(times, second + 0.5) for second in seconds) >= 6
+    # First shots whose frames are known, and later shots of the same fights: the least
+    # telling images of the first shots make room, the later shots keep theirs.
+    seconds = (212.0, 240.0, 266.0)
+    later = [second + n for second in seconds for n in (2.0, 4.0)]
+    times = _plan(
+        [*(_first_shot(second, second + 0.5) for second in seconds), death,
+         *({"type": "shot", "time_sec": second, "attributes": {}} for second in later)],
+        *candidates)
+    assert all(_before(times, second + 0.5) for second in seconds)
+    assert all(any(abs(time - second) <= 0.6 for time in times) for second in later)
+    assert all(round(second + offset, 3) in times
+               for second in seconds for offset in (0.47, 0.25))
 
 
 def test_a_shot_somewhere_in_a_gap_gets_images_at_both_ends() -> None:
