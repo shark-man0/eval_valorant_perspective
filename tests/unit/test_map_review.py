@@ -7,6 +7,7 @@ import cv2
 import pytest
 
 from tests.unit.test_formal_map_position import fixture, write
+from valorant_ai_coach.facts import map_review
 from valorant_ai_coach.facts.map_review import ReviewedMapQuality
 
 
@@ -21,8 +22,8 @@ class Catalog:
         self.guarded = True
 
 
-def review_fixture(tmp_path):
-    bundle, _, _, quality = fixture(tmp_path)
+def review_fixture(tmp_path, reader="self_ring"):
+    bundle, _, _, quality = fixture(tmp_path, reader)
     sample = next(iter(bundle["native_frames"].values()))["sample"]
     binding = {**quality.bindings["a" * 64], "recording_id": "synthetic",
                "source_sha256": "a" * 64}
@@ -63,6 +64,16 @@ def test_claimed_accuracy_cannot_replace_the_actual_denominator(tmp_path):
     with pytest.raises(ValueError, match="Wilson"):
         ReviewedMapQuality.load(path, catalog)
     assert catalog.guarded
+
+
+@pytest.mark.parametrize("reader", ["self_ring", "self_marker_track"])
+def test_each_reader_is_credited_only_with_its_own_reviews(tmp_path, monkeypatch, reader):
+    path, _ = review_fixture(tmp_path, reader)
+    monkeypatch.setattr(map_review, "LOWER_TARGET", 0.0)
+    review = ReviewedMapQuality.load(path, Catalog())
+    assert review.by_reader == {reader: (1, 1)}
+    other = next(r for r in map_review.SELF_READERS if r != reader)
+    assert review.reader_lower(other) == 0.0
 
 
 def test_protected_recording_is_refused_before_annotation_files_are_opened(tmp_path):

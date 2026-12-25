@@ -58,10 +58,10 @@ HUDやVisualの `unknown`、`calibration_required` も評価ラベルではあ�
 選択されたRound Package、候補ルール、決定論的Fact/decision、選択された根拠フレーム
 などがAPI入力になります。OpenAI requestでは `store=False` を指定しています。
 
-ただし、**送信対象に選ばれたゲーム画面のフレームには、プレイヤー名、チャット、
-ミニマップ、オーバーレイ等が映り込む可能性があります**。現在はそれらを必ずマスクした
-privacy-safe cropを保証していません。Semantic Visionも有効化した場合は、別の画像入力
-として選択フレームを送信し得ます。詳細は
+選ばれたゲーム画面のフレームは、プレイヤー名、チャット、Discordの表示を隠した写しを
+送ります。ただし**完全な匿名化ではなく、背景に重なった薄い名前や、ほかのアプリの表示が
+残ることがあります**。Semantic Visionも有効化した場合は、別の画像入力として、同じように
+名前を隠したフレームを送信し得ます。詳細は
 [Privacy / Data Guide](docs/privacy_and_data.md) を確認してください。
 
 ## ユーザー向けDocumentation

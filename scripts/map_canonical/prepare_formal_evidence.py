@@ -14,7 +14,10 @@ from typing import Any
 
 import cv2
 
-from valorant_ai_coach.facts.map_position_promotion import load_candidates_for_evaluation
+from valorant_ai_coach.facts.map_position_promotion import (
+    fully_corroborated_events,
+    load_candidates_for_evaluation,
+)
 from valorant_ai_coach.recordings.catalog import RecordingCatalog
 from valorant_ai_coach.temporal.camera_panel import decode_samples
 from valorant_ai_coach.temporal.map_timeline_report import bind_map_timeline
@@ -38,12 +41,7 @@ def prepare(*, catalog_path: Path, recording_id: str, index_path: Path,
     })
     candidates = load_candidates_for_evaluation(
         candidates_path, report_path, index["input_sha256"])
-    supported = {ref for p in candidates["positions"]
-                 if p.get("eligible") is True and p.get("support_detail") == "corroborated"
-                 for ref in p["evidence_refs"]}
-    wanted = {ref.removeprefix("sample:") for event in candidates["events"]
-              if event["type"] in {"position_hold", "position_change"}
-              and event["evidence_refs"] and set(event["evidence_refs"]) <= supported
+    wanted = {ref.removeprefix("sample:") for event in fully_corroborated_events(candidates)
               for ref in event["evidence_refs"]}
     source = next((catalog.local_path(location["path"])
                    for location in recording.locations.values()

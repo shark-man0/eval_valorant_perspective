@@ -13,7 +13,11 @@
   方向を示す三角形は中心に含めない。誤差上限2.5m以内を正解とし、
   正解率のWilson 95%下限が0.90以上であること。
 - レビュー標本はRoundごとに最大1点。実際にレビューされたsourceだけを対象とする。
-- 各イベントの親位置すべてで、`map_library_rim` と `self_ring` の2方法が一致すること。
+- 各イベントの親位置すべてで、Map ライブラリ（`map_library_rim`）と本人マーカーの読み取りが
+  一致すること。読み取りは、閉じた輪（`self_ring`）か、学習した5Hzの追跡
+  （`self_marker_track`、[設計](map_self_trajectory.md)）のどちらか。
+- その読み取り方自身のレビュー標本だけで、Wilson 95%下限が0.90以上であること。
+  輪のレビューを追跡の位置へ流用しない（`position_reader_not_reviewed` として数える）。
 - 親位置の元ネイティブ全画面を再現し、元の画素hashが一致すること。
   minimap ROIも全画面の該当領域と一致させる。近い時刻の画面で置き換えない。
 - 確定Roundの戦闘区間内で、前後の秒がSELF/ALIVEかつOBSERVEDであること。
@@ -60,6 +64,29 @@ PYTHONPATH=src python -m valorant_ai_coach.application.timeline_evaluation evalu
 通常の昇格が必要で、replay入力や `--no-promotion` との併用は拒否する。
 追加されたルールの他の必須Factを得るには、既存のsecond-features等も必要になる。
 ADV-07には `--save-economy-context` とその既存入力も必要。
+
+## 学習した追跡の位置を使うとき
+
+5Hzの追跡で作り直したレポートでは、本人マーカーの読み取りがすべて `self_marker_track` に
+なる。以前はこの名前を受け付けず、レビューに合格しても正式なイベントは0件になった。
+いまは受け付けるが、レポートと候補のhashが変わるため、新しいレビューが要る。
+レビューの前に、増える件数の上限を動画を読まずに確かめられる。
+
+```sh
+PYTHONPATH=src python scripts/map_canonical/compare_formal_support.py \
+  --catalog PRIVATE/catalog --recordings RECORDING_ID ... \
+  --before "PRIVATE/old/{recording}_candidates.json" \
+  --after "PRIVATE/new/{recording}_candidates.json"
+```
+
+1. 上の比較で、親がすべて2方法一致の `position_hold`・`position_change` と、それがあるRoundの
+   増え方を見る。増えなければここで止め、いまの入力を使い続ける。
+2. 新しい候補から、Roundごとに最大1点の標本を固定し、予測を伏せて本人マーカーの外周を
+   ラベル付けする（手順は [Map座標と移動参照のレビュー](map_coordinate_and_motion_review.md)）。
+   全問正解でも、下限0.90には35点以上が要る。
+3. 合格したら `prepare_formal_evidence.py` で親の元画素を復元し、下の評価で件数を比べる。
+
+追跡での実録画の件数とレビューはまだない。
 
 ## 2026-12-11の開発確認
 

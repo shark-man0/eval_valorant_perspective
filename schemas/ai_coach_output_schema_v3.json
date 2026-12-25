@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "ai_coach_output_schema_v3.json",
   "title": "VALORANT AI Coach Result v3",
-  "description": "AI Coach/Rule Engine共通の正式出力。NOT_APPLICABLE/NEUTRALは出力しない。UNSCOREDは候補ルールに該当したが必要証拠不足・曖昧性で判断不能な場合だけ使用する。",
+  "description": "AI Coach/Rule Engine共通の正式出力。NOT_APPLICABLE/NEUTRALの評価は作らない。UNSCOREDは候補ルールに該当したが必要証拠不足・曖昧性で判断不能な場合だけ使用する。評価に書かなかった候補ルールの理由はnot_evaluatedに記録する。",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -33,13 +33,50 @@
     },
     "evaluations": {
       "type": "array",
-      "maxItems": 20,
+      "maxItems": 48,
       "items": {
         "$ref": "#/$defs/evaluation"
+      }
+    },
+    "not_evaluated": {
+      "type": "array",
+      "description": "どの評価にも書かなかった候補ルールと、その理由。評価ではない。AI Coachの出力だけが持つ。",
+      "items": {
+        "$ref": "#/$defs/not_evaluated_item"
       }
     }
   },
   "$defs": {
+    "not_evaluated_item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rule_id",
+        "reason_code",
+        "detail"
+      ],
+      "properties": {
+        "rule_id": {
+          "type": "string",
+          "pattern": "^[A-Z]+-[0-9]{2}$"
+        },
+        "reason_code": {
+          "type": "string",
+          "enum": [
+            "no_scene",
+            "human_exception",
+            "ordinary_play",
+            "same_scene",
+            "other"
+          ]
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        }
+      }
+    },
     "time_range": {
       "type": "object",
       "additionalProperties": false,

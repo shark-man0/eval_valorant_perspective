@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -24,6 +25,19 @@ from valorant_ai_coach.temporal.map_coordinate_review import (
     coordinate_agreement,
     wilson_lower,
 )
+
+LIBRARY_METHOD = "map_library_rim"
+# Readers of the recorder's own marker that may stand beside the Map library: the closed
+# gold ring, and the learned 5 Hz track that replaced it in ``build_trajectory.py``.
+SELF_READERS = ("self_ring", "self_marker_track")
+LOWER_TARGET = .90
+
+
+def self_reader(methods: Collection[str] | None) -> str | None:
+    """The self-marker reader that agrees with the Map library, or None without both."""
+    if not methods or LIBRARY_METHOD not in methods:
+        return None
+    return next((reader for reader in SELF_READERS if reader in methods), None)
 
 
 def checked_json(base: Path, item: dict[str, str]) -> Any:
@@ -52,10 +66,17 @@ class ReviewedMapQuality:
     preselected: int
     bindings: dict[str, dict[str, Any]]
     label_source: str
+    # Correct and total reviews per self-marker reader. One reader's review says nothing
+    # about another's, so each must reach the target on its own cases.
+    by_reader: Mapping[str, tuple[int, int]]
 
     @property
     def lower(self) -> float:
         value = wilson_lower(self.correct, self.total)
+        return 0.0 if value is None else value
+
+    def reader_lower(self, reader: str) -> float:
+        value = wilson_lower(*self.by_reader.get(reader, (0, 0)))
         return 0.0 if value is None else value
 
     @classmethod
@@ -95,6 +116,7 @@ class ReviewedMapQuality:
         bindings: dict[str, dict[str, Any]] = {}
         reviewed_positions: dict[str, dict[str, Any]] = {}
         reviewed_samples: dict[str, dict[str, Any]] = {}
+        readers: dict[str, str | None] = {}
         for binding in manifest["bindings"]:
             rid, sha = binding["recording_id"], binding["source_sha256"]
             if declared.get(rid) != sha or sha in bindings:
@@ -113,12 +135,15 @@ class ReviewedMapQuality:
                     reviewed_positions[ref.removeprefix("sample:")] = position
             for segment in report["segments"]:
                 for point in segment:
-                    reviewed_samples[point["sample"]["sample_sha256"]] = point["sample"]
+                    key = point["sample"]["sample_sha256"]
+                    reviewed_samples[key] = point["sample"]
+                    readers[key] = self_reader(point.get("methods_agreeing"))
         labels = annotations["annotations"]
         if (len(results) != len(labels) or len(results) == 0
                 or {str(r["index"]) for r in results} != set(labels)):
             raise ValueError("Every fixed annotation must remain in the review denominator")
         correct = 0
+        by_reader: dict[str, tuple[int, int]] = {}
         reviewed_sources: set[str] = set()
         frames_root = (base / manifest["frames_directory"]).resolve()
         for result in results:
@@ -146,12 +171,17 @@ class ReviewedMapQuality:
                 centre, case["position"]["map_reference_px"], result["reference_to_roi"],
                 reference_px_per_m=bindings[sha]["reference_px_per_m"],
             )
-            correct += agreement.verdict == "CORRECT"
+            right = agreement.verdict == "CORRECT"
+            correct += right
+            reader = readers[sample["sample_sha256"]]
+            if reader is not None:
+                hits, seen = by_reader.get(reader, (0, 0))
+                by_reader[reader] = (hits + right, seen + 1)
             reviewed_sources.add(sha)
         if reviewed_sources != set(bindings):
             raise ValueError("Unreviewed sources cannot inherit a review")
         review = cls(hashlib.sha256(raw).hexdigest(), correct, len(results), len(cohort),
-                     bindings, manifest["label_source"])
-        if review.lower < .90:
+                     bindings, manifest["label_source"], by_reader)
+        if review.lower < LOWER_TARGET:
             raise ValueError("Map development review does not meet the Wilson 95% lower target")
         return review

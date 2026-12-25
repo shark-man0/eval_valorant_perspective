@@ -27,6 +27,10 @@ selected frame内のplayer name、chat、minimap、overlay等は現在必ずし�
 Mock AIはAI CoachのOpenAI送信を避けます。詳細はrepositoryの
 `docs/privacy_and_data.md` を参照してください。
 
+このアプリに含まれるほかのソフトウェア（Qt、FFmpeg、OpenCV、Pythonなど）の名前・版・
+ライセンスは、同じfolderの `THIRD-PARTY-NOTICES.txt` にあります。Qt・FFmpeg・GEOSは
+LGPLで配布され、`_internal` の中のDLLを、互換性のある別のbuildに置き換えられます。
+
 ---
 
 This document defines the supported Windows distribution contract for VALORANT AI Coach.
@@ -54,7 +58,9 @@ Extract the archive and run `VALORANT-AI-Coach.exe`. The archive root is version
 but the executable name stays stable.
 
 The portable archive contains only packaged runtime files plus
-`README-Windows.md`. It must not contain repository tests, Git metadata, validation
+`README-Windows.md` and `THIRD-PARTY-NOTICES.txt`. The PyInstaller specification writes
+the notices from the packages it collected, and stops when one has no licence text. It
+leaves out Qt Virtual Keyboard, which is not available under the LGPL. The archive must not contain repository tests, Git metadata, validation
 packs, recordings, local databases, logs, `.env` files, API credentials, or developer
 outputs.
 

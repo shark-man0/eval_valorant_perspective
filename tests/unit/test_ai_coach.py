@@ -7,6 +7,8 @@ from threading import Event, Thread
 from types import SimpleNamespace
 from typing import Any
 
+import cv2
+import numpy as np
 import pytest
 
 from valorant_ai_coach.ai import (
@@ -15,8 +17,13 @@ from valorant_ai_coach.ai import (
     OpenAICoach,
     OpenAIResponseError,
 )
+from valorant_ai_coach.ai.image_privacy import IMAGE_PRIVACY_NOTE, data_url, remote_images
 from valorant_ai_coach.ai.payload import PAYLOAD_NOTES
-from valorant_ai_coach.schema_validation import AI_OUTPUT_RULES, SchemaValidator
+from valorant_ai_coach.schema_validation import (
+    AI_OUTPUT_RULES,
+    ContractValidationError,
+    SchemaValidator,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -349,7 +356,7 @@ def test_transient_transport_retry_does_not_consume_schema_repair_budget() -> No
 
 def test_schema_repair_does_not_resend_evidence_images(tmp_path: Path) -> None:
     frame = tmp_path / "evidence.jpg"
-    frame.write_bytes(b"jpeg evidence")
+    cv2.imwrite(str(frame), np.zeros((90, 160, 3), np.uint8))
     client = FakeClient(["{}", json.dumps(output(), ensure_ascii=False)])
 
     coach(client).evaluate(package(), ["AIM-02"], frame_paths=[frame])
@@ -578,6 +585,23 @@ def test_output_rules_beyond_the_schema_are_sent_with_the_first_request() -> Non
     assert sent["requirements"]["output_rules"] == list(AI_OUTPUT_RULES)
 
 
+def test_shots_at_no_enemy_are_ruled_out_for_both_aim_rules() -> None:
+    """A recorded shot can be aimed at a switch; no Fact says what was aimed at."""
+    client = FakeClient([json.dumps(output(), ensure_ascii=False)])
+
+    coach(client).evaluate(package(), ["AIM-02"])
+
+    sent = json.loads(client.responses.calls[0]["input"][0]["content"][0]["text"])
+    rules = [r for r in sent["requirements"]["output_rules"] if "スイッチ、壁、設置物" in r]
+    match_scenes, preaim = rules
+    assert "level が match" in match_scenes  # AIM-01 is the only rule of that level
+    assert preaim.startswith("AIM-02")
+    # Aiming at an empty corner is what the rule is about, so it stays in scope. A trial
+    # with the real model dropped such scenes until the rule said so for those without shots.
+    assert "撃っていない場面の照準はほかのルールと同じように評価し" in preaim
+    assert "敵が見えていなくても評価の対象" in preaim
+
+
 def test_repair_turn_lists_every_problem_with_its_place_in_the_sent_output() -> None:
     broken = output()
     first = broken["evaluations"][0]
@@ -635,3 +659,83 @@ def test_repair_positions_follow_the_output_after_local_binding() -> None:
     assert repair["validation_error"].startswith("evaluations[1]（PEEK-04）")
     previous = json.loads(repair["previous_output"])
     assert previous["evaluations"][1]["primary_rule_id"] == "PEEK-04"
+
+
+def _reason(rule_id: str, reason_code: str = "no_scene") -> dict[str, str]:
+    return {"rule_id": rule_id, "reason_code": reason_code, "detail": "場面が見えない"}
+
+
+def test_reasons_of_unjudged_candidates_are_asked_for_and_kept() -> None:
+    value = {**output(), "not_evaluated": [_reason("PEEK-04"), _reason("AIM-01", "other")]}
+    client = FakeClient([json.dumps(value, ensure_ascii=False)])
+
+    result = coach(client).evaluate(package(), ["AIM-02", "PEEK-04", "AIM-01"])
+
+    assert result["not_evaluated"] == value["not_evaluated"]
+    call = client.responses.calls[0]
+    assert "not_evaluated" in call["instructions"]
+    assert "not_evaluated" in call["text"]["format"]["schema"]["properties"]
+
+
+def test_stray_and_missing_reasons_never_cost_a_repair_turn() -> None:
+    """The repair turn has no images, so it could only guess a reason."""
+    value = output()
+    value["evaluations"][0]["related_rule_ids"] = ["AIM-03"]
+    value["not_evaluated"] = [
+        _reason("AIM-02"), _reason("AIM-03"), _reason("MOV-02"),  # judged, related, no candidate
+        _reason("PEEK-04"), _reason("PEEK-04", "other"),
+    ]
+    client = FakeClient([json.dumps(value, ensure_ascii=False)])
+
+    result = coach(client).evaluate(package(), ["AIM-02", "AIM-03", "PEEK-04", "AIM-01"])
+
+    assert result["not_evaluated"] == [_reason("PEEK-04")]  # AIM-01 stays without a reason
+    assert len(client.responses.calls) == 1
+
+
+def test_an_output_without_reasons_says_that_none_were_given() -> None:
+    client = FakeClient([json.dumps(output(), ensure_ascii=False)])
+    assert coach(client).evaluate(package(), ["AIM-02"])["not_evaluated"] == []
+
+
+def test_a_malformed_reason_is_repaired() -> None:
+    broken = {**output(), "not_evaluated": [{"rule_id": "PEEK-04", "reason_code": "bored"}]}
+    fixed = {**output(), "not_evaluated": [_reason("PEEK-04")]}
+    client = FakeClient([json.dumps(v, ensure_ascii=False) for v in (broken, fixed)])
+
+    result = coach(client).evaluate(package(), ["AIM-02", "PEEK-04"])
+
+    assert result["not_evaluated"] == [_reason("PEEK-04")]
+    assert len(client.responses.calls) == 2
+
+
+def test_a_reason_for_a_judged_rule_breaks_the_stored_contract() -> None:
+    validator = SchemaValidator()
+    for rule_id in ("AIM-02", "PEEK-04"):  # judged; not a candidate
+        with pytest.raises(ContractValidationError, match=rule_id):
+            validator.validate_ai_output(
+                {**output(), "not_evaluated": [_reason(rule_id)]},
+                round_package=package(), candidate_rule_ids={"AIM-02"},
+            )
+
+
+def test_images_are_sent_as_copies_without_names(tmp_path: Path) -> None:
+    source = (
+        Path(__file__).resolve().parents[2]
+        / "ValorantData/valorant_e2e_validation_pack_v3/assets/reference_frames"
+        / "r2_death_ui_148.000s.jpg"
+    ).read_bytes()
+    frame, broken = tmp_path / "evidence.jpg", tmp_path / "broken.jpg"
+    frame.write_bytes(source)
+    broken.write_bytes(b"not an image")
+    client = FakeClient([json.dumps(output(), ensure_ascii=False)])
+
+    coach(client).evaluate(package(), ["AIM-02"], frame_paths=[broken, frame])
+
+    content = client.responses.calls[0]["input"][0]["content"]
+    images = [item["image_url"] for item in content if item["type"] == "input_image"]
+    assert images == [data_url(copy) for copy in remote_images([source])]
+    assert images != [data_url(source)]
+    assert frame.read_bytes() == source  # the evidence on disk keeps its names
+    notes = json.loads(content[0]["text"])["requirements"]["input_notes"]
+    assert IMAGE_PRIVACY_NOTE in notes
