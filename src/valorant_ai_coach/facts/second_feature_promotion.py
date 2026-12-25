@@ -1648,6 +1648,7 @@ class SecondFeaturePromoter:
             own = self._own_live(row) and not (
                 obs is not None and obs.hud_present and obs.viewed_agent is not None
                 and agent is not None and obs.viewed_agent != agent
+                and obs.viewed_score >= self.policy.agent_min_score  # else read from no icon
             )
             if not own and self._own_inferred(row) and self._own_hud(obs, agent):
                 # The timeline only inferred this second from its neighbours; the
