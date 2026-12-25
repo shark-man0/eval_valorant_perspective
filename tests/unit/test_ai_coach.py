@@ -589,7 +589,9 @@ def test_shots_at_no_enemy_are_ruled_out_for_both_aim_rules() -> None:
     match_scenes, preaim = rules
     assert "level が match" in match_scenes  # AIM-01 is the only rule of that level
     assert preaim.startswith("AIM-02")
-    # Aiming at an empty corner is what the rule is about, so it stays in scope.
+    # Aiming at an empty corner is what the rule is about, so it stays in scope. A trial
+    # with the real model dropped such scenes until the rule said so for those without shots.
+    assert "撃っていない場面の照準はほかのルールと同じように評価し" in preaim
     assert "敵が見えていなくても評価の対象" in preaim
 
 
