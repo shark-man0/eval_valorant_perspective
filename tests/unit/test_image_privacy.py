@@ -133,6 +133,32 @@ def test_combat_report_keeps_the_damage() -> None:
         assert is_same(before, after, kept)
 
 
+def test_combat_report_hides_a_short_name_whose_letters_touch() -> None:
+    before = np.full((1080, 1920, 3), 45, np.uint8)
+    before[:, :1505] = before[:, 1905:] = 90  # the scene is lighter than the report
+    for top, name in ((460, (1708, 1751)), (520, (1722, 1738))):
+        cv2.rectangle(before, (1690, top), (1768, top + 26), (255, 255, 255), -1)  # weapon
+        cv2.rectangle(before, (name[0], top + 32), (name[1], top + 42), (165, 165, 165), 2)
+        cv2.putText(before, "85", (1520, top + 30), 0, 0.9, (250, 250, 250), 2, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    for top, name in ((460, (1708, 1751)), (520, (1722, 1738))):
+        assert is_plain(after, (name[0], top + 31, name[1], top + 44))
+        assert is_same(before, after, (1515, top, 1570, top + 40))  # damage
+        assert is_same(before, after, (1690, top, 1768, top + 22))  # weapon
+
+
+def test_killers_name_is_hidden_when_the_scene_has_the_strips_colour() -> None:
+    before = np.full((1080, 1920, 3), 45, np.uint8)
+    before[:, :1505] = before[:, 1905:] = 90
+    before[326:332] = (90, 50, 240)  # a red flash above the report
+    before[460:484, 1512:1898] = (90, 50, 240)
+    cv2.putText(before, "somebody", (1518, 479), 0, 0.6, (250, 250, 250), 1, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_plain(after, (1514, 461, 1790, 483))
+
+
 def test_chat_voice_and_spectated_name_are_hidden() -> None:
     spectating = hide_names([frame("r2_spectator_chamber_151.000s.jpg")])[0]
     assert is_plain(spectating, (122, 826, 400, 846))
@@ -162,6 +188,99 @@ def test_names_over_teammates_are_hidden_and_the_scene_is_kept() -> None:
     hidden = hide_names([fight])[0]
     assert is_same(fight, hidden, (560, 340, 1440, 1080))  # enemy, weapon, HP, ammo
     assert is_same(fight, hidden, (395, 0, 1530, 90))  # portraits, scores, timer
+
+
+NAME_COLOUR = (150, 190, 150)  # the light green of teammates' names
+
+
+def buy_phase(background: np.ndarray) -> np.ndarray:
+    """A scene of the buy phase: only the banner's large white words matter here."""
+    image = background.copy()
+    cv2.putText(image, "BUY PHASE", (775, 232), 0, 1.95, (255, 255, 255), 9, cv2.LINE_AA)
+    return image
+
+
+def busy_scene() -> np.ndarray:
+    """Soft light and dark patches, with contrast like that of a wall or of leaves."""
+    noise = np.random.default_rng(3).integers(60, 150, (27, 48, 3), np.uint8)
+    return cv2.resize(noise, (1920, 1080), interpolation=cv2.INTER_CUBIC)
+
+
+def draw_card(image: np.ndarray, x: int, y: int, name: str = "somebody") -> Box:
+    """A teammate's card with its portrait at (x, y); returns where the name is."""
+    left, right = x + 64, x + 320
+    card = image[y : y + 65, left:right]
+    card[:] = (card * 0.75).astype(np.uint8)
+    for line in (y, y + 32, y + 64):
+        image[line, left:right] = np.minimum(image[line, left:right].astype(int) + 32, 255)
+    image[y : y + 64, x:left] = (70, 50, 40)
+    cv2.circle(image, (x + 32, y + 32), 22, (110, 130, 170), -1, cv2.LINE_AA)
+    cv2.putText(image, name, (left + 12, y + 23), 0, 0.6, NAME_COLOUR, 1, cv2.LINE_AA)
+    return (left + 10, y + 6, left + 100, y + 28)
+
+
+@pytest.mark.parametrize(
+    "place",
+    [
+        (1300, 420),  # in the scene
+        (150, 300),  # over the minimap
+        (560, 60),  # under the scores
+        (1380, 500),  # partly under the combat report's place
+    ],
+)
+def test_names_on_buy_phase_cards_are_hidden(place: tuple[int, int]) -> None:
+    before = buy_phase(busy_scene())
+    name = draw_card(before, *place)
+    assert part(before, name).std() > 8
+    after = hide_names([before])[0]
+
+    assert is_plain(after, name)
+    x, y = place
+    assert is_same(before, after, (x, y + 4, x + 50, y + 60))  # portrait
+
+
+def test_faint_green_name_without_the_lines_of_its_card_is_hidden() -> None:
+    before = buy_phase(np.full((1080, 1920, 3), (120, 128, 124), np.uint8))
+    cv2.putText(before, "somebody", (1000, 620), 0, 0.6, (118, 150, 122), 1, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_plain(after, (998, 604, 1090, 626))
+
+
+def test_place_and_time_stay_when_a_card_is_behind_them() -> None:
+    before = buy_phase(busy_scene())
+    name = draw_card(before, 760, 30)
+    cv2.rectangle(before, (915, 30), (1005, 70), (90, 90, 90), -1)
+    cv2.putText(before, "0:21", (925, 58), 0, 0.9, (250, 250, 250), 2, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_plain(after, (name[0], name[1], 895, name[3]))
+    assert is_same(before, after, (900, 25, 1020, 75))
+
+
+def test_name_shining_through_the_scoreboard_is_hidden_and_the_numbers_stay() -> None:
+    before = np.full((1080, 1920, 3), 90, np.uint8)
+    before[312:760, 572:1348] = 50
+    before[340:510, 572:1348] = (90, 110, 60)
+    before[570:738, 572:1348] = (60, 50, 110)
+    for y in (338, 739):
+        before[y : y + 1, 572:1348] = 170
+    cv2.putText(before, "somebody", (930, 415), 0, 0.6, (125, 165, 110), 1, cv2.LINE_AA)
+    cv2.putText(before, "3,150", (1225, 363), 0, 0.55, (250, 250, 250), 1, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_plain(after, (928, 400, 1020, 420))
+    assert is_same(before, after, (1220, 345, 1290, 370))
+
+
+def test_cards_are_looked_for_only_in_the_buy_phase() -> None:
+    """In a fight, lines and green things in the scene must stay visible."""
+    before = busy_scene()
+    draw_card(before, 1300, 420, name="")
+    cv2.putText(before, "leaf", (1000, 620), 0, 0.6, (90, 140, 95), 1, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_same(before, after, (560, 340, 1440, 900))
 
 
 def test_faint_voice_names_are_smoothed_away_and_the_map_stays() -> None:
