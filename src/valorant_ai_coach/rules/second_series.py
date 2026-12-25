@@ -289,13 +289,14 @@ def confirmed_reserves(records: Sequence[SecondRecord]) -> list[SecondRecord]:
 
 def ammo_events(records: Sequence[SecondRecord], own_live: Sequence[bool],
                 limits: WeaponLimits | None = None,
-                segments: Sequence[int | None] | None = None) -> list[AmmoEvent]:
+                segments: Sequence[int | None] | None = None,
+                *, max_gap_sec: float = MAX_READ_GAP_SEC) -> list[AmmoEvent]:
     """Classified changes between consecutive magazine readings.
 
     Readings pair only in the recorder's own live view, within one round
     (``segments``: the shared timeline's round index per record, or ``None``
     where it has none), with no round-clock restart in between and at most
-    ``MAX_READ_GAP_SEC`` apart, so no event spans a round boundary, spectating
+    ``max_gap_sec`` apart, so no event spans a round boundary, spectating
     or a missing interval.
     """
     limits = limits or WeaponLimits()
@@ -313,7 +314,7 @@ def ammo_events(records: Sequence[SecondRecord], own_live: Sequence[bool],
         if record.magazine is None:
             continue
         if last is not None and record.observation.sec - records[last].observation.sec \
-                <= MAX_READ_GAP_SEC:
+                <= max_gap_sec:
             previous = records[last]
             kind = classify_ammo_change(previous, record, limits)
             if kind == "weapon_switch" and previous.magazine == record.magazine:

@@ -782,6 +782,20 @@ def load_candidates_for_evaluation(candidates_path: Path, report_path: Path,
     return candidates
 
 
+def fully_corroborated_events(candidates: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Holds and changes whose every parent position is eligible and corroborated.
+
+    These are the only events the formal Map option can admit; the pixel, Round and view
+    checks of ``formal_map_position`` still apply to each of them.
+    """
+    supported = {ref for p in candidates["positions"]
+                 if p.get("eligible") is True and p.get("support_detail") == CORROBORATED
+                 for ref in p["evidence_refs"]}
+    return [event for event in candidates["events"]
+            if event["type"] in {"position_hold", "position_change"}
+            and event["evidence_refs"] and set(event["evidence_refs"]) <= supported]
+
+
 def summarize_round_candidates(candidates: Mapping[str, Any], round_no: int) -> dict[str, Any]:
     """Counts of one Round's development candidates, for a human-readable report."""
     positions = [p for p in candidates["positions"]

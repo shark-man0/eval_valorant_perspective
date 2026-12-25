@@ -165,6 +165,43 @@ def test_an_own_kill_in_the_second_of_the_death_stays_before_it():
     assert sorted(events, key=_event_order) == events
 
 
+def test_the_recorders_death_takes_the_feed_entry_that_names_them():
+    """A teammate falls in the read before; the top bar shows both in one drop."""
+    def bar(second: int) -> tuple[int, int]:
+        if second == 41:
+            return (4, 5)  # read once only: no count of its own
+        return (5, 5) if second < 42 else (3, 5)
+
+    teammate = FeedKill("enemy", "ally", "Jett", False, False)
+    own = FeedKill("enemy", "ally", "Sova", False, True)
+    feature_records = records(140, bar)
+    for second, feed in {41: (teammate,), 42: (teammate, own), 43: (teammate, own)}.items():
+        feature_records[second] = observation(second, bar=bar(second), feed=feed)
+    result, _ = augment(_late_spectator_bundle(), feature_records)
+
+    death = next(e for e in result.rounds[0].events if e["type"] == "player_death")
+    assert death["attributes"]["evidence_provenance"]["feed_sec"] == 42.4
+    fallen = next(e for e in result.rounds[0].events if e["type"] == "kill")
+    assert fallen["attributes"]["feed_sec"] == 41.4
+    assert set(facts_of(result, 1)["first_death_by_player"]) == {False}
+
+
+@pytest.mark.parametrize("own_first", [False, True])
+def test_the_mark_orders_the_death_among_entries_first_read_together(own_first):
+    """The recorder and a teammate fall between two reads: the upper entry came first."""
+    teammate = FeedKill("enemy", "ally", "Jett", False, False)
+    own = FeedKill("enemy", "ally", "Sova", False, True)
+    feed = (own, teammate) if own_first else (teammate, own)
+    feature_records = records(140, lambda s: (5, 5) if s < 42 else (3, 5))
+    for second in (42, 43):
+        feature_records[second] = observation(second, bar=(3, 5), feed=feed)
+    result, _ = augment(_late_spectator_bundle(), feature_records)
+
+    death = next(e for e in result.rounds[0].events if e["type"] == "player_death")
+    assert death["time_sec"] == 42.0  # not the spectator second
+    assert set(facts_of(result, 1)["first_death_by_player"]) == {own_first}
+
+
 def test_a_drop_before_the_last_alive_second_does_not_date_the_death():
     # The drop at 43 is matched (within 4 s), but the recorder is alive at 44.
     result, report = augment(two_rounds_bundle(),
@@ -258,6 +295,42 @@ def test_two_ally_drops_after_the_own_view_ends_are_not_a_recovered_death():
     result, report = augment(t.bundle(), records(80, bar))
     assert not [e for e in result.rounds[0].events if e["type"] == "player_death"]
     assert report.rejected["recovered_death_ambiguous_ally_drops"] == 1
+
+
+def test_a_teammates_drop_while_the_recorder_still_lives_leaves_one_death():
+    t = Timeline(80)
+    add_round(t, 1, 0, ally=0, enemy=0, won=False)
+    t.player(50, 60, "UNKNOWN", "UNKNOWN")  # last observed alive at 49
+
+    def bar(second: int) -> tuple[int, int]:
+        if second < 48:
+            return (2, 3)
+        return (1, 3) if second < 50 else (0, 3)
+
+    result, report = augment(t.bundle(), records(80, bar))
+    death = [e for e in result.rounds[0].events if e["type"] == "player_death"]
+    assert [e["time_sec"] for e in death] == [50.0]
+    assert report.counts["recovered_deaths"] == 1
+
+
+@pytest.mark.parametrize(("own_at", "died"), [(49, 49.0), (51, 51.0), (None, None)])
+def test_the_feeds_mark_picks_the_recorders_drop_among_several(own_at, died):
+    t = Timeline(80)
+    add_round(t, 1, 0, ally=0, enemy=0, won=False)
+    t.player(50, 60, "UNKNOWN", "UNKNOWN")  # last observed alive at 49
+
+    def bar(second: int) -> tuple[int, int]:
+        if second < 49:
+            return (2, 3)
+        return (1, 3) if second < 51 else (0, 3)
+
+    feature_records = records(80, bar)
+    if own_at is not None:
+        feature_records[own_at] = observation(
+            own_at, bar=bar(own_at), feed=(FeedKill("enemy", "ally", "Sova", False, True),))
+    result, _ = augment(t.bundle(), feature_records)
+    deaths = [e["time_sec"] for e in result.rounds[0].events if e["type"] == "player_death"]
+    assert deaths == ([] if died is None else [died])
 
 
 def test_revive_is_recorded_on_the_death_not_as_a_new_life_state():
@@ -799,10 +872,9 @@ def test_shots_come_from_magazine_drops_and_exclude_reloads_and_switches():
     assert "first_shot_stationary" not in facts and "shot_while_moving" not in facts
 
 
-def test_no_shot_outside_own_live_view_or_across_a_gap():
-    readings = {90: (25, 50), 91: (20, 50), 100: (20, 50), 104: (18, 50)}
+def test_no_shot_outside_own_live_view():
+    readings = {90: (25, 50), 91: (20, 50), 100: (20, 50)}
     result, _ = augment(_ammo_bundle(readings, spectating=(90, 92)), records(140, lambda s: (5, 5)))
-    # 90->91 is in spectator view; 91->100 and 100->104 are too far apart.
     assert _shots(result) == []
 
 
@@ -817,8 +889,8 @@ def test_unread_or_low_confidence_ammo_gives_no_shot():
 
 def test_shots_are_checked_against_the_feature_magazine_readings():
     # Feature keyframes sit at second + 0.4; only the timeline reads ammo in this test.
-    readings = {90: (25, 50), 92: (22, 50), 100: (20, 50), 101: (19, 50), 110: (9, 50),
-                111: (8, 50)}
+    readings = {90: (25, 50), 92: (22, 50), 100: (22, 50), 101: (21, 50), 110: (21, 50),
+                111: (20, 50)}
 
     def with_magazines(values: dict[int, int]) -> list[SecondRecord]:
         from dataclasses import replace
@@ -832,8 +904,8 @@ def test_shots_are_checked_against_the_feature_magazine_readings():
 
     feature_records = with_magazines({
         91: 25, 92: 22,          # a drop inside the shot's interval: agree
-        98: 20, 99: 20, 102: 20,  # same count before and after 100-101: disagree
-        109: 9, 110: 9,          # both before the shot read at 111, none after
+        98: 22, 99: 22, 102: 22,  # same count before and after 100-101: disagree
+        109: 21, 110: 21,          # both before the shot read at 111, none after
     })
     result, report = augment(_ammo_bundle(readings), feature_records)
     checks = [s["attributes"]["feature_ammo_check"] for s in _shots(result)]
@@ -959,6 +1031,141 @@ def test_a_keyframe_that_does_not_show_firing_leaves_the_timeline_reading(keyfra
         _ammo_bundle({90: (25, 32), 91: (25, 32)}), _with_ammo(keyframes))
     assert _shots(result) == []
     assert report.counts["ammo_drops_within_second"] == 0
+
+
+def test_the_last_reading_before_the_view_changes_to_a_teammate_shows_the_shot():
+    # Second 91 was sampled in the recorder's view; its keyframe shows a teammate's HUD.
+    def shots(last: tuple[int, int | None], agent: str = "Jett") -> list[dict[str, Any]]:
+        features = _with_ammo({90: (25, 32)})
+        features[91] = observation(91, agent=agent)
+        result, _ = augment(_ammo_bundle({90: (25, 32), 91: last}, spectating=(92, 100)),
+                            features)
+        return _shots(result)
+
+    (shot,) = shots((23, 32))
+    assert (shot["time_sec"], shot["attributes"]["magazine"]) == (91.0, [25, 23])
+    assert shot["attributes"]["last_own_view_second"] is True
+    # Nothing proves the reading to be the recorder's: another reserve, none, or no drop.
+    for last in ((23, 50), (23, None), (25, 32), (27, 32)):
+        assert shots(last) == []
+
+
+def test_a_shot_in_the_second_of_the_death_is_listed_before_the_death():
+    from valorant_ai_coach.facts.second_feature_promotion import _event_order
+
+    death = {"type": "player_death", "time_sec": 91.0,
+             "attributes": {"evidence_provenance": {"feed_sec": 91.4, "feed_row": 0}}}
+    shot = {"type": "shot", "time_sec": 91.0, "attributes": {"last_own_view_second": True}}
+    assert sorted([death, shot], key=_event_order) == [shot, death]
+
+
+def test_a_drop_over_a_long_unread_gap_is_a_shot_with_the_same_reserve():
+    result, report = augment(_ammo_bundle({90: (25, 50), 98: (20, 50)}),
+                             records(140, lambda s: (5, 5)))
+    (shot,) = _shots(result)
+    assert shot["time_sec"] == 91.0 and shot["attributes"]["rounds_fired"] == 5
+    assert shot["attributes"]["time_uncertain_sec"] == [90.0, 98.0]
+    start = next(e for e in result.rounds[1].events if e["type"] == "engagement_start")
+    assert start["attributes"]["time_uncertain_sec"] == [90.0, 98.0]
+    assert report.counts["shots_over_unread_gap"] == 1
+
+    # A reload or another weapon (the reserve or the weapon differs), or no proof.
+    for before, after in (((25, 50), (20, 25)), ((25, 50), (20, None)), ((25, None), (20, 50))):
+        result, _ = augment(_ammo_bundle({90: before, 98: after}),
+                            records(140, lambda s: (5, 5)))
+        assert _shots(result) == []
+
+
+def test_the_frame_of_a_shot_in_an_unread_gap_lies_before_the_lower_count_was_read():
+    from valorant_ai_coach.rules.engagement_motion import MotionFrame
+
+    def attributes(drop_at: float) -> dict[str, Any]:
+        bundle = _ammo_bundle({90: (25, 50)})
+        frames = [MotionFrame(97.0 + k / 60, 100, 80, 0.1, 0.1, 0.0, 0.0,
+                              25 if 97.0 + k / 60 < drop_at else 24) for k in range(120)]
+        result = promote(bundle)
+        SecondFeaturePromoter().augment(bundle, result, _with_ammo({98: (20, 50)}),
+                                        records_sha256=SHA, motion_frames=frames)
+        return _shots(result)[0]["attributes"] | {"sec": _shots(result)[0]["time_sec"]}
+
+    # The keyframe that shows the lower count was sampled at 98.4: 98.5 is another shot.
+    later = attributes(98.5)
+    assert "first_shot_frame_sec" not in later
+    assert later["time_uncertain_sec"] == [90.0, 98.4]
+    found = attributes(97.5)
+    assert found["first_shot_frame_sec"] == 97.5 and found["sec"] == 97.0
+    assert "time_uncertain_sec" not in found
+
+
+def test_the_keyframe_gives_the_reserve_the_timeline_did_not_read():
+    for reserve, shots in ((50, 1), (30, 0)):
+        result, _ = augment(_ammo_bundle({90: (25, None), 98: (20, 50)}),
+                            _with_ammo({90: (25, reserve)}))
+        assert len(_shots(result)) == shots
+
+
+def test_the_recorders_kill_dates_a_shot_in_an_unread_gap():
+    def bar(second: int) -> tuple[int, int]:
+        return (5, 4) if 94 <= second < 126 else (5, 5)
+
+    features = records(140, bar)
+    features[94] = observation(94, bar=(5, 4),
+                               feed=(FeedKill("ally", "enemy", "Jett", True, False),))
+    result, _ = augment(_ammo_bundle({90: (25, 50), 98: (20, 50)}), features)
+    (shot,) = _shots(result)
+    assert shot["time_sec"] == 94.0 and "time_uncertain_sec" not in shot["attributes"]
+
+
+def _own_entry_at(seconds: range, bar: Bar) -> list[SecondRecord]:
+    out = records(140, bar)
+    for second in seconds:
+        out[second] = observation(second, bar=bar(second),
+                                  feed=(FeedKill("ally", "enemy", "Jett", True, False),))
+    return out
+
+
+def _own_kills(result, round_no: int = 2) -> list[dict[str, Any]]:
+    item = next(r for r in result.rounds if r.round_no == round_no)
+    return [e for e in item.events if e["type"] == "kill" and e["actor"] == "player"]
+
+
+def test_a_late_read_kill_mark_names_the_enemy_drop_before_it():
+    # The enemy count falls at 100; the feed is not read before 104.
+    def bar(second: int) -> tuple[int, int]:
+        return (5, 4) if 100 <= second < 126 else (5, 5)
+
+    result, report = augment(two_rounds_bundle(), _own_entry_at(range(104, 106), bar))
+    (kill,) = _own_kills(result)
+    assert (kill["time_sec"], kill["attributes"]["feed_sec"]) == (100.0, 104.4)
+    assert report.counts["feed_highlights_assigned_late"] == 1
+    assert report.counts["kills_without_top_bar_drop"] == 0
+
+
+def test_a_kill_whose_victim_was_revived_at_once_comes_from_the_feed_alone():
+    def full(second: int) -> tuple[int, int]:
+        return (5, 5)
+
+    result, report = augment(two_rounds_bundle(), _own_entry_at(range(104, 107), full))
+    (kill,) = _own_kills(result)
+    assert kill["time_sec"] == 104.0
+    assert kill["attributes"]["promotion_rule"] == "own_kill_feed_entry_without_top_bar_drop"
+    assert kill["attributes"]["drop_bracket_sec"] == [100, 104]
+    assert facts_of(result, 2)["first_kill_by_player"] == [True]
+    assert report.counts["kills_without_top_bar_drop"] == 1
+
+    # One read of the frame alone may be a misread.
+    result, _ = augment(two_rounds_bundle(), _own_entry_at(range(104, 105), full))
+    assert _own_kills(result) == []
+
+
+def test_a_kill_beside_an_unread_elimination_has_no_known_order():
+    def bar(second: int) -> tuple[int, int]:
+        return (4, 5) if 102 <= second < 126 else (5, 5)  # an ally falls, no feed entry
+
+    result, _ = augment(two_rounds_bundle(), _own_entry_at(range(104, 107), bar))
+    kills = [e for e in result.rounds[1].events if e["type"] == "kill"]
+    assert [k["attributes"]["order_ambiguous"] for k in kills] == [True, True]
+    assert "first_kill_by_player" not in facts_of(result, 2)
 
 
 def test_a_revive_needs_the_top_bar_to_explain_live_own_view_after_a_death():

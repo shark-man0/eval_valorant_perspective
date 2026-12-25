@@ -1,8 +1,12 @@
 # -*- mode: python ; coding: utf-8 -*-
 import ast
+import sys
 from pathlib import Path
 
 project = Path(SPECPATH)
+sys.path.insert(0, str(project / "scripts" / "release"))
+from third_party_notices import write_notices
+
 datas = []
 
 
@@ -109,6 +113,15 @@ a = Analysis(
     excludes=["mypy", "pytest", "_pytest", "ruff"],
     noarchive=False,
 )
+# PyInstaller adds this Qt plugin by itself. The application does not use it, and unlike the
+# rest of Qt it is available only under the GPL or a commercial licence.
+a.binaries = [entry for entry in a.binaries if "virtualkeyboard" not in entry[0].lower()]
+a.datas = [entry for entry in a.datas if "virtualkeyboard" not in entry[0].lower()]
+notices = write_notices(
+    project / "build" / "THIRD-PARTY-NOTICES.txt",
+    {Path(entry[0]).parts[0] for entry in a.binaries} | {entry[0] for entry in a.pure},
+)
+a.datas.append((notices.name, str(notices), "DATA"))
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz,

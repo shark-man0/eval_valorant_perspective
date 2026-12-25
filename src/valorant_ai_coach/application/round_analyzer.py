@@ -25,7 +25,11 @@ from valorant_ai_coach.rules.temporal_scope import (
     scope_round_package,
     validate_output_scope,
 )
-from valorant_ai_coach.schema_validation import ContractValidationError, SchemaValidator
+from valorant_ai_coach.schema_validation import (
+    ContractValidationError,
+    SchemaValidator,
+    evaluated_rule_ids,
+)
 
 
 class RoundCoach(Protocol):
@@ -75,8 +79,29 @@ class RoundAnalysis:
     admission: str = "confirmed"
     timeline_gate: tuple[GateRecord, ...] = ()
     clip_adjustments: tuple[dict[str, Any], ...] = ()
-    # One entry per coach call: its rules, evaluation count and uncovered rules.
+    # One entry per coach call: its rules, evaluation count, uncovered rules and those of
+    # them the coach gave no reason for.
     ai_calls: tuple[dict[str, Any], ...] = ()
+
+
+def unjudged_candidates(analysis: RoundAnalysis) -> list[dict[str, Any]]:
+    """Every candidate no evaluation names, with the coach's reason or ``None``.
+
+    Empty for a coach that is not asked for reasons (the offline one).
+    """
+    if "not_evaluated" not in analysis.output:
+        return []
+    judged = evaluated_rule_ids(analysis.output["evaluations"])
+    reasons = {str(item["rule_id"]): item for item in analysis.output["not_evaluated"]}
+    return [
+        {
+            "rule_id": candidate.rule_id,
+            "reason_code": reasons.get(candidate.rule_id, {}).get("reason_code"),
+            "detail": reasons.get(candidate.rule_id, {}).get("detail"),
+        }
+        for candidate in analysis.candidates
+        if candidate.rule_id not in judged
+    ]
 
 
 ADMISSION_CONFIRMED = "confirmed"
@@ -260,7 +285,8 @@ class RoundAnalyzer:
         * An evaluation may only name rules of its own call, and a rule is the primary
           rule of at most one call's evaluations; anything else is a contract error.
         * A candidate no evaluation names is not filled in: it is reported per call
-          as ``uncovered_rule_ids``.
+          as ``uncovered_rule_ids``. The coach's reasons for them are joined into the
+          output's ``not_evaluated``; one without a reason is in ``unexplained_rule_ids``.
         """
         batches = [
             candidate_ids[index : index + COACH_RULES_PER_CALL]
@@ -302,18 +328,28 @@ class RoundAnalyzer:
                 if primary_batch.setdefault(primary, number) != number:
                     raise ContractValidationError(f"同じルールが複数回の評価に出ました: {primary}")
                 named |= {primary} | related
+            uncovered = [rule_id for rule_id in batch if rule_id not in named]
+            reasons = [
+                item for item in part.get("not_evaluated", []) if item["rule_id"] in uncovered
+            ]
+            explained = {str(item["rule_id"]) for item in reasons}
             report.append(
                 {
                     "call": number + 1,
                     "rule_ids": list(batch),
                     "evaluations": len(evaluations),
-                    "uncovered_rule_ids": [rule_id for rule_id in batch if rule_id not in named],
+                    "uncovered_rule_ids": uncovered,
+                    "unexplained_rule_ids": [
+                        rule_id for rule_id in uncovered if rule_id not in explained
+                    ],
                 }
             )
             if output is None:
                 output = part
             else:
                 output["evaluations"] = [*output.get("evaluations", []), *evaluations]
+                if "not_evaluated" in part:
+                    output["not_evaluated"] = [*output.get("not_evaluated", []), *reasons]
         assert output is not None
         return output, tuple(report)
 

@@ -22,6 +22,8 @@ from valorant_ai_coach.facts.timeline_promotion import (
     PromotionError,
     PromotionPolicy,
     TimelinePromoter,
+    TimelineView,
+    observation_quality,
     timeline_view_from_replay,
     verify_promotion,
 )
@@ -173,10 +175,33 @@ def test_clean_rounds_are_promoted_with_evidence_and_valid_events():
     snapshot = first.snapshots[0]
     assert snapshot["weapon"] == "Vandal"  # resolved by the shared game knowledge (#96)
     assert snapshot["hp"] == 100 and set(snapshot["source_confidence"]) <= {
-        "weapon", "round_time_remaining_sec", "score_ally", "score_enemy"
+        "hp", "armor", "weapon", "round_time_remaining_sec", "score_ally", "score_enemy"
     }
+    event = next(
+        e for e in first.events
+        if e["type"] == "state_snapshot" and e["time_sec"] == snapshot["time_sec"]
+    )
+    field_confidence = event["attributes"]["field_confidence"]
+    assert snapshot["source_confidence"]["hp"] == field_confidence["hp"]
     report = result.report()
     assert report["rounds_confirmed"] == 2 and report["formal_events"] > 0
+
+
+def test_hp_and_armor_confidence_does_not_change_the_package_quality():
+    bundle = two_rounds()
+    item = promote(bundle).rounds[0]
+    without = deepcopy(item.snapshots)
+    for snapshot in without:
+        snapshot["source_confidence"].pop("hp", None)
+        snapshot["source_confidence"].pop("armor", None)
+    lowered = deepcopy(item.snapshots)
+    for snapshot in lowered:
+        snapshot["source_confidence"]["hp"] = snapshot["source_confidence"]["armor"] = 0.01
+    view = TimelineView(bundle)
+    quality = observation_quality(view, item.window, item.snapshots)
+    assert quality["hud_confidence"] > 0
+    assert observation_quality(view, item.window, without) == quality
+    assert observation_quality(view, item.window, lowered) == quality
 
 
 def test_inferred_flicker_inside_buy_phase_is_not_a_round_start():

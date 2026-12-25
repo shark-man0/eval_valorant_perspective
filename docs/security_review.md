@@ -30,9 +30,9 @@ The existing design already has several strong controls:
 
 This review fixed security issues in diagnostic path handling, source ZIP privacy, error/traceback privacy, prompt-injection boundaries, and POSIX private-file permissions.
 
-One material privacy risk remains intentionally unresolved because it crosses the Vision/UI contract:
+One material privacy risk was left open by this review and is now partly mitigated (SEC-07, Issue #33):
 
-1. selected gameplay/evidence frames sent to OpenAI may contain player names, chat, minimap, or other on-screen private content because the current contract sends the selected frame image, not a privacy-redacted crop.
+1. selected gameplay/evidence frames sent to OpenAI are copies with the known name areas hidden (`ai/image_privacy.py`), but this is not full anonymisation: faint, very small or coloured names and overlays in unexpected places can remain.
 
 The previous PyInstaller whole-`config/` risk (SEC-06) was resolved by the Windows release work merged into main: the spec now uses an explicit runtime-resource allowlist instead of packaging the directory wholesale.
 
@@ -215,7 +215,7 @@ The previous PyInstaller whole-`config/` risk (SEC-06) was resolved by the Windo
 ### SEC-07: selected remote-AI frames may contain incidental private HUD/on-screen content
 
 - Severity: **Medium**
-- Status: **Unresolved — accepted feature/privacy risk; handoff to Vision/UI owner**
+- Status: **Partly mitigated (Issue #33) — names are hidden in the sent copies; residual risk below**
 - Affected files:
   - `src/valorant_ai_coach/ai/coach.py`
   - `src/valorant_ai_coach/visual/semantic.py`
@@ -223,7 +223,7 @@ The previous PyInstaller whole-`config/` risk (SEC-06) was resolved by the Windo
   - AI Coach and semantic vision upload selected frame images as base64 inputs
   - raw source video is not uploaded
   - local absolute paths are removed from the text payload
-  - the selected frame itself can still visually contain player names, chat, minimap, overlays, or other gameplay identifiers
+  - before Issue #33 the selected frame was sent as it was, with player names, chat, voice overlay and notifications
 - Impact:
   - incidental gameplay/private information can leave the local machine when real API mode/semantic vision is enabled
 - Existing mitigation:
@@ -231,11 +231,13 @@ The previous PyInstaller whole-`config/` risk (SEC-06) was resolved by the Windo
   - Mock AI mode avoids API upload
   - bounded frame selection; no raw video upload
   - `store=False`
-- Recommended follow-up:
-  - evaluate privacy-safe cropping/masking as a separate Vision contract change
-  - make the specific image-upload surface explicit in user consent/help text
-- Why not fixed here:
-  - frame selection/cropping changes recognition behavior and are outside this review's allowed scope
+  - `ai/image_privacy.py` hides names in the copies sent by both paths: kill feed, combat report, buy menu, scoreboard, lower-left chat/voice/spectated name, small white text in the scene, and the Discord voice overlay and notification at the upper left
+  - an image that cannot be read or is not 16:9 is not sent
+  - local evidence images and the recognisers' input are unchanged
+- Residual risk:
+  - faint names over a bright background, very small names, coloured names, teammates' buy-phase cards that overlap each other or the minimap, overlays elsewhere, player card art and titles can remain
+  - checked by eye on frames of two recordings only; other resolutions, languages and HUD settings are unverified
+  - the settings dialog says that selected game images are sent, that names are hidden first, and that some can remain
 
 ### SEC-08: dependency/build tool locking is incomplete
 
@@ -392,7 +394,7 @@ Assessment: **No external archive extraction path identified.**
 Sent:
 - sanitized Round Package object shape
 - gameplay events/facts/state/selected rules needed for evaluation
-- selected evidence-frame images
+- copies of the selected evidence-frame images with names hidden
 - deterministic decision bindings
 
 Not sent intentionally:
@@ -412,7 +414,7 @@ Controls:
 ### Visual semantic adapter
 
 Sent:
-- selected timestamped frame images
+- copies of the selected timestamped frame images with names hidden
 - a fixed visible-fact extraction instruction and strict output schema
 
 Controls:
@@ -493,8 +495,8 @@ Resolved:
 
 ### Vision / UI owner
 
-1. Evaluate masking/cropping of player names, chat, or unrelated overlays before selected images are sent remotely.
-2. Keep user consent/help text explicit that selected frame images—not the raw VOD—leave the machine in real API modes.
+1. Verify name hiding with other resolutions, languages and HUD settings (SEC-07 residual risk).
+2. Keep the settings dialog's notice explicit that selected frame images—not the raw VOD—leave the machine in real API modes.
 
 ## Residual risks
 
@@ -545,3 +547,19 @@ Security regression coverage added for:
 - prompt-injection trust boundary
 - GUI traceback/private-path suppression
 - POSIX private permissions for settings/log/DB/bundle
+
+## 2026-12-25 の追加の点検
+
+対象は main の `962ddb8`。10月の点検のあとに増えたコードと、公開中の v0.1.0 の配布物を見た。
+
+| 項目 | 重さ | 状態 |
+| --- | --- | --- |
+| 設定ファイル（設定プロファイル、HUD参照画像設定、共通タイムラインの読み取り設定）が、起動するプログラムや読み込む部品を選べた | 中 | 修正。起動できるのは利用者が設定画面で選んだ FFmpeg・FFprobe と Tesseract だけ、読み取り器はアプリに入っているものだけ（`config_trust.py`） |
+| 読み込んだ設定プロファイルが、確認なしで AI への送信を有効にできた | 中 | 修正。読み込み時に送信の設定を取り込まない |
+| 「デバッグログ」を有効にすると、AI へ送る文章と画像がそのままログに残った | 中 | 修正。ライブラリの DEBUG の記録をログに書かない |
+| 空白を含むフォルダー名と、引用符で囲まれた秘密の値が、ログの伏せ字から漏れた | 低 | 修正 |
+
+SEC-09（FFmpeg・FFprobe の場所は利用者を信頼する）の前提は変えていない。変えたのは、
+ほかの人から受け取れるファイルがその場所を決められた点である。
+
+開発用の Map 解析は、利用者が選んだ Python と設定で動く。今回の検査の対象に含まない。

@@ -22,6 +22,14 @@ class _PrivateRotatingFileHandler(RotatingFileHandler):
         return stream
 
 
+def _not_library_debug(record: logging.LogRecord) -> bool:
+    """Leave out the debug records of libraries.
+
+    The OpenAI client writes whole requests at that level: the text and every image.
+    """
+    return record.levelno >= logging.INFO or record.name.split(".")[0] == __package__
+
+
 class _RedactingFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         return sanitize_text(super().format(record))
@@ -50,6 +58,7 @@ def configure_logging(
         backupCount=max(0, int(backup_count)),
         encoding="utf-8",
     )
+    handler.addFilter(_not_library_debug)
     handler.addFilter(DiagnosticContextFilter())
     handler.setFormatter(
         _RedactingFormatter(
