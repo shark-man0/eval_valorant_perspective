@@ -237,8 +237,7 @@ The previous PyInstaller whole-`config/` risk (SEC-06) was resolved by the Windo
 - Residual risk:
   - faint names over a bright background, very small names, coloured names, teammates' buy-phase cards that overlap each other or the minimap, overlays elsewhere, player card art and titles can remain
   - checked by eye on frames of two recordings only; other resolutions, languages and HUD settings are unverified
-- Recommended follow-up:
-  - make the specific image-upload surface explicit in user consent/help text
+  - the settings dialog says that selected game images are sent, that names are hidden first, and that some can remain
 
 ### SEC-08: dependency/build tool locking is incomplete
 
@@ -497,7 +496,7 @@ Resolved:
 ### Vision / UI owner
 
 1. Verify name hiding with other resolutions, languages and HUD settings (SEC-07 residual risk).
-2. Keep user consent/help text explicit that selected frame images—not the raw VOD—leave the machine in real API modes.
+2. Keep the settings dialog's notice explicit that selected frame images—not the raw VOD—leave the machine in real API modes.
 
 ## Residual risks
 

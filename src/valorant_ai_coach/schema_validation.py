@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -41,6 +41,13 @@ AI_OUTPUT_RULES: tuple[str, ...] = (
     "ルールが求める場面が画像にも Fact にもないとき、またはその場面が human_exceptions に"
     "当たるときは、そのルールを evaluations に書かない。unscored は、場面はあるのに"
     "良し悪しを決める材料が足りないときだけに使う。",
+    "evaluations の primary_rule_id にも related_rule_ids にも入れなかった candidate_rule_ids の"
+    "ルールは、1つも省かずに not_evaluated へ1件ずつ書く。reason_code は次から選ぶ。"
+    "no_scene は、求める場面が画像にも Fact にもない。human_exception は、その場面が"
+    "human_exceptions に当たる。ordinary_play は、場面はあるが、明確な良い点も改善点もない。"
+    "same_scene は、同じ場面をほかの評価で扱った。other は、どれにも当たらない。"
+    "detail には根拠を1文で書き、場面があるときはその絶対動画時刻も書く。"
+    "場面はあるのに材料が足りないルールは、not_evaluated ではなく unscored の評価にする。",
     "analysis_scopes の level が match のルールは、試合全体の判定に使う場面の記録である。"
     "この Round で見えた撃ち合いごとに1件ずつ、早い順に最大4件書き、それぞれ good か improve に"
     "する。1つの撃ち合いを2件に分けない。良い場面も、改善したい場面と同じように書く。"
@@ -51,8 +58,26 @@ AI_OUTPUT_RULES: tuple[str, ...] = (
     "ルールの説明の「全体を通して」は、この判定を指す。"
     "文章にはその場面のことだけを書き、傾向や癖とは書かない。"
     "related_rule_ids は空にし、ほかの評価の related_rule_ids にも入れない。",
+    "AIM-02（プリエイム）では、スイッチ、壁、設置物など、敵以外を狙って撃っていた間の照準を"
+    "良し悪しの根拠にしない。events の shot と engagement_start は撃ったことだけを示し、"
+    "敵を撃ったとは限らないので、何を狙ったかは画像で確かめる。"
+    "除くのはその射撃の間だけである。角へ入るときや敵と出会う前など、撃っていない場面の照準は"
+    "ほかのルールと同じように評価し、材料が足りなければ unscored にする。"
+    "敵が出そうな位置へ照準を合わせておく場面と、そこへの決め撃ちは、敵が見えていなくても"
+    "評価の対象である。"
+    "AIM-02 の場面が敵以外を撃った場面しかないときは、AIM-02 を evaluations に書かない。"
+    "related_rule_ids に入れる場合も同じ。",
     "evaluation_id と clip_id は、評価ごとに違う値にする。",
 )
+
+
+def evaluated_rule_ids(evaluations: Iterable[Mapping[str, Any]]) -> set[str]:
+    """Every rule that an evaluation names, as its primary or as a related rule."""
+    return {
+        str(rule_id)
+        for item in evaluations
+        for rule_id in (item.get("primary_rule_id"), *(item.get("related_rule_ids") or ()))
+    }
 
 
 def evaluation_location(index: int, evaluation: Mapping[str, Any]) -> str:
@@ -383,9 +408,29 @@ class SchemaValidator:
             )
             where = evaluation_location(index, evaluation)
             problems += [f"{where}: {problem}" for problem in found]
+        self._check_not_evaluated(value, problems, candidate_rule_ids)
         if problems:
             raise ContractValidationError("\n".join(problems))
         return value
+
+    @staticmethod
+    def _check_not_evaluated(
+        value: dict[str, Any], problems: list[str], candidate_rule_ids: set[str] | None
+    ) -> None:
+        """A reason belongs to one candidate rule that no evaluation names.
+
+        A candidate without a reason is not a problem here: it is reported as such.
+        """
+        seen = evaluated_rule_ids(value["evaluations"])
+        for index, item in enumerate(value.get("not_evaluated", [])):
+            rule_id = str(item["rule_id"])
+            if rule_id in seen:
+                problems.append(
+                    f"not_evaluated[{index}]（{rule_id}）: 評価済みか、理由が重複しています"
+                )
+            if candidate_rule_ids is not None and rule_id not in candidate_rule_ids:
+                problems.append(f"not_evaluated[{index}]（{rule_id}）: 候補外のルールです")
+            seen.add(rule_id)
 
     @staticmethod
     def _check_evaluation(

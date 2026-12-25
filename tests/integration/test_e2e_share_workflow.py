@@ -5,8 +5,6 @@ import json
 import os
 from pathlib import Path
 
-import pytest
-
 from scripts.e2e.share_report import export_report
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -21,10 +19,8 @@ def load(path, name):
 
 def test_canonical_evaluator_and_shared_summary_reconcile(tmp_path):
     pack = Path(
-        os.environ.get("VALORANT_E2E_PACK", ROOT.parent / "valorant_e2e_validation_pack_v3")
+        os.environ.get("VALORANT_E2E_PACK", ROOT / "ValorantData/valorant_e2e_validation_pack_v3")
     )
-    if not pack.is_dir():
-        pytest.skip("Separate validation pack is not installed")
     evaluator = load(pack / "tests/reference_evaluator.py", "share_reference")
     adapter = load(ROOT / "tests/e2e/evaluate_saved_trace.py", "share_adapter")
     assertions = json.loads((pack / "tests/generated/e2e_assertions_v3.json").read_text(

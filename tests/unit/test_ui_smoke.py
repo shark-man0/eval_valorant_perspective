@@ -201,6 +201,25 @@ def test_audio_track_choice_is_persisted_from_playback_selector(tmp_path: Path) 
     _destroy_widget(window, app)
 
 
+def test_settings_dialog_says_that_images_are_sent_and_names_can_remain(tmp_path: Path) -> None:
+    app = QApplication.instance() or QApplication([])
+    store = SettingsStore(tmp_path / "settings.json", credential_backend=MemoryCredentials())
+    store.save(AppSettings.defaults(tmp_path))
+    dialog = SettingsDialog(BackendFacade(store))
+    try:
+        notice = dialog.findChild(QLabel, "privacyNotice")
+        assert notice is not None
+        for statement in (
+            "ゲーム画面の画像",
+            "元動画全体は送信しません",
+            "送信前に隠します",
+            "一部が残ることがあります",
+        ):
+            assert statement in notice.text()
+    finally:
+        _destroy_widget(dialog, app)
+
+
 def test_settings_dialog_exposes_audio_preference_for_multiple_tracks(tmp_path: Path) -> None:
     app = QApplication.instance() or QApplication([])
     store = SettingsStore(tmp_path / "settings.json", credential_backend=MemoryCredentials())

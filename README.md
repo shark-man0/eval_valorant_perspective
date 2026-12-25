@@ -238,7 +238,7 @@ Portable ZIP、通常ユーザー権限のInstaller、SHA-256、Release候補の
 これは認識実行やValidation Pack付きの正式E2E登録とは別の手順です。
 
 動画はWindowsローカルだけに置き、既存E2Eの結果を軽量JSONとして共有できます。
-初回にValidation Packを別途展開し、`VALORANT_E2E_PACK`を設定してください。
+初回に`ValorantData/valorant_e2e_validation_pack_v3.zip`を別の場所に展開し、そのパスを`VALORANT_E2E_PACK`に設定してください。
 
 ```powershell
 .\run_e2e_windows.ps1 -Video 'D:\ValorantData\videos\match_001.mp4' -VideoId match_001

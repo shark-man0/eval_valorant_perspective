@@ -30,7 +30,7 @@ def write(path: Path, value):
     return {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
-def fixture(tmp_path):
+def fixture(tmp_path, reader="self_ring", by_reader=None):
     bundle = two_rounds()
     bundle["native_frames"] = {}
     for row in bundle["seconds"]:
@@ -61,8 +61,8 @@ def fixture(tmp_path):
         bundle["seconds"][sec]["sample_refs"] = [key]
         point = {"sample": sample, "kind": "selected", "map_id": "test_map",
                  "reference_sha256": "c" * 64, "map_reference_px": [50., 50.],
-                 "methods_agreeing": ["self_ring", "map_library_rim"],
-                 "selection_method": "self_ring", "qualified": False,
+                 "methods_agreeing": [reader, "map_library_rim"],
+                 "selection_method": reader, "qualified": False,
                  "position_authority": False, "zone_candidate": "Main"}
         points.append(point)
         positions.append({"sec": sec, "round_no": 1, "map_id": "test_map",
@@ -92,7 +92,8 @@ def fixture(tmp_path):
                               "evidence_refs": [p["evidence_refs"][0] for p in positions]}]}
     candidate_ref = write(tmp_path / "candidates.json", candidates)
     binding = {"report": report_ref, "candidates": candidate_ref, "reference_sha256": "c" * 64}
-    quality = ReviewedMapQuality("d" * 64, 48, 48, 96, {"a" * 64: binding}, "ai_visual")
+    quality = ReviewedMapQuality("d" * 64, 48, 48, 96, {"a" * 64: binding}, "ai_visual",
+                                 by_reader or {reader: (48, 48)})
     index = {"source": bundle["source"], "input_sha256": timeline["sha256"],
              "native_frames": bundle["native_frames"]}
     index_ref = write(tmp_path / "index.json", index)
@@ -171,6 +172,38 @@ def test_incomplete_position_never_supplies_a_partial_event(tmp_path, change):
     assert not any(e["type"] == "position_hold" for p in result.packages for e in p["events"])
     assert not any(f["fact_id"].startswith("tl-map-") for p in result.packages
                    for f in p["deterministic_facts"])
+
+
+def _formal_holds(bundle, promoter):
+    result = evaluate_timeline(bundle, match_id="DEV-map", source_video=SOURCE_VIDEO,
+                               promoter=TimelinePromoter(), map_position_promoter=promoter)
+    holds = [e for p in result.packages for e in p["events"] if e["type"] == "position_hold"]
+    return holds, result.map_position["counts"]
+
+
+def test_reviewed_marker_track_positions_reach_the_formal_path(tmp_path):
+    bundle, promoter, _, _ = fixture(tmp_path, "self_marker_track")
+    holds, counts = _formal_holds(bundle, promoter)
+    assert len(holds) == 1 and counts["spatial_context_available"] == 5
+
+
+@pytest.mark.parametrize("by_reader", [
+    {"self_ring": (48, 48)},  # only the older reader was reviewed
+    {"self_ring": (48, 48), "self_marker_track": (9, 9)},  # too few of its own cases
+])
+def test_a_review_of_the_ring_does_not_cover_the_marker_track(tmp_path, by_reader):
+    bundle, promoter, _, _ = fixture(tmp_path, "self_marker_track", by_reader)
+    holds, counts = _formal_holds(bundle, promoter)
+    assert not holds
+    assert counts["position_reader_not_reviewed:self_marker_track"] == 5
+
+
+def test_marker_track_without_the_map_library_is_never_formal(tmp_path):
+    bundle, promoter, _, _ = fixture(tmp_path, "self_marker_track")
+    for point in promoter.points.values():
+        point["methods_agreeing"] = ["self_marker_track"]
+    holds, counts = _formal_holds(bundle, promoter)
+    assert not holds and counts["position_not_reviewed_or_pixel_verified"] == 5
 
 
 def test_no_promotion_and_changed_source_cannot_use_formal_map(tmp_path):

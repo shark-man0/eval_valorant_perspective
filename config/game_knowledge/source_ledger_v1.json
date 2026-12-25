@@ -1,6 +1,6 @@
 {
   "version": "game_knowledge_source_ledger_v1",
-  "updated": "2026-11-16",
+  "updated": "2026-12-25",
   "policy": [
     "External knowledge describes the game, never what happened in a recording. It may rank or constrain candidates; it is never evidence that an event occurred.",
     "Private recordings, extracted crops, labels, model weights and third-party images are never committed. Committed files hold metadata, hashes and URLs only.",
@@ -41,6 +41,25 @@
       "rights": "conditional",
       "terms": "Riot-owned images. Kept in the local private cache only (VALORANT_KNOWLEDGE_CACHE or ~/.valorant_ai_coach/knowledge). Not committed, not redistributed, not sent to remote APIs.",
       "trust": "high (client textures). Rendered HUD icons differ in scale, colour and antialiasing; matching must tolerate domain shift."
+    },
+    {
+      "id": "noto_sans_jp",
+      "url": "https://github.com/notofonts/noto-cjk/tree/main/Sans/SubsetOTF/JP",
+      "kind": "primary",
+      "publisher": "Google / Adobe (Noto CJK)",
+      "provides": ["word templates for the region name above the minimap and the weapon name in the inventory (Japanese client)"],
+      "retrieval": "Downloaded on 2026-12-25; the font hashes are pinned in scripts/knowledge/build_label_templates.py.",
+      "committed_files": {
+        "config/game_knowledge/hud_label_templates_ja_13.10.json": "512f86056a8e47ccfc878c7f5667b2c1fe8b1cc6aa19d80e488aa8ff735d92aa"
+      },
+      "font_files": {
+        "NotoSansJP-Medium.otf": "f396a3b57256e4515be9cb41f7aac54766d654890082a9f1b5c2451b5c093d8a",
+        "NotoSansJP-Bold.otf": "1b0edfb500b73a4fa8a4fcaae1bbbd403994e08e73e3e0da37e70d3853f42c5f"
+      },
+      "rights": "usable",
+      "terms": "SIL Open Font License 1.1. Only small pictures of the vocabulary's words are committed, not the font. The words are the names of the valorant_api_content snapshot; no game image or recording is an input.",
+      "known_gaps": ["Japanese client only", "Latin letters of the game's typeface differ slightly (A, B and C are still told apart)"],
+      "trust": "high for the shapes (frames of one match agree at a correlation of about 0.9)"
     },
     {
       "id": "riot_developer_portal",

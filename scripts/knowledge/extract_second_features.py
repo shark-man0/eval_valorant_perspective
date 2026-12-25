@@ -22,7 +22,8 @@ before it was read (``rules.second_series.load_second_records`` merges them).
 current kill-feed reader (``kill_feed_v3``: the local player's frame, all rows), so rows
 written by an older reader get the newer feed without a full re-extraction. The
 reference assets are optional there: without them entries carry no portrait
-identities.
+identities. ``--labels-only`` writes the names the game prints (the region above the
+minimap and the held weapon, Japanese client); it needs no reference assets.
 
 The run is resumable: it appends to ``<out>/<video_id>.jsonl`` and starts after
 the last written keyframe, stopping before ``--budget`` seconds so it fits a
@@ -43,6 +44,7 @@ from typing import Any
 
 import numpy as np
 
+from valorant_ai_coach.knowledge.label_reader import LabelReaders
 from valorant_ai_coach.knowledge.second_features import (
     EXTRACTOR_VERSION,
     AmmoReaders,
@@ -52,7 +54,8 @@ from valorant_ai_coach.knowledge.second_features import (
 
 
 def run(video: Path, video_id: str, source_sha256: str, out: Path,
-        readers: Readers | AmmoReaders | FeedReaders, budget: float) -> dict[str, Any]:
+        readers: Readers | AmmoReaders | FeedReaders | LabelReaders,
+        budget: float) -> dict[str, Any]:
     import av  # development-time dependency
 
     started = time.monotonic()
@@ -143,25 +146,31 @@ def run(video: Path, video_id: str, source_sha256: str, out: Path,
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--cache", type=Path, help="reference assets (optional with --feed-only)")
+    parser.add_argument("--cache", type=Path, help="reference assets (optional with "
+                        "--feed-only, unused with --labels-only)")
     parser.add_argument("--videos", type=Path, required=True, help="lines: video_id=path")
     parser.add_argument("--hashes", type=Path, required=True, help="video_id -> sha256 JSON")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--budget", type=float, default=150.0)
-    parser.add_argument("--ammo-only", action="store_true",
-                        help="keyframes only: magazine and reserve counts")
-    parser.add_argument("--feed-only", action="store_true",
-                        help="keyframes only: the kill feed at full resolution")
+    only = parser.add_mutually_exclusive_group()
+    only.add_argument("--ammo-only", action="store_true",
+                      help="keyframes only: magazine and reserve counts")
+    only.add_argument("--feed-only", action="store_true",
+                      help="keyframes only: the kill feed at full resolution")
+    only.add_argument("--labels-only", action="store_true",
+                      help="keyframes only: the printed region and weapon names")
     parser.add_argument("ids", nargs="*")
     args = parser.parse_args()
-    if args.cache is None and not args.feed_only:
-        parser.error("--cache is required unless --feed-only is given")
+    if args.cache is None and not (args.feed_only or args.labels_only):
+        parser.error("--cache is required unless --feed-only or --labels-only is given")
     args.out.mkdir(parents=True, exist_ok=True)
     videos = dict(line.split("=", 1) for line in
                   args.videos.read_text(encoding="utf-8").splitlines() if "=" in line)
     hashes = json.loads(args.hashes.read_text(encoding="utf-8"))
-    readers: Readers | AmmoReaders | FeedReaders
-    if args.feed_only:
+    readers: Readers | AmmoReaders | FeedReaders | LabelReaders
+    if args.labels_only:
+        readers = LabelReaders()
+    elif args.feed_only:
         readers = FeedReaders(args.cache)
     elif args.ammo_only:
         readers = AmmoReaders(args.cache)
