@@ -7,6 +7,9 @@ versions of the code can be compared: run both with the same directory (``--sour
 the ``src`` folder of the other version). Equal digests mean equal packages, observations,
 events and diagnostics. The picture is synthetic: the times compare versions on one computer
 and do not predict the time of a real match, and the digest says nothing about accuracy.
+
+``--recording`` with ``--layout`` compares versions on a real recording instead, and ``--save``
+keeps the whole result so that two unequal ones can be compared. Keep both out of the repository.
 """
 
 from __future__ import annotations
@@ -90,31 +93,18 @@ def make_recording(path: Path, seconds: int, boxes: dict[str, tuple[int, int, in
         raise RuntimeError("The synthetic recording could not be encoded")
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
-    parser.add_argument("work", type=Path)
-    parser.add_argument("--seconds", type=int, default=8)
-    parser.add_argument("--source", type=Path, default=Path(__file__).resolve().parents[2] / "src")
-    args = parser.parse_args()
-    if not (args.source / "valorant_ai_coach").is_dir():
-        parser.error(f"--source has no valorant_ai_coach folder: {args.source}")
-    sys.path.insert(0, str(args.source.resolve()))
-    from valorant_ai_coach.bootstrap import build_services
-    from valorant_ai_coach.diagnostics.runtime_timing import RuntimeTimingCollector
+def _synthetic(work: Path, seconds: int) -> tuple[Path, Path]:
     from valorant_ai_coach.hud.calibrate_profile import create_profile
     from valorant_ai_coach.hud.layout import HudLayout
     from valorant_ai_coach.resources import resource_path
-    from valorant_ai_coach.settings import AppSettings, SettingsStore
 
-    work = args.work.resolve()
-    work.mkdir(parents=True, exist_ok=True)
     layout_path = resource_path("config/hud_layout_1080p_v3.json")
     layout = HudLayout.load(layout_path)
     boxes = {name: layout.normalized_roi(name).pixel_bounds(1920, 1080)
              for name in layout.regions}
-    video = work / f"recording_{args.seconds}.mp4"
+    video = work / f"recording_{seconds}.mp4"
     if not video.exists():
-        make_recording(video, args.seconds, boxes)
+        make_recording(video, seconds, boxes)
     profile = work / "profile" / "hud_layout.json"
     if not profile.exists():
         sample = work / "profile_sample.mp4"
@@ -122,12 +112,44 @@ def main() -> int:
         base = work / "base.json"
         shutil.copy2(layout_path, base)
         create_profile(sample, base, profile.parent, samples=16)
+    return video, profile
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
+    parser.add_argument("work", type=Path)
+    parser.add_argument("--seconds", type=int, default=8)
+    parser.add_argument("--source", type=Path, default=Path(__file__).resolve().parents[2] / "src")
+    parser.add_argument("--recording", type=Path, help="a real recording to use instead")
+    parser.add_argument("--layout", type=Path, help="the HUD layout for --recording")
+    parser.add_argument("--template-profile", type=Path, help="if it is not beside the layout")
+    parser.add_argument("--save", type=Path, help="write the whole result to this JSON file")
+    args = parser.parse_args()
+    if (args.recording is None) != (args.layout is None):
+        parser.error("--recording and --layout belong together")
+    if not (args.source / "valorant_ai_coach").is_dir():
+        parser.error(f"--source has no valorant_ai_coach folder: {args.source}")
+    sys.path.insert(0, str(args.source.resolve()))
+    from valorant_ai_coach.bootstrap import build_services
+    from valorant_ai_coach.diagnostics.runtime_timing import RuntimeTimingCollector
+    from valorant_ai_coach.settings import AppSettings, SettingsStore
+
+    work = args.work.resolve()
+    work.mkdir(parents=True, exist_ok=True)
+    if args.recording is not None:
+        video, profile = args.recording.resolve(), args.layout.resolve()
+    else:
+        video, profile = _synthetic(work, args.seconds)
 
     output = work / "output"
     shutil.rmtree(output, ignore_errors=True)
     services = build_services(
         SettingsStore(work / "settings.json"),
-        settings=AppSettings(data_dir=output, hud_mode="real", hud_layout_path=str(profile)),
+        settings=AppSettings(
+            data_dir=output, hud_mode="real", hud_layout_path=str(profile),
+            hud_template_profile_path=str(args.template_profile.resolve())
+            if args.template_profile else "",
+        ),
     )
     processor = services.pipeline.hud_video_processor
     metadata = services.video.probe(video)
@@ -138,7 +160,10 @@ def main() -> int:
         elapsed = time.perf_counter() - started
     text = json.dumps(asdict(result), sort_keys=True,
                       default=lambda value: value.name if isinstance(value, Path) else str(value))
-    digest = hashlib.sha256(text.replace(str(output), "").encode("utf-8")).hexdigest()
+    text = text.replace(str(output), "")
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    if args.save:
+        args.save.write_text(text, encoding="utf-8")
     shutil.rmtree(output)
     print(json.dumps({
         "elapsed_sec": round(elapsed, 1), "frames": result.sampled_frame_count,
