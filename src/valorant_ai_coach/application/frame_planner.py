@@ -115,9 +115,10 @@ class FramePlanner:
                 contacts, key + seen, limit - len(seen), _CONTACT_SHOWN_SEC)
 
         # Later images of a first shot make room for a fight nothing else shows.
-        missing = len(key) + len(fight_images(self.max_dense)) - self.max_dense
         details = self._first_shot_details(events)
-        for value in [value for value in reversed(key) if value in details][:max(0, missing)]:
+        for value in [value for value in reversed(key) if value in details]:
+            if len(key) + len(fight_images(self.max_dense)) <= self.max_dense:
+                break
             key.remove(value)
         fights = fight_images(self.max_dense - len(key))
         unseen = [
