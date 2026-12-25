@@ -110,7 +110,16 @@ def write_slim(source: Path, target: Path) -> None:
 
 
 def tally(states: States, labels: Mapping[int, Mapping[str, str]]) -> dict[str, dict[str, int]]:
-    out = {d: {"correct": 0, "wrong": 0, "abstain": 0} for d in DOMAINS}
+    """Correct, wrong and abstained labelled seconds per domain.
+
+    ``transition`` counts the wrong answers that the next second already gets right.
+    A state is read from the frame at the start of its second and the label from the
+    frame half a second later, so a change of phase in between (purchase to combat,
+    one Round to the next) shows as one wrong second although the reading is only
+    half a second late. These stay in ``wrong`` (the objective and the gate do not
+    change); the count lets a report keep them apart from misreadings.
+    """
+    out = {d: {"correct": 0, "wrong": 0, "abstain": 0, "transition": 0} for d in DOMAINS}
     for second, by_domain in labels.items():
         if not 0 <= second < len(states):
             continue
@@ -120,35 +129,47 @@ def tally(states: States, labels: Mapping[int, Mapping[str, str]]) -> dict[str, 
                 continue
             if label == UNDEFINED[domain]:
                 # The state is not defined here: only a definite claim is counted (wrong).
-                out[domain]["wrong"] += predicted != "UNKNOWN"
+                wrong = predicted != "UNKNOWN"
             elif predicted == "UNKNOWN":
                 out[domain]["abstain"] += 1
+                continue
             else:
-                out[domain]["correct" if predicted == label else "wrong"] += 1
+                wrong = predicted != label
+            if not wrong:
+                out[domain]["correct"] += 1
+                continue
+            out[domain]["wrong"] += 1
+            following = states[second + 1][domain] if second + 1 < len(states) else None
+            if following == label or (label == UNDEFINED[domain] and following == "UNKNOWN"):
+                out[domain]["transition"] += 1
     return out
 
 
 def summarise(tallies: Iterable[Mapping[str, Mapping[str, int]]]) -> dict[str, float]:
-    total = {d: {"correct": 0, "wrong": 0, "abstain": 0} for d in DOMAINS}
+    total = {d: {"correct": 0, "wrong": 0, "abstain": 0, "transition": 0} for d in DOMAINS}
     for t in tallies:
         for d in DOMAINS:
             for k in total[d]:
-                total[d][k] += t[d][k]
+                total[d][k] += t[d].get(k, 0)
     out: dict[str, float] = {}
-    acc, err, abst = [], [], []
+    acc, err, abst, late = [], [], [], []
     for d, c in total.items():
         n = c["correct"] + c["wrong"] + c["abstain"]
         out[f"{d}_frames"] = float(n)
         if n:
             out[f"{d}_accuracy"] = c["correct"] / n
             out[f"{d}_error_rate"] = c["wrong"] / n
+            out[f"{d}_transition_error_rate"] = c["transition"] / n
             acc.append(c["correct"] / n)
             err.append(c["wrong"] / n)
             abst.append(c["abstain"] / n)
+            late.append(c["transition"] / n)
     out["accuracy"] = sum(acc) / len(acc) if acc else 0.0
     out["error_rate"] = sum(err) / len(err) if err else 1.0
     out["neg_error_rate"] = -out["error_rate"]
     out["abstain_rate"] = sum(abst) / len(abst) if abst else 1.0
+    # Part of ``error_rate``: wrong only in the half second before a change of phase.
+    out["transition_error_rate"] = sum(late) / len(late) if late else 0.0
     out["objective"] = float(sum(c["correct"] - WRONG_WEIGHT * c["wrong"]
                                  for c in total.values()))
     return out

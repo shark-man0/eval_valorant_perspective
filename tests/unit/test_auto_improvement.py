@@ -200,9 +200,9 @@ def test_tally_follows_the_scoring_protocol() -> None:
     labels = {0: {"round": "ACTIVE", "life": "DEAD", "camera": "SELF"},
               1: {"round": "OUT_OF_ROUND", "life": "UNSURE", "camera": "NA"}}
     t = tally(states, labels)
-    assert t["round"] == {"correct": 1, "wrong": 1, "abstain": 0}
-    assert t["life"] == {"correct": 0, "wrong": 1, "abstain": 0}
-    assert t["camera"] == {"correct": 0, "wrong": 1, "abstain": 1}
+    assert t["round"] == {"correct": 1, "wrong": 1, "abstain": 0, "transition": 0}
+    assert t["life"] == {"correct": 0, "wrong": 1, "abstain": 0, "transition": 0}
+    assert t["camera"] == {"correct": 0, "wrong": 1, "abstain": 1, "transition": 0}
     s = summarise([t])
     assert s["objective"] == 1 - 2 * 3
     assert s["neg_error_rate"] == -s["error_rate"]
@@ -614,3 +614,35 @@ def test_cached_exports_follow_the_export_code(tmp_path: Path, monkeypatch) -> N
     (tmp_path / "runs" / "rec_a" / temporal_tuning.SUPPLEMENTS[1]).write_text(
         "{}", encoding="utf-8")
     assert runner.cache_key("rec_a") != changed
+
+
+def test_a_wrong_second_the_next_second_gets_right_is_a_phase_change() -> None:
+    from valorant_ai_coach.learning.auto import render_markdown
+
+    states = [{"round": "BUY", "life": "DEAD", "camera": "SPECTATOR"},
+              {"round": "ACTIVE", "life": "DEAD", "camera": "SELF"},
+              {"round": "ACTIVE", "life": "ALIVE", "camera": "SELF"}]
+    labels = {0: {"round": "ACTIVE", "life": "ALIVE", "camera": "SELF"},
+              1: {"round": "ACTIVE", "life": "ALIVE", "camera": "SELF"},
+              2: {"round": "BUY", "life": "ALIVE", "camera": "SELF"}}
+    t = tally(states, labels)
+    # Round: second 0 is half a second late (second 1 is ACTIVE); second 2 is not.
+    assert t["round"] == {"correct": 1, "wrong": 2, "abstain": 0, "transition": 1}
+    # Life: second 0 is followed by another wrong second, second 1 by the right one.
+    assert t["life"] == {"correct": 1, "wrong": 2, "abstain": 0, "transition": 1}
+    assert t["camera"]["transition"] == 1
+    s = summarise([t])
+    assert s["round_transition_error_rate"] == 1 / 3
+    assert 0 < s["transition_error_rate"] < s["error_rate"]
+    # The objective still counts every wrong second: (1 - 2*2) + (1 - 2*2) + (2 - 2*1).
+    assert s["objective"] == -6
+
+    report = {"started_at": "now",
+              "recordings": {"TRAIN": 1, "VALIDATION": 1, "DEV_COMPARISON": 1},
+              "tasks": [{"task": "temporal_thresholds", "status": "rejected",
+                         "candidate_metrics": {
+                             "validation_error_rate": 0.016,
+                             "validation_transition_error_rate": 0.014}}]}
+    text = render_markdown(report)
+    assert "切り替わりの0.5秒の差" in text
+    assert "| VALIDATION | 1.60% | 1.40% | 0.20% |" in text

@@ -321,6 +321,29 @@ def _fmt(value: Any) -> str:
     return "-" if value is None else f"{value:.3f}" if isinstance(value, float) else str(value)
 
 
+def _error_breakdown(tasks: Sequence[Mapping[str, Any]]) -> list[str]:
+    """Error rates split into the half-second phase changes and the rest."""
+    lines: list[str] = []
+    for t in tasks:
+        metrics = t.get("candidate_metrics") or {}
+        rows = [(name, metrics[f"{split}_error_rate"],
+                 metrics[f"{split}_transition_error_rate"])
+                for split, name in (("validation", "VALIDATION"),
+                                    ("dev_comparison", "DEV_COMPARISON"))
+                if f"{split}_transition_error_rate" in metrics]
+        if not rows:
+            continue
+        lines += ["", f"## 誤判定の内訳（{t.get('title') or t['task']}、候補）", "",
+                  "状態は秒の頭の画面で決め、正解は秒の真ん中の画面で付けています。"
+                  "その間に場面が切り替わり、次の秒では正しく答えている誤判定を"
+                  "「切り替わりの0.5秒の差」として分けています。", "",
+                  "| 録画 | 誤判定率 | うち切り替わりの0.5秒の差 | それ以外 |",
+                  "| --- | --- | --- | --- |"]
+        lines += [f"| {name} | {err:.2%} | {late:.2%} | {err - late:.2%} |"
+                  for name, err, late in rows]
+    return lines
+
+
 def render_markdown(report: Mapping[str, Any]) -> str:
     rec = report["recordings"]
     lines = [f"# 自動改善サイクルの結果（{report['started_at']}）", "",
@@ -339,6 +362,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         lines.append(f"| {t.get('title') or t['task']} | {STATUS_JA.get(t['status'], t['status'])}"
                      f" | {_fmt(before)} → {_fmt(after)} | "
                      f"{(t.get('usable') or {}).get('TRAIN', '-')} | {reason} |")
+    lines += _error_breakdown(report["tasks"])
     pending = [(t.get("title") or t["task"], p) for t in report["tasks"]
                for p in t.get("pending", [])]
     if pending:
