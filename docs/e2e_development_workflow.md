@@ -1,5 +1,7 @@
 # 実動画E2Eの開発フロー
 
+> この文書の PASS / FAIL / NE の件数は、2026年10月に旧方式で測った記録です。いまの main の結果ではありません。いまの認識精度は、[独立評価の採点基準](independent_evaluation_protocol.md)の方式で測っています。
+
 ## モードと互換性
 
 共通の `scripts/e2e/run_dataset_case.py` に `--mode targeted|sampled|full` を追加しました。指定を省略した既存コマンドは引き続きfullです。WindowsとRaspberry Piで同じPython orchestration、profile形式、production recognizerを使用します。
@@ -28,26 +30,31 @@ fullのサンプリング、実PTSの扱い、連続性、NCC 0.90などの閾�
 
 以下はこのPiで検証したprofile13を使う具体例です。candidate評価では `--hud-layout` を候補の完全なprofileに置き換え、layout、templates sidecar、参照画像、maskを一式で用意します。`.env.local` のprofileは変更していません。Pythonは3.12を使用します。Windowsでは先頭の `python3` を `py -3.12` に置き換え、動画・pack・profileの所在を明示してください。Windows実機での実行は今回未検証です。
 
+`--validation-pack` には、同梱のzipを展開した原本を渡します。runnerは登録済みのfingerprintと一致するpackだけを受け付けます。リポジトリに展開済みの `ValorantData/valorant_e2e_validation_pack_v3/` は、補助スクリプト8本に文字コードの指定を足してあるため、`MANIFEST_METADATA_OR_PACK_MISMATCH` で拒否されます。正解データとassertionは原本と同じです。
+
 ```bash
+# 原本のpackを展開する（初回だけ）
+python3 -m zipfile -e ValorantData/valorant_e2e_validation_pack_v3.zip outputs/validation_pack
+
 # 変更箇所のunit test（例：E2E runner）
 python3 -m pytest -q tests/unit/test_e2e_dataset_runner.py
 
 # live HUD変更の短い評価（今回6フレーム、約71秒）
-python3 scripts/e2e/run_dataset_case.py --video ValorantData/videos/Valorant_09-25-2026_0-37-29-379.mp4 --video-id match_001 --validation-pack ValorantData/valorant_e2e_validation_pack_v3 --hud-layout outputs/hud_profiles/pi-structural-20261007-13/hud_layout.json --mode targeted --category live
+python3 scripts/e2e/run_dataset_case.py --video ValorantData/videos/Valorant_09-25-2026_0-37-29-379.mp4 --video-id match_001 --validation-pack outputs/validation_pack/valorant_e2e_validation_pack_v3 --hud-layout outputs/hud_profiles/pi-structural-20261007-13/hud_layout.json --mode targeted --category live
 
 # 固定sampled評価（カテゴリを絞らず代表30フレームを使う）
-python3 scripts/e2e/run_dataset_case.py --video ValorantData/videos/Valorant_09-25-2026_0-37-29-379.mp4 --video-id match_001 --validation-pack ValorantData/valorant_e2e_validation_pack_v3 --hud-layout outputs/hud_profiles/pi-structural-20261007-13/hud_layout.json --mode sampled
+python3 scripts/e2e/run_dataset_case.py --video ValorantData/videos/Valorant_09-25-2026_0-37-29-379.mp4 --video-id match_001 --validation-pack outputs/validation_pack/valorant_e2e_validation_pack_v3 --hud-layout outputs/hud_profiles/pi-structural-20261007-13/hud_layout.json --mode sampled
 
 # 比較時は同じmode・PTSセットの完了runを追加指定する
 # --previous outputs/e2e/match_001/<前回run>
 
-# 採用前の全回帰テスト。外部pack連携も有効にする
-VALORANT_E2E_PACK="$PWD/ValorantData/valorant_e2e_validation_pack_v3" python3 -m pytest -q tests
+# 採用前の全回帰テスト。pack連携のテストは同梱のpackで動く
+python3 -m pytest -q tests
 python3 -m ruff check src tests scripts/e2e
 python3 -m mypy src/valorant_ai_coach
 
 # 最終full。--modeを省略した従来コマンドも同じ挙動
-python3 scripts/e2e/run_dataset_case.py --video ValorantData/videos/Valorant_09-25-2026_0-37-29-379.mp4 --video-id match_001 --validation-pack ValorantData/valorant_e2e_validation_pack_v3 --hud-layout outputs/hud_profiles/pi-structural-20261007-13/hud_layout.json --mode full
+python3 scripts/e2e/run_dataset_case.py --video ValorantData/videos/Valorant_09-25-2026_0-37-29-379.mp4 --video-id match_001 --validation-pack outputs/validation_pack/valorant_e2e_validation_pack_v3 --hud-layout outputs/hud_profiles/pi-structural-20261007-13/hud_layout.json --mode full
 ```
 
 numeric OCRを使うprofileでは、そのOSで通常のproduction OCR依存を用意します。今回の計測は既存のPiローカルOCR runtimeをPATH等で指定しました。これは検証環境の指定であり、Pi専用の認識分岐ではありません。

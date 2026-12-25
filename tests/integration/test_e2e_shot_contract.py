@@ -4,8 +4,6 @@ import json
 import os
 from pathlib import Path
 
-import pytest
-
 from valorant_ai_coach.visual.core import VisualEventEngine
 from valorant_ai_coach.visual.models import VisualObservation
 
@@ -13,10 +11,8 @@ from valorant_ai_coach.visual.models import VisualObservation
 def test_supplied_shot_granularity_in_production_engine():
     project = Path(__file__).resolve().parents[2]
     pack = Path(os.environ.get("VALORANT_E2E_PACK",
-                               project.parent / "valorant_e2e_validation_pack_v3"))
+                               project / "ValorantData/valorant_e2e_validation_pack_v3"))
     fixture = pack / "fixtures/shot_granularity_contract_v1.json"
-    if not fixture.is_file():
-        pytest.skip("External validation pack not installed")
     for case in json.loads(fixture.read_text(encoding="utf-8"))["cases"]:
         samples, proofs = [], {}
         previous = None
