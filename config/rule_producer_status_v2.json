@@ -486,9 +486,8 @@
   "zone_id": {
    "development": "development",
    "producer": "Reviewed canonical Map positions; corroborated, confirmed own-live combat, exact native pixels; qualified=false review, independent qualification=0",
-   "formal": "option",
-   "formal_producer": "facts/formal_map_position.py",
-   "formal_option": "--formal-map-positions"
+   "formal": "default",
+   "formal_producer": "facts/location_label_promotion.py (region name printed above the minimap); facts/formal_map_position.py with --formal-map-positions"
   }
  }
 }
