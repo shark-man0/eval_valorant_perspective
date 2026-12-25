@@ -89,6 +89,7 @@ from .round_analyzer import (
     RoundAnalysis,
     RoundAnalyzer,
     RoundCoach,
+    unjudged_candidates,
 )
 
 VERSION = "timeline_evaluation_bridge.v1"
@@ -1175,6 +1176,28 @@ def scorability(evaluation: TimelineEvaluation) -> dict[str, Any]:
     }
 
 
+def unjudged_report(evaluation: TimelineEvaluation) -> dict[str, Any]:
+    """Why the AI coach wrote no evaluation for a candidate rule, by its own account.
+
+    ``no_reason`` counts candidates it skipped without a word: likely an oversight.
+    """
+    rounds: list[dict[str, Any]] = []
+    per_rule: dict[str, Counter[str]] = {}
+    for analysis in evaluation.analyses:
+        rules = unjudged_candidates(analysis)
+        if rules:
+            rounds.append({"round_no": int(analysis.output["round_no"]), "rules": rules})
+        for item in rules:
+            reason = item["reason_code"] or "no_reason"
+            per_rule.setdefault(item["rule_id"], Counter())[reason] += 1
+    totals: Counter[str] = sum(per_rule.values(), Counter())
+    return {
+        "reason_counts": dict(sorted(totals.items())),
+        "per_rule": {rule: dict(sorted(c.items())) for rule, c in sorted(per_rule.items())},
+        "rounds": rounds,
+    }
+
+
 def build_report(
     evaluation: TimelineEvaluation,
     *,
@@ -1234,6 +1257,7 @@ def build_report(
         "lurk_context_promotion": evaluation.lurk_context,
         "status_effect_promotion": evaluation.status_effects,
         "scorability": scorability(evaluation),
+        "unjudged_candidates": unjudged_report(evaluation),
         "result_tiers": result_tiers,
         "formal_input_counts": {
             "qualification": FORMAL_QUALIFICATION,
@@ -1348,6 +1372,12 @@ def render_markdown(report: Mapping[str, Any]) -> str:
                 f"| {rule} | {counts.get('good', 0)} | {counts.get('improve', 0)} | "
                 f"{counts.get('unscored', 0)} |"
             )
+    if unjudged := (report.get("unjudged_candidates") or {}).get("per_rule"):
+        lines += ["", "## AIが評価を書かなかった候補ルール", "",
+                  "no_reason は、AIが理由も書かなかった候補です（書き落としの可能性）。", "",
+                  "| ルール | 理由ごとの件数 |", "|---|---|"]
+        for rule, counts in unjudged.items():
+            lines.append(f"| {rule} | {', '.join(f'{k} {v}' for k, v in counts.items())} |")
     if development := report.get("development_evaluation"):
         totals = development["totals"]
         lines.extend([
