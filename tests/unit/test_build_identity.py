@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -59,9 +60,13 @@ def test_missing_sources_are_refused_instead_of_looking_identical(tmp_path: Path
         module.source_sha256(tmp_path)
 
 
-def _spec_datas() -> set[tuple[str, str]]:
+def _spec_datas(monkeypatch: pytest.MonkeyPatch) -> set[tuple[str, str]]:
     """Run the spec with PyInstaller's builders stubbed and return what it ships."""
 
+    # The licence notices describe a real build and need PyInstaller installed; they have
+    # their own tests (test_third_party_notices.py).
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setitem(sys.modules, "third_party_notices", MagicMock())
     shipped: list[tuple[str, str]] = []
 
     def analysis(*_args: object, datas: list[tuple[str, str]], **_kwargs: object) -> MagicMock:
@@ -77,8 +82,10 @@ def _spec_datas() -> set[tuple[str, str]]:
     }
 
 
-def test_spec_ships_version_and_sources_where_the_packaged_modules_look() -> None:
-    datas = _spec_datas()
+def test_spec_ships_version_and_sources_where_the_packaged_modules_look(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    datas = _spec_datas(monkeypatch)
     assert ("pyproject.toml", "pyproject.toml") in datas
     sources = [
         path.relative_to(ROOT).as_posix()

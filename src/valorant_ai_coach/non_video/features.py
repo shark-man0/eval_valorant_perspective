@@ -25,6 +25,7 @@ from valorant_ai_coach.rules.match_verdict import (
     is_match_scene,
     match_scene_rule_ids,
     match_verdicts,
+    replaced_scene_rule_ids,
     verdict_label_counts,
 )
 from valorant_ai_coach.rules.temporal_contract import TemporalPolicyTable
@@ -349,18 +350,6 @@ class NonVideoFeatures:
             "concept_tags", "fact_refs", "evidence", "evidence_range",
             "missing_information", "unscored_reason_code", "decision_source",
         )
-        evaluations = [
-            {
-                **{key: self._clean_value(e.get(key)) for key in allowed},
-                "category": self._clean_value(
-                    (rule_categories or {}).get(str(e.get("primary_rule_id")), "Other")
-                ),
-                "record_kind": (
-                    "match_scene" if is_match_scene(e, self.scene_rule_ids) else "evaluation"
-                ),
-            }
-            for e in result["evaluations"]
-        ]
         match_aggregation: dict[str, Any] | None
         match_aggregation_error: str | None = None
         try:
@@ -370,6 +359,20 @@ class NonVideoFeatures:
         except (ValueError, RuntimeError):
             match_aggregation = None
             match_aggregation_error = "保存データを検証できないためMatch集計を省略しました"
+        verdicts = (match_aggregation or {}).get("match_verdicts", [])
+        scene_rule_ids = replaced_scene_rule_ids(verdicts)
+        evaluations = [
+            {
+                **{key: self._clean_value(e.get(key)) for key in allowed},
+                "category": self._clean_value(
+                    (rule_categories or {}).get(str(e.get("primary_rule_id")), "Other")
+                ),
+                "record_kind": (
+                    "match_scene" if is_match_scene(e, scene_rule_ids) else "evaluation"
+                ),
+            }
+            for e in result["evaluations"]
+        ]
         return {
             "export_format_version": 1,
             "match": {
@@ -380,10 +383,7 @@ class NonVideoFeatures:
                     str(match["source_video_path"]).replace("\\", "/").rsplit("/", 1)[-1]
                 ),
             },
-            "counts": verdict_label_counts(
-                result["evaluations"], (match_aggregation or {}).get("match_verdicts", []),
-                self.scene_rule_ids,
-            ),
+            "counts": verdict_label_counts(result["evaluations"], verdicts, scene_rule_ids),
             "evaluations": evaluations,
             "match_aggregation": match_aggregation,
             "match_aggregation_error": match_aggregation_error,

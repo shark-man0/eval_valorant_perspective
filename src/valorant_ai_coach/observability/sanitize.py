@@ -16,13 +16,23 @@ _SECRET_KEY = re.compile(
 )
 _REDACTIONS = (
     re.compile(r"\bsk-[A-Za-z0-9_-]{12,}\b"),
-    re.compile(r"(?i)(authorization\s*[:=]\s*bearer\s+)[^\s,;]+"),
-    re.compile(r"(?i)((?:api[_-]?key|token|password|secret)\s*[:=]\s*)[^\s,;]+"),
+    re.compile(
+        r"(?i)(authorization[\"']?\s*[:=]\s*[\"']?(?:(?:bearer|basic)\s+)?)[^\s,;\"'}]+"
+    ),
+    re.compile(
+        r"(?i)((?:api[_-]?key|token|password|secret)[\"']?\s*[:=]\s*[\"']?)[^\s,;\"'}]+"
+    ),
 )
-_WINDOWS_USER_PATH = re.compile(r"(?i)\b[A-Z]:\\Users\\[^\\\s]+(?:\\[^\s\"']*)?")
+# A folder name may contain spaces (C:\Users\First Last\...), so it runs up to the next
+# separator. The last part ends at a space because ordinary text may follow it.
+# Separators are doubled inside JSON and repr() text.
+_WINDOWS_FOLDERS = r"(?:[^\\/:*?\"<>|\r\n]+\\+)*[^\\\s\"']*"
+_WINDOWS_USER_PATH = re.compile(r"(?i)\b[A-Z]:\\+Users\\+" + _WINDOWS_FOLDERS)
 _POSIX_USER_PATH = re.compile(r"/(?:home|Users)/[^/\s]+(?:/[^\s\"']*)?")
-_WINDOWS_ABSOLUTE_PATH = re.compile(r"(?i)(?<![A-Za-z0-9])(?:[A-Z]:\\|\\\\)[^\s\"']+")
-_POSIX_ABSOLUTE_PATH = re.compile(r"(?<![:/A-Za-z0-9])/(?:[^/\s\"']+/)*[^/\s\"']+")
+_WINDOWS_ABSOLUTE_PATH = re.compile(
+    r"(?i)(?<![A-Za-z0-9])(?:[A-Z]:\\+|\\\\+(?=[^\\\s]))" + _WINDOWS_FOLDERS
+)
+_POSIX_ABSOLUTE_PATH = re.compile(r"(?<![:/>A-Za-z0-9])/(?:[^/\s\"']+/)*[^/\s\"']+")
 
 
 def _looks_absolute_path(value: str) -> bool:

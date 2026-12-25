@@ -121,6 +121,23 @@ def test_the_pipeline_stores_the_rounds_of_the_timeline_without_ai_scores(app, v
     assert app.backend.get_statistics()["match_count"] == 0
 
 
+def test_a_recording_with_no_frame_on_the_whole_second_loses_no_round(app, tmp_path):
+    """The timeline puts Rounds on whole seconds; the nearest frame can lie before one."""
+    path = tmp_path / "shifted.mp4"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=5:duration=150",
+         "-vf", "settb=1/1000,setpts=PTS+160", "-fps_mode", "passthrough",
+         "-enc_time_base", "1:1000", "-c:v", "mpeg4",
+         str(path)], check=True)
+    result = app.pipeline.analyze_video(path)
+    assert result.status == "completed" and len(result.rounds) == 2, result.errors
+    for item in result.rounds:
+        window = item.round_package["round_window"]
+        times = [frame["time_sec"] for frame in item.round_package["frames"]]
+        assert times and window["start_sec"] <= min(times)
+        assert max(times) <= window["end_sec"]
+
+
 def test_a_cancelled_timeline_stays_and_the_resumed_match_uses_it(app, video):
     (app.data / "wait").touch()
     cancel = threading.Event()

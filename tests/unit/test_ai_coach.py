@@ -7,6 +7,8 @@ from threading import Event, Thread
 from types import SimpleNamespace
 from typing import Any
 
+import cv2
+import numpy as np
 import pytest
 
 from valorant_ai_coach.ai import (
@@ -15,6 +17,7 @@ from valorant_ai_coach.ai import (
     OpenAICoach,
     OpenAIResponseError,
 )
+from valorant_ai_coach.ai.image_privacy import IMAGE_PRIVACY_NOTE, data_url, remote_images
 from valorant_ai_coach.ai.payload import PAYLOAD_NOTES
 from valorant_ai_coach.schema_validation import AI_OUTPUT_RULES, SchemaValidator
 
@@ -349,7 +352,7 @@ def test_transient_transport_retry_does_not_consume_schema_repair_budget() -> No
 
 def test_schema_repair_does_not_resend_evidence_images(tmp_path: Path) -> None:
     frame = tmp_path / "evidence.jpg"
-    frame.write_bytes(b"jpeg evidence")
+    cv2.imwrite(str(frame), np.zeros((90, 160, 3), np.uint8))
     client = FakeClient(["{}", json.dumps(output(), ensure_ascii=False)])
 
     coach(client).evaluate(package(), ["AIM-02"], frame_paths=[frame])
@@ -635,3 +638,25 @@ def test_repair_positions_follow_the_output_after_local_binding() -> None:
     assert repair["validation_error"].startswith("evaluations[1]（PEEK-04）")
     previous = json.loads(repair["previous_output"])
     assert previous["evaluations"][1]["primary_rule_id"] == "PEEK-04"
+
+
+def test_images_are_sent_as_copies_without_names(tmp_path: Path) -> None:
+    source = (
+        Path(__file__).resolve().parents[2]
+        / "ValorantData/valorant_e2e_validation_pack_v3/assets/reference_frames"
+        / "r2_death_ui_148.000s.jpg"
+    ).read_bytes()
+    frame, broken = tmp_path / "evidence.jpg", tmp_path / "broken.jpg"
+    frame.write_bytes(source)
+    broken.write_bytes(b"not an image")
+    client = FakeClient([json.dumps(output(), ensure_ascii=False)])
+
+    coach(client).evaluate(package(), ["AIM-02"], frame_paths=[broken, frame])
+
+    content = client.responses.calls[0]["input"][0]["content"]
+    images = [item["image_url"] for item in content if item["type"] == "input_image"]
+    assert images == [data_url(copy) for copy in remote_images([source])]
+    assert images != [data_url(source)]
+    assert frame.read_bytes() == source  # the evidence on disk keeps its names
+    notes = json.loads(content[0]["text"])["requirements"]["input_notes"]
+    assert IMAGE_PRIVACY_NOTE in notes
