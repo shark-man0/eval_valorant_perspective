@@ -360,6 +360,31 @@ class VideoService:
         with timing_stage("metadata_open"):
             return self._probe(path, cancel_event=cancel_event)
 
+    def _ffprobe_json(self, command: list[str], cancel_event: Event | None) -> dict[str, Any]:
+        """Run ffprobe and read its JSON, once more if a successful run left no JSON.
+
+        That was seen once, on a Windows runner, for a file that reads normally. The cause
+        is unknown, so what the run left is logged. A failure that ffprobe reports is final.
+        """
+        for attempt in (1, 2):
+            completed = _run_cancellable_process(command, self.timeout_sec, cancel_event)
+            if completed.returncode != 0:
+                detail = (completed.stderr or "").strip()[-1200:]
+                raise VideoProbeError(f"ffprobeで動画を読み取れません: {detail}")
+            try:
+                payload = json.loads(completed.stdout)
+            except json.JSONDecodeError:
+                payload = None
+            if isinstance(payload, dict):
+                return payload
+            LOGGER.warning(
+                "ffprobe succeeded without JSON (attempt %d of 2): %d characters, "
+                "starting %r; stderr %r",
+                attempt, len(completed.stdout), completed.stdout[:80],
+                (completed.stderr or "")[-300:],
+            )
+        raise VideoProbeError("ffprobeの出力を読み取れません（2回試しました）")
+
     def _probe(self, path: Path, *, cancel_event: Event | None = None) -> VideoMetadata:
         video_path = self._require_video(path)
         command = [
@@ -378,16 +403,12 @@ class VideoService:
             str(video_path),
         ]
         try:
-            completed = _run_cancellable_process(command, self.timeout_sec, cancel_event)
-            if completed.returncode != 0:
-                detail = (completed.stderr or "").strip()[-1200:]
-                raise VideoProbeError(f"ffprobeで動画を読み取れません: {detail}")
-            payload = json.loads(completed.stdout)
+            payload = self._ffprobe_json(command, cancel_event)
         except _ProcessCancelled as exc:
             raise VideoCancelled("ffprobeがキャンセルされました") from exc
         except subprocess.TimeoutExpired as exc:
             raise VideoProbeError("ffprobeがタイムアウトしました") from exc
-        except (OSError, json.JSONDecodeError) as exc:
+        except OSError as exc:
             raise VideoProbeError(
                 f"ffprobeを実行できません（{self.ffprobe_path}）: {exc}"
             ) from exc

@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import base64
 import copy
 import hashlib
 import json
 import logging
-import mimetypes
 import queue
 import threading
 import time
@@ -13,6 +11,13 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Protocol, cast
 
+from valorant_ai_coach.ai.image_privacy import (
+    IMAGE_PRIVACY_NOTE,
+    IMAGE_PRIVACY_VERSION,
+    can_hide_names,
+    data_url,
+    remote_images,
+)
 from valorant_ai_coach.ai.payload import PAYLOAD_NOTES, remote_package, remote_rule
 from valorant_ai_coach.rules.temporal_scope import validate_output_scope_payload
 from valorant_ai_coach.schema_validation import (
@@ -72,12 +77,6 @@ class ResultCache(Protocol):
     def get_ai_cache(self, key: str) -> dict[str, Any] | None: ...
 
     def put_ai_cache(self, key: str, value: dict[str, Any]) -> None: ...
-
-
-def _image_part(path: Path) -> dict[str, str]:
-    mime_type = mimetypes.guess_type(path.name)[0] or "image/jpeg"
-    encoded = base64.b64encode(path.read_bytes()).decode("ascii")
-    return {"type": "input_image", "image_url": f"data:{mime_type};base64,{encoded}"}
 
 
 def _response_text(response: Any) -> str:
@@ -228,7 +227,7 @@ class OpenAICoach:
                 "fact_backed_confidence_not_above_weakest_fact": True,
                 "scored_output_must_respect_analysis_scopes": True,
                 "missing_required_context_must_be_unscored": True,
-                "input_notes": list(PAYLOAD_NOTES),
+                "input_notes": [*PAYLOAD_NOTES, *([IMAGE_PRIVACY_NOTE] if paths else [])],
                 "output_rules": list(AI_OUTPUT_RULES),
             },
         }
@@ -238,7 +237,6 @@ class OpenAICoach:
                 "text": json.dumps(prompt_payload, ensure_ascii=False, separators=(",", ":")),
             }
         ]
-        content.extend(_image_part(path) for path in paths)
         cache_key = self._cache_key(
             sent_package,
             sent_rules,
@@ -267,6 +265,13 @@ class OpenAICoach:
                     return validated
                 except (ContractValidationError, KeyError, TypeError, ValueError):
                     LOGGER.warning("AI Coach cache entry is invalid and will be ignored")
+        # The images on disk keep the names; only these copies are sent.
+        content.extend(
+            {"type": "input_image", "image_url": data_url(copy)}
+            for copy in remote_images(
+                [path.read_bytes() for path in paths], lambda: self._check_cancel(cancel_event)
+            )
+        )
         previous_text: str | None = None
         previous_error: str | None = None
         last_error: Exception | None = None
@@ -480,7 +485,8 @@ class OpenAICoach:
     ) -> str:
         digest = hashlib.sha256()
         payload = {
-            "cache_contract": 5,
+            "cache_contract": 7,
+            "image_privacy": [IMAGE_PRIVACY_VERSION, IMAGE_PRIVACY_NOTE],
             "input_notes": PAYLOAD_NOTES,
             "output_rules": AI_OUTPUT_RULES,
             "model": self.model,
@@ -869,6 +875,9 @@ class OpenAICoach:
                 continue
             if candidate.suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp"}:
                 LOGGER.warning("未対応の画像形式を除外します: %s", candidate)
+                continue
+            if not can_hide_names(candidate.read_bytes()):
+                LOGGER.warning("名前を隠せない画像を除外します: %s", candidate)
                 continue
             resolved.append((index, candidate))
             if len(resolved) >= self.max_images:

@@ -79,6 +79,59 @@ def test_video_metadata_old_positional_constructor_remains_compatible(tmp_path: 
     assert metadata.audio_tracks == ()
 
 
+def _probe_with_outputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outputs: list[tuple[int, str]]
+) -> tuple[VideoService, Path, list[int]]:
+    source = tmp_path / "match.mp4"
+    source.write_bytes(b"video")
+    runs: list[int] = []
+
+    def fake_run(_command: list[str], _timeout: float, _cancel: Event | None) -> Any:
+        code, stdout = outputs[len(runs)]
+        runs.append(code)
+        return SimpleNamespace(returncode=code, stdout=stdout, stderr="detail")
+
+    monkeypatch.setattr("valorant_ai_coach.video.service._run_cancellable_process", fake_run)
+    return VideoService(), source, runs
+
+
+@pytest.mark.parametrize("unreadable", ["", "not json", "null"])
+def test_a_successful_ffprobe_without_json_is_run_once_more(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    unreadable: str,
+) -> None:
+    good = json.dumps({
+        "format": {"start_time": "3.0", "duration": "15.0", "size": "5"},
+        "streams": [{"codec_type": "video", "codec_name": "h264", "width": 160, "height": 90}],
+    })
+    service, source, runs = _probe_with_outputs(
+        tmp_path, monkeypatch, [(0, unreadable), (0, good)]
+    )
+    assert service.probe(source).container_start_sec == 3.0
+    assert len(runs) == 2
+    assert f"{len(unreadable)} characters, starting {unreadable!r}" in caplog.text
+
+
+def test_ffprobe_that_never_gives_json_stops_after_two_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, source, runs = _probe_with_outputs(tmp_path, monkeypatch, [(0, ""), (0, "")])
+    with pytest.raises(VideoProbeError, match="2回試しました"):
+        service.probe(source)
+    assert len(runs) == 2
+
+
+def test_a_failure_that_ffprobe_reports_is_not_run_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, source, runs = _probe_with_outputs(tmp_path, monkeypatch, [(1, "")])
+    with pytest.raises(VideoProbeError, match="読み取れません: detail"):
+        service.probe(source)
+    assert len(runs) == 1
+
+
 def test_probe_requires_existing_supported_video(tmp_path: Path) -> None:
     service = VideoService()
     with pytest.raises(VideoProbeError, match="見つかりません"):
