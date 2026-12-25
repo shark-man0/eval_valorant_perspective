@@ -130,10 +130,7 @@ def run_request(request: dict[str, Any], progress: Callable[[str, float], None])
     )
     from valorant_ai_coach.facts.timeline_promotion import PromotionPolicy, TimelinePromoter
     from valorant_ai_coach.knowledge import second_features
-    from valorant_ai_coach.knowledge.magazine_frames import (
-        first_shot_windows,
-        read_magazine_frames,
-    )
+    from valorant_ai_coach.knowledge.magazine_frames import fight_windows, read_magazine_frames
     from valorant_ai_coach.temporal import independent_evaluation
     from valorant_ai_coach.temporal.lean_bundle import load_lean_bundle
     from valorant_ai_coach.temporal.replay import (
@@ -222,8 +219,8 @@ def run_request(request: dict[str, Any], progress: Callable[[str, float], None])
         )
 
     prepared = prepare(None)
-    windows = first_shot_windows(prepared.packages)
-    if windows:  # now that the fights are known, place their first shots on the frame
+    windows = fight_windows(prepared.packages)
+    if windows:  # now that the fights are known, read them frame by frame
         prepared = prepare(read_magazine_frames(
             video, windows, time_base=Fraction(TIME_BASE), cache=cache, ffmpeg=ffmpeg,
             workers=default_workers()))
