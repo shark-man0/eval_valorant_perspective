@@ -39,8 +39,10 @@ class SettingsDialog(QDialog):
         self.setMinimumWidth(650)
 
         privacy = QLabel(
-            "実APIモードでは、候補ルールの判定に必要なフレーム画像・イベント・Factのみを"
-            "OpenAI APIへ送信します。元動画全体は送信しません。"
+            "実APIモードでは、候補ルールの判定に必要なゲーム画面の画像・イベント・Factのみを"
+            "OpenAI APIへ送信します。元動画全体は送信しません。\n"
+            "画像に写ったプレイヤー名やチャットは、送信前に隠します。ただし、一部が残ることが"
+            "あります。候補画像をVision APIへ送信する場合も同じです。"
         )
         privacy.setWordWrap(True)
         privacy.setObjectName("privacyNotice")
