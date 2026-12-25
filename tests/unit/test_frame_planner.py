@@ -76,6 +76,12 @@ def test_images_sit_just_before_a_first_shot_whose_frame_is_known() -> None:
     assert 254.137 not in coarse and 254.0 in coarse
 
 
+def test_a_shot_somewhere_in_a_gap_gets_images_at_both_ends() -> None:
+    shot = {"type": "shot", "time_sec": 251.0,
+            "attributes": {"first_shot": True, "time_uncertain_sec": [250.0, 258.0]}}
+    assert {250.5, 258.0}.issubset(_plan([shot], _candidate("MOV-02", "micro", "shot")))
+
+
 def test_images_show_the_open_shop_of_the_last_purchase() -> None:
     buy = {"type": "buy_phase", "time_sec": 209.0, "attributes": {
         "last_buy_sec": 238.0,

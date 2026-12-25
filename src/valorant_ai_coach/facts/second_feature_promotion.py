@@ -53,6 +53,8 @@ from valorant_ai_coach.resources import resource_path
 from valorant_ai_coach.rules.development_readiness import FEED_REPEAT_SEC, FeedKill, Observation
 from valorant_ai_coach.rules.engagement_motion import MotionFrame, first_shot_frame
 from valorant_ai_coach.rules.second_series import (
+    MAX_READ_GAP_SEC,
+    AmmoEvent,
     SecondRecord,
     WeaponLimits,
     ammo_events,
@@ -111,6 +113,10 @@ class FeedArrival:
     # bottom, so of two entries first read together the upper one came first.
     row: int = 0
     weapon_px: int | None = None  # the new entry's weapon icon width
+    # Of a killer highlight: the frame was read in the entry's first read and again
+    # later; and it was read in the same row shortly before (an older entry read again).
+    framed_steadily: bool = False
+    framed_before: bool = False
 
 
 _OTHER_TEAM = {"ally": "enemy", "enemy": "ally"}
@@ -122,6 +128,16 @@ FEED_ENTRY_SEC = 5.05
 # An entry slides in and its weapon icon is drawn last: once the icon is read, the entry
 # is at least this old.
 _ENTRY_DRAWN_SEC = 0.1
+# The recorder's frame in the same row within this time belongs to one entry, which
+# single reads lost in between.
+_SAME_FRAME_SEC = 4.5
+# The feed may be unread for seconds after an elimination: a frame that fits no drop
+# within the feed delay may belong to an enemy drop this long before it.
+_LATE_FRAME_SEC = 6.0
+# How long before its entry's first read a kill without a top-bar drop may lie.
+_FRAME_ONLY_KILL_SEC = 4
+# The recorder's reading just before a second whose keyframe already shows another HUD.
+_LAST_OWN_READING_SEC = 3
 
 
 @dataclass(slots=True)
@@ -131,7 +147,7 @@ class _FeedEntry:
     sec: float  # the read it first appears in, and its row there
     row: int
     drawn: bool = False  # the weapon icon was already there in that read
-    own_killer: bool = False  # the local player's frame was read in any of them
+    own_killer: int = 0  # the reads that showed the local player's frame
     own_victim: bool = False
 
     def age(self, sec: float) -> float:
@@ -172,7 +188,7 @@ def _follow_entries(series: Sequence[Observation], team: str, entry_sec: float,
         for entry, row in zip(reversed(shown), reversed(rows), strict=False):
             kill = obs.feed[row]
             if kill.recorder_killer != kill.recorder_victim:
-                entry.own_killer |= kill.recorder_killer
+                entry.own_killer += kill.recorder_killer
                 # No teammate's kill has the recorder as its victim.
                 entry.own_victim |= kill.recorder_victim and team == "enemy"
     return entries
@@ -225,19 +241,32 @@ def feed_arrivals(
         feed = reads[index[sec]].feed
         return None if feed is None else feed[row].weapon_px
 
+    def framed_before(entry: _FeedEntry) -> bool:
+        return any(
+            entry.row < len(obs.feed or ()) and (obs.feed or ())[entry.row].recorder_killer
+            for obs in reads if entry.sec - _SAME_FRAME_SEC <= obs.sec < entry.sec
+        )
+
+    def framed_steadily(entry: _FeedEntry) -> bool:
+        feed = reads[index[entry.sec]].feed
+        return entry.own_killer > 1 and feed is not None and feed[entry.row].recorder_killer
+
     out = []
     for team, entry in followed:
-        own = entry.own_killer or entry.own_victim
+        own_killer = entry.own_killer > 0
+        own = own_killer or entry.own_victim
         out.append(FeedArrival(
             entry.sec, "elimination", team, _OTHER_TEAM[team],
             unframed=not own and unframed(entry.sec, team, entry.row), row=entry.row,
             weapon_px=weapon(entry.sec, entry.row)))
-        if entry.own_killer != entry.own_victim:
+        if own_killer != entry.own_victim:
             out.append(FeedArrival(
                 entry.sec, "highlight", "enemy" if entry.own_victim else "ally",
                 "ally" if entry.own_victim else "enemy",
-                recorder_killer=entry.own_killer, recorder_victim=entry.own_victim,
-                row=entry.row))
+                recorder_killer=own_killer, recorder_victim=entry.own_victim,
+                row=entry.row,
+                framed_steadily=framed_steadily(entry),
+                framed_before=own_killer and framed_before(entry)))
     return sorted(out, key=lambda a: (a.sec, a.kind, a.row))
 
 
@@ -1103,6 +1132,29 @@ class SecondFeaturePromoter:
             )
             return x.sec != y.sec or (told_apart and x.row != y.row)
 
+        # Kills only the feed shows: the enemy was revived before the lower count was read.
+        frame_only = [
+            i for i in range(len(feed_new))
+            if i not in highlighted.values()
+            and item.start.time_sec <= (own := feed_new[i]).sec <= item.end.time_sec
+            and own.kind == "highlight" and own.recorder_killer
+            and own.framed_steadily and not own.framed_before
+            and self._recorder_live(view, int(own.sec), int(own.sec))
+        ]
+
+        def beside_frame_only(low: int, high: int, arrival: int | None) -> bool:
+            """A kill without a drop lies within the bracket, and the feed does not
+            say which came first."""
+            for i in frame_only:
+                own, second = feed_new[i], int(feed_new[i].sec)
+                if not (low < second and second - _FRAME_ONLY_KILL_SEC < high):
+                    continue
+                if arrival is None or (
+                    (feed_new[arrival].sec, feed_new[arrival].row) == (own.sec, own.row)
+                ):
+                    return True
+            return False
+
         def resolved(unit: tuple[int, int], others: Sequence[tuple[int, int]]) -> bool:
             return all(ordered(unit, other) for other in others)
 
@@ -1204,6 +1256,7 @@ class SecondFeaturePromoter:
             others = overlapping(index)
             ambiguous = bool(others) and not resolved(unit, others)
             arrival = assigned.get(unit)
+            ambiguous = ambiguous or beside_frame_only(low, high, arrival)
             entry = None if arrival is None else feed_new[arrival]
             mark = highlighted.get(unit)
             actor = "enemy" if team == "ally" else "unknown"
@@ -1254,6 +1307,34 @@ class SecondFeaturePromoter:
             report.counts["kill_events"] += 1
             if actor == "player":
                 report.counts["kills_by_recorder"] += 1
+        for i in frame_only:
+            own, second = feed_new[i], int(feed_new[i].sec)
+            bracket = [second - _FRAME_ONLY_KILL_SEC, second]
+            event = TimelinePromoter._event(
+                "kill", item.round_no, second, actor="player",
+                confidence=self.policy.kill_confidence,
+                attributes={
+                    "victim_team": "enemy",
+                    "drop_bracket_sec": bracket,
+                    "order_ambiguous": any(
+                        drops[unit[0]][0] < second and bracket[0] < drops[unit[0]][1]
+                        and beside_frame_only(
+                            drops[unit[0]][0], drops[unit[0]][1], assigned.get(unit))
+                        for unit in units
+                    ),
+                    "feed_sec": own.sec,
+                    "feed_row": own.row,
+                    "kill_feed_killer_team": "ally",
+                    "producer": PRODUCER,
+                    "promotion_rule": "own_kill_feed_entry_without_top_bar_drop",
+                    "evidence_provenance": {"elimination_coverage": coverage_kind},
+                },
+                evidence_refs=tuple(r for r in (self._feed_refs.get(i),) if r),
+            )
+            event["event_id"] = f"{event['event_id']}-enemy-feed-{own.row}"
+            item.events.append(event)
+            for name in ("kill_events", "kills_by_recorder", "kills_without_top_bar_drop"):
+                report.counts[name] += 1
         stats["enemy_weapon_px"] = [
             px for arrival in assigned.values()
             if feed_new[arrival].killer_team == "enemy"
@@ -1275,7 +1356,9 @@ class SecondFeaturePromoter:
         Highlight arrivals (the recorder as victim or as killer) go first, the pair
         closest in time first: a highlight says whose elimination it is, so with two
         drops within the feed delay it must not go to the earlier one because that
-        comes first. Its elimination takes the very entry that carries the highlight,
+        comes first. A killer highlight that fits no drop within the feed delay goes to
+        the nearest enemy drop up to ``_LATE_FRAME_SEC`` before it that has no named
+        killer. A highlighted elimination takes the very entry that carries the highlight,
         so the order of the recorder's elimination is that entry's and not a
         teammate's. The others are taken in time order and each takes the earliest
         unused entry whose victim team is the dropping team, within the feed delay of
@@ -1333,17 +1416,39 @@ class SecondFeaturePromoter:
                     used.add(i)
             return out
 
+        def assign_entries() -> dict[tuple[int, int], int]:
+            """The entries: of a highlighted elimination the marked one, then the rest."""
+            marked = {
+                unit: entries[place] for unit, i in highlighted.items()
+                if (place := (feed_new[i].sec, feed_new[i].row)) in entries
+            }
+            used.clear()
+            used.update(highlighted.values(), marked.values())
+            return assign("elimination", marked)
+
         highlighted = assign_nearest("highlight")
         entries = {
             (feed_new[i].sec, feed_new[i].row): i
             for i in in_round if feed_new[i].kind == "elimination"
         }
-        marked = {
-            unit: entries[place] for unit, i in highlighted.items()
-            if (place := (feed_new[i].sec, feed_new[i].row)) in entries
-        }
-        used.update(marked.values())
-        assigned = assign("elimination", marked)
+        assigned = assign_entries()
+        for i in in_round:
+            late = feed_new[i]
+            if i in used or not late.recorder_killer or late.framed_before:
+                continue
+            # The feed was not read just after this kill: its elimination is the nearest
+            # enemy drop before it that names no killer.
+            before = [
+                unit for unit in ordered
+                if drops[unit[0]][2] == "enemy" and unit not in highlighted
+                and drops[unit[0]][1] >= late.sec - _LATE_FRAME_SEC
+                and drops[unit[0]][0] <= late.sec
+                and not (unit in assigned and feed_new[assigned[unit]].unframed)
+            ]
+            if before:
+                highlighted[max(before, key=lambda u: (drops[u[0]][1], u))] = i
+                report.counts["feed_highlights_assigned_late"] += 1
+                assigned = assign_entries()
         inside = [i for i in in_round if feed_new[i].sec <= item.end.time_sec]
         phantom = [i for i in inside if i not in used]
         eliminations = [i for i in inside if feed_new[i].kind == "elimination"]
@@ -1456,6 +1561,30 @@ class SecondFeaturePromoter:
         after = self._ammo_by_second.get(second + 1)
         return after is None or after[1] != reserve or after[0] <= magazine
 
+    def _fired_before_other_hud(
+        self, reading: tuple[int, int | None, str] | None,
+        records: Sequence[SecondRecord], owned: Sequence[bool], limits: WeaponLimits,
+    ) -> bool:
+        """The recorder's last reading of a life, taken before the view changed.
+
+        The timeline samples a second before its keyframe does. When the recorder dies
+        in between, the sample shows the recorder's own live view and the keyframe a
+        teammate's. The sample counts only when it proves itself the recorder's: fewer
+        rounds than the reading just before, with the same reserve.
+        """
+        if reading is None or reading[1] is None:
+            return False
+        for index in range(len(records) - 1, len(records) - 1 - _LAST_OWN_READING_SEC, -1):
+            if index < 0 or not owned[index]:
+                return False
+            magazine = records[index].magazine
+            if magazine is not None:
+                return (
+                    0 < magazine - reading[0] <= limits.max_fire_rate * (len(records) - index) + 1
+                    and self._nearest_reserve(records, index, -1) == reading[1]
+                )
+        return False
+
     def _weapon_at(self, row: SecondView | None) -> str | None:
         if row is None:
             return None
@@ -1488,17 +1617,22 @@ class SecondFeaturePromoter:
 
         Readings are paired only inside the confirmed Round, in the recorder's own
         observed live view (and, where the HUD agent was read, the recorder's own
-        HUD), at most ``MAX_READ_GAP_SEC`` apart. ``classify_ammo_change`` separates
-        a shot (magazine down, reserve unchanged) from a reload or a weapon switch
-        (reserve changed), so neither becomes a shot. The first shot of the Round or
-        after ``shot_pause_sec`` without one is ``first_shot``; the 60 fps engagement
-        frames, where read, place it to the frame (``first_shot_frame_sec``).
+        HUD). Readings more than ``MAX_READ_GAP_SEC`` apart show a shot only when the
+        reserve was read on both sides and is the same; unless the recorder's kill
+        dates it, ``time_uncertain_sec`` gives the interval it lies in.
+        ``classify_ammo_change`` separates a shot (magazine down, reserve unchanged)
+        from a reload or a weapon switch (reserve changed), so neither becomes a shot.
+        The first shot of the Round or after ``shot_pause_sec`` without one is
+        ``first_shot``; the 60 fps engagement frames, where read, place it to the frame
+        (``first_shot_frame_sec``).
         """
         assert item.start is not None and item.end is not None
         records: list[SecondRecord] = []
         owned: list[bool] = []
         refs: list[str] = []
         sources: list[str] = []
+        last_own_seconds: set[int] = set()
+        limits = WeaponLimits.from_knowledge(self.knowledge.weapons)
         for second in range(item.start.time_sec, item.end.time_sec + 1):
             row = view.row(second)
             obs = by_second.get(second)
@@ -1511,6 +1645,12 @@ class SecondFeaturePromoter:
                 # recorder's own HUD read on the second's keyframe confirms it.
                 own = True
                 report.counts["ammo_seconds_confirmed_by_own_hud"] += 1
+            last_own = not own and self._own_live(row) and self._fired_before_other_hud(
+                self._ammo_reading(row), records, owned, limits)
+            if last_own:
+                own = True
+                last_own_seconds.add(second)
+                report.counts["ammo_seconds_before_other_hud"] += 1
             capacity = self._magazine_size(view, second) if own else None
             reading = self._ammo_reading(row) if own else None
             source = "timeline"
@@ -1538,17 +1678,33 @@ class SecondFeaturePromoter:
             ))
             owned.append(own)
             refs.append("" if reading is None else reading[2])
-        limits = WeaponLimits.from_knowledge(self.knowledge.weapons)
-        changes = ammo_events(records, owned, limits)
-        kinds = Counter(change.kind for change in changes)
+        changes = ammo_events(records, owned, limits, max_gap_sec=math.inf)
+
+        def unread_sec(change: AmmoEvent) -> float:
+            return change.sec - records[change.previous_index].observation.sec
+
+        kinds = Counter(c.kind for c in changes if unread_sec(c) <= MAX_READ_GAP_SEC)
         stats["ammo_changes"] = dict(sorted(kinds.items()))
         for kind in ("reload", "weapon_switch", "misread", "rise_unexplained"):
             report.counts[f"ammo_{kind}"] += kinds.get(kind, 0)
         last: float | None = None
         shots = 0
         start = item.start.time_sec
+        own_kills = sorted(
+            int(e["time_sec"]) for e in item.events
+            if e["type"] == "kill" and e["actor"] == "player"
+        )
         for change in changes:
             if change.kind != "shot":
+                continue
+            gap = unread_sec(change) > MAX_READ_GAP_SEC
+            if gap and (
+                self._nearest_reserve(records, change.previous_index, -1) is None
+                or self._nearest_reserve(records, change.index, 1) is None
+            ):
+                # Over a long gap a drop is a shot only when the reserve proves that
+                # it is the same weapon, not reloaded.
+                report.rejected["shot_gap_reserve_unread"] += 1
                 continue
             before = records[change.previous_index].observation.sec
             held = self._weapon_or_reserve_changed(
@@ -1560,9 +1716,19 @@ class SecondFeaturePromoter:
                 # reading on each side shows the switch.
                 report.rejected[held] += 1
                 continue
-            first = last is None or change.sec - last > self.policy.shot_pause_sec
-            last = change.sec
-            second = int(change.sec)
+            when, dated = change.sec, True
+            if gap:
+                # The magazine is hidden while another item is held, so the shots lie
+                # anywhere in the gap; a kill of the recorder in it dates them.
+                kill = next((
+                    k for k in own_kills if before <= k <= change.sec + 1 and k != last
+                ), None)
+                dated = kill is not None
+                when = min(float(kill), change.sec) if kill is not None else before + 1.0
+                report.counts["shots_over_unread_gap"] += 1
+            first = last is None or when - last > self.policy.shot_pause_sec
+            last = when
+            second = int(when)
             attributes: dict[str, Any] = {
                 "first_shot": first,
                 "rounds_fired": change.before - change.after,
@@ -1574,6 +1740,12 @@ class SecondFeaturePromoter:
             }
             if change.reserve_before is not None and change.reserve_after is not None:
                 attributes["reserve"] = [change.reserve_before, change.reserve_after]
+            if gap:
+                attributes["promotion_rule"] = "magazine_drop_over_unread_gap_same_reserve"
+            if not dated:
+                attributes["time_uncertain_sec"] = [before, change.sec]
+            if second in last_own_seconds:
+                attributes["last_own_view_second"] = True
             weapon = self._weapon_at(view.row(second))
             if weapon is not None:
                 attributes["weapon"] = weapon
@@ -1590,6 +1762,9 @@ class SecondFeaturePromoter:
                 frame = first_shot_frame(self._motion, before, upper)
                 if frame is not None:
                     attributes["first_shot_frame_sec"] = round(frame, 4)
+                    if gap:
+                        attributes.pop("time_uncertain_sec", None)
+                        last = float(second := int(frame))
                     report.counts["first_shots_frame_located"] += 1
             pair = [sources[change.previous_index], sources[change.index]]
             attributes["ammo_sources"] = pair
@@ -1624,6 +1799,9 @@ class SecondFeaturePromoter:
             if not attributes.get("first_shot"):
                 continue
             when = float(attributes.get("first_shot_frame_sec", shot["time_sec"]))
+            unsure = {
+                key: attributes[key] for key in ("time_uncertain_sec",) if key in attributes
+            }
             event = TimelinePromoter._event(
                 "engagement_start", item.round_no, int(shot["time_sec"]), actor="player",
                 confidence=float(shot["confidence"]),
@@ -1636,6 +1814,7 @@ class SecondFeaturePromoter:
                     ],
                     "first_shot_event_id": shot["event_id"],
                     "start_sec": when,
+                    **unsure,
                     "producer": PRODUCER,
                     "promotion_rule": "first_shot_in_own_live_view",
                     "evidence_provenance": {"derived_from": [shot["event_id"]]},
@@ -1859,6 +2038,25 @@ class SecondFeaturePromoter:
             return trace, "utility_hold_too_few_readings"
         return trace, None
 
+    @staticmethod
+    def _nearest_reserve(
+        records: Sequence[SecondRecord], index: int, step: int
+    ) -> int | None:
+        """The reserve read at ``index`` or up to 3 s on the ``step`` side of it,
+        stopping where the magazine rises (a reload)."""
+        magazine = records[index].magazine
+        for position in range(index, index + 4 * step, step):
+            if not 0 <= position < len(records):
+                break
+            record = records[position]
+            if record.magazine is not None and magazine is not None:
+                if (record.magazine - magazine) * step > 0:
+                    break
+                magazine = record.magazine
+            if record.reserve is not None:
+                return int(record.reserve)
+        return None
+
     def _weapon_or_reserve_changed(
         self, view: TimelineView, records: Sequence[SecondRecord], start: int,
         before: int, after: int,
@@ -1878,24 +2076,11 @@ class SecondFeaturePromoter:
                         return name
             return None
 
-        def reserve(index: int, step: int) -> int | None:
-            magazine = records[index].magazine
-            for position in range(index, index + 4 * step, step):
-                if not 0 <= position < len(records):
-                    break
-                record = records[position]
-                if record.magazine is not None and magazine is not None:
-                    if (record.magazine - magazine) * step > 0:
-                        break
-                    magazine = record.magazine
-                if record.reserve is not None:
-                    return int(record.reserve)
-            return None
-
         w_before, w_after = weapon((before, before - 1)), weapon((after, after + 1))
         if w_before is not None and w_after is not None and w_before != w_after:
             return "shot_weapon_changed"
-        r_before, r_after = reserve(before, -1), reserve(after, 1)
+        r_before = self._nearest_reserve(records, before, -1)
+        r_after = self._nearest_reserve(records, after, 1)
         if r_before is not None and r_after is not None and r_before != r_after:
             return "shot_reserve_changed"
         return None
@@ -2232,6 +2417,8 @@ def _event_order(event: Mapping[str, Any]) -> tuple[float, float, int, int]:
     when = float(provenance.get("elimination_sec", event["time_sec"]))
     feed = provenance.get("feed_sec", attributes.get("feed_sec"))
     row = int(provenance.get("feed_row", attributes.get("feed_row", 0)))
+    if attributes.get("last_own_view_second"):
+        return when, -math.inf, 0, 1  # fired before the death read in that second
     if (after := provenance.get("ordered_after")) is not None:
         feed, row = after["feed_sec"], int(after["feed_row"])
         return when, float(feed) if feed is not None else math.inf, row, 4

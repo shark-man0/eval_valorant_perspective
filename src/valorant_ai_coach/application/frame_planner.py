@@ -207,6 +207,10 @@ class FramePlanner:
         if event["type"] == "shot" and attributes.get("first_shot_frame_sec") is not None:
             shot = float(attributes["first_shot_frame_sec"])
             return tuple(shot + offset for offset in _FIRST_SHOT_OFFSETS)
+        if event["type"] == "shot" and attributes.get("time_uncertain_sec"):
+            # Fired just after the magazine was last read, or just before it is read again.
+            low, high = (float(value) for value in attributes["time_uncertain_sec"])
+            return (low + 0.5, high)
         if event["type"] == "shot" and attributes.get("first_shot") is True:
             return tuple(time_sec + offset for offset in _FIRST_SHOT_SECOND_OFFSETS)
         if event["type"] == "player_death":
