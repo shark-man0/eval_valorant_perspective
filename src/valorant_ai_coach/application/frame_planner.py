@@ -20,7 +20,7 @@ class PlannedFrame:
 _FIRST_SHOT_OFFSETS = (-0.03, -0.25, 0.6, -0.12, -0.4, 1.2, 0.1)  # the stop, then the fight
 _FIRST_SHOT_TELLING = 3  # how many of these no other image may replace
 _FIRST_SHOT_SECOND_OFFSETS = (0.0, -1.0)  # its frame is unknown
-_DEATH_OFFSETS = (-0.6, -2.0, -1.2, 0.0)
+_DEATH_OFFSETS = (-0.6, -0.2, -2.0, 0.0)  # the killer may show only just before it
 _BUY_END_OFFSETS = (-6.0, -2.0)
 _AFTER_SMOKE_OFFSETS = (1.5, 0.3, 4.5, 3.0)  # the smoke, and who moves behind it
 _AFTER_OWN_KILL_OFFSETS = (3.0, 1.5, 5.0)  # whether the player falls back

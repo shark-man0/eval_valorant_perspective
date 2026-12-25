@@ -161,7 +161,7 @@ def test_many_moments_share_the_budget() -> None:
         _candidate("MOV-02", "micro", "shot"), _candidate("UTL-01", "local", "player_death"),
     )
     assert len(times) <= 22
-    assert {293.0, 294.4}.issubset(times)
+    assert {294.4, 294.8}.issubset(times)  # who kills the player may show only at the end
     assert all(round(t + 0.47, 3) in times for t in range(210, 290, 10))
 
 
