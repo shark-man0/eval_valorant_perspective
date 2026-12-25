@@ -4,8 +4,8 @@ Game knowledge used: both texts come from a closed vocabulary (the callouts of t
 maps, the 21 weapons) and stand at fixed places. The region name is centred above the
 minimap. The weapon name is right-aligned under its icon in the inventory, in the row
 of its slot, and it is the *base* weapon's name whatever skin is equipped: the skin's
-name is a smaller second line that is not read here. So a region needs no polygon and a
-weapon no table of skins or skin silhouettes.
+name is a smaller line below it (two when it is long) that is not read here. So a region
+needs no polygon and a weapon no table of skins or skin silhouettes.
 
 Each word is compared with a template rendered from an open font
 (``scripts/knowledge/build_label_templates.py``); no private cache is needed. A label is
@@ -36,7 +36,7 @@ from .catalog import DEFAULT_VERSION, KNOWLEDGE_DIR, GameKnowledge, load_game_kn
 
 ImageU8 = NDArray[np.uint8]
 
-READER_VERSION = "hud_labels_v1"
+READER_VERSION = "hud_labels_v2"
 TEMPLATE_SCHEMA = "hud_label_templates_v1"
 LANGUAGE = "ja-JP"
 FRAME_SIZE = (1920, 1080)
@@ -49,7 +49,11 @@ LOCATION_Y = 14
 WORD_GAP = 4.2
 WEAPON_RIGHT_X = 1841.0
 WEAPON_ROWS = {"primary": 872, "sidearm": 788, "melee": 704}
-SHIFT_X, SHIFT_Y = 4, 2  # how far a word may lie from its place (it slides in)
+SHIFT_X, SHIFT_Y = 4, 2  # how far a word may lie from its place
+WEAPON_SHIFT_X = 6  # a weapon just drawn is still sliding in, 5 px to the left
+# A skin name too long for its line wraps and pushes the weapon's name up by 11 px; 7 and
+# 14 px occur while the melee weapon is held (13,379 frames of 31 recordings).
+WEAPON_RISE = 14
 # Strokes are about 2 px wide: a white top-hat of this size keeps them and drops the
 # scene behind the text.
 STROKE_KERNEL = (9, 9)
@@ -60,6 +64,10 @@ STROKE_KERNEL = (9, 9)
 MIN_LOCATION_SCORE = 0.62
 MIN_WEAPON_SCORE = 0.7
 MIN_MARGIN = 0.12
+# Sharp text needs less: "C Site" leads "B Site" by only 0.10 to 0.12 on real frames. Not
+# so blurred text, where "B Lobby" was once taken for "A Lobby" with that lead. "Mid Bend"
+# leads "Mid Vent" by 0.04 to 0.06 and needs the map (31 DEVELOPMENT recordings).
+SHARP_LOCATION_SCORE, SHARP_LOCATION_MARGIN = 0.7, 0.08
 
 
 def template_path(version: str = DEFAULT_VERSION) -> str:
@@ -143,8 +151,10 @@ class _Matches:
         self.words = words
         self._maps: dict[str, NDArray[np.float32]] = {}
 
-    def at(self, text: str, x: float, y: float) -> float:
-        """The best score of the word with its text origin near (x, y)."""
+    def at(self, text: str, x: float, y: float, slide: int = SHIFT_X,
+           rise: int = 0) -> float:
+        """The best score of the word with its text origin near (x, y): up to ``slide``
+        pixels beside it and ``SHIFT_Y`` below or ``rise + SHIFT_Y`` above it."""
         word = self.words[text]
         if text not in self._maps:
             self._maps[text] = np.asarray(cv2.matchTemplate(
@@ -152,13 +162,14 @@ class _Matches:
         scores = self._maps[text]
         column = round(x) + word.offset[0] - self.origin[0]
         row = round(y) + word.offset[1] - self.origin[1]
-        window = scores[max(0, row - SHIFT_Y):max(0, row + SHIFT_Y + 1),
-                        max(0, column - SHIFT_X):max(0, column + SHIFT_X + 1)]
+        window = scores[max(0, row - rise - SHIFT_Y):max(0, row + SHIFT_Y + 1),
+                        max(0, column - slide):max(0, column + slide + 1)]
         return float(window.max()) if window.size else 0.0
 
 
 def _decide(candidates: Mapping[str, tuple[float, ...]],
-            weights: Mapping[str, tuple[float, ...]], min_score: float,
+            weights: Mapping[str, tuple[float, ...]],
+            limits: tuple[tuple[float, float], ...],  # (score, margin), one must be met
             ) -> tuple[str | None, float, float]:
     """(label or None, weakest part, margin) from each label's scores per part.
 
@@ -173,7 +184,7 @@ def _decide(candidates: Mapping[str, tuple[float, ...]],
     weakest = min(candidates[best])
     margin = min((max(a - b for a, b in zip(candidates[best], parts, strict=True))
                   for label, parts in candidates.items() if label != best), default=weakest)
-    accepted = weakest >= min_score and margin >= MIN_MARGIN
+    accepted = any(weakest >= score and margin >= lead for score, lead in limits)
     return best if accepted else None, weakest, margin
 
 
@@ -208,7 +219,9 @@ class LocationLabelReader:
             scores[text] = (matches.at(first, x, LOCATION_Y),
                             matches.at(second, x + a + WORD_GAP, LOCATION_Y))
             weights[text] = (a, b)
-        read, score, margin = _decide(scores, weights, MIN_LOCATION_SCORE)
+        read, score, margin = _decide(
+            scores, weights, ((MIN_LOCATION_SCORE, MIN_MARGIN),
+                              (SHARP_LOCATION_SCORE, SHARP_LOCATION_MARGIN)))
         if read is None:
             return LocationReading(None, None, score, margin)
         in_maps = self.labels[read]
@@ -235,10 +248,10 @@ class WeaponLabelReader:
         its own slot's row, so a sidearm's name in the primary row is not read."""
         matches = _Matches(image, WEAPON_ROI, self.words)
         scores = {text: (matches.at(text, WEAPON_RIGHT_X - self.words[text].advance,
-                                    WEAPON_ROWS[slot]),)
+                                    WEAPON_ROWS[slot], WEAPON_SHIFT_X, WEAPON_RISE),)
                   for text, slot in self.slots.items()}
         read, score, margin = _decide(
-            scores, dict.fromkeys(scores, (1.0,)), MIN_WEAPON_SCORE)
+            scores, dict.fromkeys(scores, (1.0,)), ((MIN_WEAPON_SCORE, MIN_MARGIN),))
         if read is None:
             return WeaponReading(None, None, score, margin)
         return WeaponReading(read, self.names[read], score, margin, self.slots[read])
