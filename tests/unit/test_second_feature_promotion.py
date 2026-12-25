@@ -1076,6 +1076,34 @@ def test_a_drop_over_a_long_unread_gap_is_a_shot_with_the_same_reserve():
         assert _shots(result) == []
 
 
+def test_the_frame_of_a_shot_in_an_unread_gap_lies_before_the_lower_count_was_read():
+    from valorant_ai_coach.rules.engagement_motion import MotionFrame
+
+    def attributes(drop_at: float) -> dict[str, Any]:
+        bundle = _ammo_bundle({90: (25, 50)})
+        frames = [MotionFrame(97.0 + k / 60, 100, 80, 0.1, 0.1, 0.0, 0.0,
+                              25 if 97.0 + k / 60 < drop_at else 24) for k in range(120)]
+        result = promote(bundle)
+        SecondFeaturePromoter().augment(bundle, result, _with_ammo({98: (20, 50)}),
+                                        records_sha256=SHA, motion_frames=frames)
+        return _shots(result)[0]["attributes"] | {"sec": _shots(result)[0]["time_sec"]}
+
+    # The keyframe that shows the lower count was sampled at 98.4: 98.5 is another shot.
+    later = attributes(98.5)
+    assert "first_shot_frame_sec" not in later
+    assert later["time_uncertain_sec"] == [90.0, 98.4]
+    found = attributes(97.5)
+    assert found["first_shot_frame_sec"] == 97.5 and found["sec"] == 97.0
+    assert "time_uncertain_sec" not in found
+
+
+def test_the_keyframe_gives_the_reserve_the_timeline_did_not_read():
+    for reserve, shots in ((50, 1), (30, 0)):
+        result, _ = augment(_ammo_bundle({90: (25, None), 98: (20, 50)}),
+                            _with_ammo({90: (25, reserve)}))
+        assert len(_shots(result)) == shots
+
+
 def test_the_recorders_kill_dates_a_shot_in_an_unread_gap():
     def bar(second: int) -> tuple[int, int]:
         return (5, 4) if 94 <= second < 126 else (5, 5)

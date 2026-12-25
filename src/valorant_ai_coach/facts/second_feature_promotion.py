@@ -1434,7 +1434,7 @@ class SecondFeaturePromoter:
         assigned = assign_entries()
         for i in in_round:
             late = feed_new[i]
-            if i in used or not late.recorder_killer or late.framed_before:
+            if i in used or not late.recorder_killer:
                 continue
             # The feed was not read just after this kill: its elimination is the nearest
             # enemy drop before it that names no killer.
@@ -1631,6 +1631,7 @@ class SecondFeaturePromoter:
         owned: list[bool] = []
         refs: list[str] = []
         sources: list[str] = []
+        read_at: list[float] = []  # when the reading was sampled, as far as known
         last_own_seconds: set[int] = set()
         limits = WeaponLimits.from_knowledge(self.knowledge.weapons)
         for second in range(item.start.time_sec, item.end.time_sec + 1):
@@ -1666,11 +1667,18 @@ class SecondFeaturePromoter:
                     report.counts["ammo_drops_within_second"] += 1
                 reading = (*keyframe, self._refs.get(second, ""))
                 source = "features"
+            elif (
+                reading is not None and reading[1] is None and keyframe is not None
+                and keyframe[0] == reading[0]
+            ):
+                reading = (reading[0], keyframe[1], reading[2])  # the same magazine
             if reading is not None and capacity is not None and reading[0] > capacity:
                 # More rounds than the named weapon holds: the count was misread.
                 report.rejected["ammo_above_magazine_size"] += 1
                 reading = None
             sources.append(source if reading is not None else "")
+            read_at.append(obs.sec if source == "features" and obs is not None
+                           else float(second))
             records.append(SecondRecord(
                 Observation(float(second), True, agent, 1.0, (0.0, 0.0, 0.0, 0.0), None, None),
                 None if reading is None else reading[0], None, 0,
@@ -1743,7 +1751,7 @@ class SecondFeaturePromoter:
             if gap:
                 attributes["promotion_rule"] = "magazine_drop_over_unread_gap_same_reserve"
             if not dated:
-                attributes["time_uncertain_sec"] = [before, change.sec]
+                attributes["time_uncertain_sec"] = [before, round(read_at[change.index], 3)]
             if second in last_own_seconds:
                 attributes["last_own_view_second"] = True
             weapon = self._weapon_at(view.row(second))
@@ -1756,7 +1764,11 @@ class SecondFeaturePromoter:
                 # a switch to spectating may fall inside the second, and the frame
                 # is placed no later than the last own-live sample.
                 upper = change.sec + 1.0
-                if not self._own_live(view.row(second + 1)):
+                if gap:
+                    # A later shot may follow at once: only frames before the lower
+                    # count was read can show this one.
+                    upper = read_at[change.index]
+                elif not self._own_live(view.row(second + 1)):
                     upper = change.sec
                     report.counts["first_shot_frame_window_cut_at_view_boundary"] += 1
                 frame = first_shot_frame(self._motion, before, upper)
