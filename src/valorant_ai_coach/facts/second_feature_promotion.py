@@ -1853,6 +1853,7 @@ class SecondFeaturePromoter:
                         "producer": PRODUCER,
                         "promotion_rule": "magazine_drop_on_frames_before_death",
                         "ammo_sources": ["frames", "frames"],
+                        "feature_ammo_check": "frame_sourced",
                         "evidence_provenance": {"ammo_source": "magazine_read_on_every_frame"},
                     }
                     if first:
