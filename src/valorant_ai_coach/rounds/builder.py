@@ -21,6 +21,9 @@ from valorant_ai_coach.rounds.boundaries import BoundaryObservation
 from valorant_ai_coach.schema_validation import SchemaValidator
 from valorant_ai_coach.video import VideoMetadata
 
+# The confidence that DeterministicRuleEngine.minimum_confidence asks of a Fact.
+CONFIDENT_READING = 0.90
+
 
 class RoundPackageBuildError(ValueError):
     pass
@@ -548,26 +551,22 @@ class RoundPackageBuilder:
             }
             if lifecycle is not None:
                 package["round_lifecycle"] = lifecycle
-            # v3 snapshots have no per-location confidence field. Preserve the
-            # resolver's bound in the existing fact schema before enrichment;
-            # FactBuilder deduplicates these exact key/value/time identities.
-            resolution_by_time = {self._time(item): item for item in zone_resolutions}
+            # A zone Fact carries the confidence of the resolution it was read from, like
+            # every other snapshot field. The package aggregate is a share of the Round,
+            # so it says nothing about one resolution. FactBuilder keeps this Fact.
             for snapshot in package["state_snapshots"]:
-                timestamp = snapshot["time_sec"]
                 zone = snapshot["player_location"]["zone_id"]
-                zone_resolution = resolution_by_time.get(timestamp)
-                if zone is None or zone_resolution is None or zone_resolution["zone_id"] != zone:
+                confidence = snapshot["source_confidence"].get("player_location")
+                if zone is None or confidence is None:
                     continue
                 package["deterministic_facts"].append(
                     DeterministicFact(
                         fact_id=f"MZ{len(package['deterministic_facts']) + 1:04d}",
                         key="zone_id",
                         value=zone,
-                        confidence=min(
-                            zone_resolution["zone_confidence"], quality["visual_confidence"]
-                        ),
+                        confidence=confidence,
                         source="visual",
-                        time_sec=timestamp,
+                        time_sec=snapshot["time_sec"],
                     ).to_dict()
                 )
             self.validator.validate_round_package(package)
@@ -1204,6 +1203,7 @@ class RoundPackageBuilder:
         snapshots: list[dict[str, Any]] = []
         last_key: tuple[Any, ...] | None = None
         last_time = -math.inf
+        strongest: dict[str, float] = {}
         global_times: set[float] = set()
         for observation in observations:
             values = observation.get("values", {})
@@ -1292,10 +1292,24 @@ class RoundPackageBuilder:
                 snapshot.get('score_enemy'),
             )
             timestamp = float(snapshot["time_sec"])
+            source = snapshot["source_confidence"]
             if key != last_key or timestamp - last_time >= 2.0:
                 snapshots.append(snapshot)
                 last_key = key
                 last_time = timestamp
+                strongest = dict(source)
+            elif any(
+                value >= CONFIDENT_READING > strongest.get(field, 0.0)
+                for field, value in source.items()
+            ):
+                # The state is unchanged, but this is its first confident reading. It is
+                # kept as a snapshot of its own time: no confidence moves to another
+                # reading, and the snapshots kept above stay as they are.
+                snapshots.append(snapshot)
+                strongest = {
+                    field: max(value, strongest.get(field, 0.0))
+                    for field, value in source.items()
+                }
         return snapshots
 
     @staticmethod
@@ -1325,6 +1339,17 @@ class RoundPackageBuilder:
                 source[field] = hud
         if snapshot["round_time_remaining_sec"] is not None:
             source["round_time_remaining_sec"] = timer
+        if (
+            observation.get("primary_state") == "live_first_person"
+            and observation["values"].get("player_specific_hud_valid") is True
+        ):
+            # The recorder's own values, under the ownership rule of the HP Facts. HP has a
+            # reserved value-level score, 0 when its reading was not accepted; armor has none.
+            hp = _source_confidence(roi.get("hp_value")) if isinstance(roi, dict) else 0.0
+            if snapshot["hp"] is not None and hp > 0:
+                source["hp"] = hp
+            if snapshot["armor"] is not None and hud > 0:
+                source["armor"] = hud
         return source
 
     @staticmethod

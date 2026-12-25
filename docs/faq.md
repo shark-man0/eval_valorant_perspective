@@ -23,8 +23,8 @@ Mock AIはOpenAI API通信を行わないため、その経路でOpenAI API利�
 ## 動画全体をOpenAIへ送る？
 
 いいえ。元動画全体をuploadする実装ではありません。ただし実AI / Semantic Visionでは
-選択されたframe画像が送信され、そのframe内のplayer name、chat、minimap、overlay等も
-見える可能性があります。詳細は [Privacy / Data Guide](privacy_and_data.md) を参照してください。
+選択されたframe画像が送信されます。名前やチャットは送る直前に隠しますが、背景に重なった
+薄い名前などが残ることがあり、ミニマップなどの画面表示は見えます。詳細は [Privacy / Data Guide](privacy_and_data.md) を参照してください。
 
 ## プレイ動画はどこに保存される？
 

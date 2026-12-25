@@ -6,7 +6,7 @@ This layer observes runtime behavior without changing Analyzer policy. It must n
 
 `src/valorant_ai_coach/logging_setup.py` remains the application logging entrypoint and keeps the existing UTF-8 `RotatingFileHandler`. A `ContextVar`-backed filter adds `run_id`, `match_id`, `round_no`, and `phase` to each record. Context is task/thread safe because no mutable process-global run identifier is used.
 
-Rendered log lines are redacted for API-key/token patterns and user-home paths. Do not log request headers, full prompts, raw API responses, keyring contents, or environment dumps. INFO is for major phase/completion/recoverable outcomes, DEBUG for detail, WARNING for degraded optional facilities, and ERROR/EXCEPTION for execution failures.
+Rendered log lines are redacted for API-key/token patterns and user-home paths. Do not log request headers, full prompts, raw API responses, keyring contents, or environment dumps. INFO is for major phase/completion/recoverable outcomes, DEBUG for detail, WARNING for degraded optional facilities, and ERROR/EXCEPTION for execution failures. DEBUG records of libraries are never written, because the OpenAI client logs whole requests at that level, including the images.
 
 ## Profiling
 

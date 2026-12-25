@@ -129,6 +129,7 @@ function Assert-DistributionContents {
         if (
             $relative -match "(^|/)(tests|\.git|outputs|e2e_reports|ValorantData)(/|$)" -or
             $relative -match "(^|/)\.env($|\.)" -or
+            $relative -match "virtualkeyboard" -or
             $relative -match "\.(mp4|mkv|mov|avi|webm|sqlite|sqlite3|db|db-wal|db-shm|log|key)$"
         ) {
             throw "Forbidden release content detected: $relative"
@@ -209,6 +210,7 @@ try {
         throw "PyInstaller output is missing: $DistExe"
     }
     Copy-Item -Force (Join-Path $Root "docs\windows_distribution.md") (Join-Path $DistDir "README-Windows.md")
+    Copy-Item -Force (Join-Path $DistDir "_internal\THIRD-PARTY-NOTICES.txt") $DistDir
     Assert-DistributionContents $DistDir
     Invoke-PackagedSmoke $DistExe (Join-Path $Root "work\pyinstaller-smoke\localappdata")
 

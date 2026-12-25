@@ -435,3 +435,26 @@ def test_diagnostic_subprocess_does_not_inherit_openai_api_key(
     assert environment_module.tool_version("tool") == "tool 1.0"
     assert "OPENAI_API_KEY" not in captured
     assert captured["SECURITY_TEST_SENTINEL"] == "preserved"
+
+
+def test_library_debug_records_stay_out_of_the_log(tmp_path: Path) -> None:
+    path = configure_logging(tmp_path, level=logging.DEBUG)
+    logging.getLogger("openai._base_client").debug("Request options: PRIVATE-REQUEST")
+    logging.getLogger("httpcore.http11").debug("response headers PRIVATE-HEADER")
+    logging.getLogger("httpx").info("library information")
+    logging.getLogger("valorant_ai_coach.ai.coach").debug("own debug record")
+    text = path.read_text(encoding="utf-8")
+    _close_root_handlers()
+    assert "PRIVATE" not in text
+    assert "library information" in text and "own debug record" in text
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    (r"C:\Users\First Last\Videos\match.mp4 failed", "<path> failed"),
+    (r'{"path": "C:\\Users\\First Last\\v.mp4"}', '{"path": "<path>"}'),
+    (r"D:\My Games\First Last\x.mp4", "<path>/x.mp4"),
+    ("{'Authorization': 'Bearer abcDEF123456'}", "{'Authorization': 'Bearer [redacted]'}"),
+    ('{"api_key": "zzz-123456"}', '{"api_key": "[redacted]"}'),
+])
+def test_redaction_covers_spaces_in_folders_and_quoted_secrets(text: str, expected: str) -> None:
+    assert sanitize_text(text) == expected
