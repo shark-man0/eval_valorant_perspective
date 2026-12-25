@@ -167,6 +167,15 @@ def test_every_weapon_name_is_told_apart_and_only_in_its_own_row(weapon) -> None
             assert read.text == (text if row == slot else None), (text, row, read)
 
 
+@pytest.mark.parametrize(("slide", "rise"), [(0, 7), (0, 11), (0, 14), (5, 0), (5, 11)])
+def test_a_weapon_name_may_be_pushed_up_or_still_sliding_in(weapon, slide, rise) -> None:
+    # A wrapped skin name pushes it up; a weapon just drawn lies further left.
+    for seed, (text, slot) in enumerate(weapon.slots.items()):
+        x = label_reader.WEAPON_RIGHT_X - weapon.words[text].advance - slide
+        y = label_reader.WEAPON_ROWS[slot] - rise
+        assert weapon.read(_printed(weapon, [(text, x, y)], WEAPON_ROI, seed)).text == text
+
+
 def test_one_printed_name_can_mean_two_regions(location) -> None:
     text = "A スロープ"
     a, b = (location.words[part].advance for part in text.split(" "))
