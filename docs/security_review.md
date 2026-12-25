@@ -548,3 +548,19 @@ Security regression coverage added for:
 - prompt-injection trust boundary
 - GUI traceback/private-path suppression
 - POSIX private permissions for settings/log/DB/bundle
+
+## 2026-12-25 の追加の点検
+
+対象は main の `962ddb8`。10月の点検のあとに増えたコードと、公開中の v0.1.0 の配布物を見た。
+
+| 項目 | 重さ | 状態 |
+| --- | --- | --- |
+| 設定ファイル（設定プロファイル、HUD参照画像設定、共通タイムラインの読み取り設定）が、起動するプログラムや読み込む部品を選べた | 中 | 修正。起動できるのは利用者が設定画面で選んだ FFmpeg・FFprobe と Tesseract だけ、読み取り器はアプリに入っているものだけ（`config_trust.py`） |
+| 読み込んだ設定プロファイルが、確認なしで AI への送信を有効にできた | 中 | 修正。読み込み時に送信の設定を取り込まない |
+| 「デバッグログ」を有効にすると、AI へ送る文章と画像がそのままログに残った | 中 | 修正。ライブラリの DEBUG の記録をログに書かない |
+| 空白を含むフォルダー名と、引用符で囲まれた秘密の値が、ログの伏せ字から漏れた | 低 | 修正 |
+
+SEC-09（FFmpeg・FFprobe の場所は利用者を信頼する）の前提は変えていない。変えたのは、
+ほかの人から受け取れるファイルがその場所を決められた点である。
+
+開発用の Map 解析は、利用者が選んだ Python と設定で動く。今回の検査の対象に含まない。

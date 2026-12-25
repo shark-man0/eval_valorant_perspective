@@ -424,6 +424,11 @@ class NonVideoDialog(QDialog):
         if path:
             self.backend.profiles.import_file(Path(path), self.profile_name.text())
             self._refresh_profiles()
+            QMessageBox.information(
+                self, "読み込みました",
+                "FFmpeg・FFprobeの場所と、AIへ送信するかどうかの設定は、安全のため読み込みません。"
+                "このプロファイルを適用しても、今の設定のままです。",
+            )
 
     def _usage_tab(self) -> None:
         page = QWidget()
