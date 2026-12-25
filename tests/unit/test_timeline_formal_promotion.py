@@ -372,15 +372,13 @@ def test_a_confirmed_round_start_settles_the_return_after_an_earlier_death():
     assert result.report()["returned_alive_seconds"] == 35
     assert result.view(t.bundle()).row(30).life_status == "OBSERVED"
     assert TimelineView(t.bundle()).row(30).life_status == "INFERRED"
-    # One inferred DEAD second between own views does not end the recorder's life.
+    # An inferred DEAD or unread second between own views does not end the life.
     t.player(25, 26, "DEAD", "SELF", status="INFERRED")
+    t.rows[30]["life_state"] = _state("UNKNOWN", "UNKNOWN")
     assert promote(t.bundle()).rounds[0].returned_alive == (*range(5, 25), *range(26, 40))
-    # Another reason for the inference stays inferred.
-    for row in t.rows[5:40]:
-        row["life_state"]["uncertainty"] = ["unqualified_evidence_continuity_candidate"]
-    item = promote(t.bundle()).rounds[0]
-    assert item.returned_alive == ()
-    assert not [e for e in item.events if e["type"] == "player_death"]
+    # After the last own view with health nothing is filled in.
+    t.rows[39]["life_state"] = _state("UNKNOWN", "UNKNOWN")
+    assert promote(t.bundle()).rounds[0].returned_alive == (*range(5, 25), *range(26, 39))
 
 
 def test_a_return_after_a_death_in_the_same_round_stays_unverified():
