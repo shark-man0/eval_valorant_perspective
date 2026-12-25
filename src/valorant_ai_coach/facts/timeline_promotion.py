@@ -30,7 +30,7 @@ import json
 import math
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
 from statistics import median
@@ -179,6 +179,9 @@ class SecondView:
     evidence_refs: tuple[str, ...]
     hud: Mapping[str, Sequence[Mapping[str, Any]]]
     event_candidates: tuple[str, ...]
+    # The own HUD with its health was measured, but not when the recorder came back
+    # after an earlier death (``life_status`` is INFERRED for that reason only).
+    return_unverified: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,6 +216,14 @@ def _state(row: Mapping[str, Any], domain: str) -> tuple[str, str]:
     if not isinstance(state, Mapping):
         return "UNKNOWN", "UNKNOWN"
     return str(state.get("value", "UNKNOWN")), str(state.get("status", "UNKNOWN"))
+
+
+def _return_unverified(life: Any) -> bool:
+    return (
+        isinstance(life, Mapping)
+        and (life.get("value"), life.get("status")) == ("ALIVE", "INFERRED")
+        and list(life.get("uncertainty") or ()) == ["return_time_unverified"]
+    )
 
 
 def _round_number(row: Mapping[str, Any]) -> tuple[int | None, tuple[int, ...]]:
@@ -271,6 +282,7 @@ class TimelineView:
                     evidence_refs=tuple(str(r) for r in row.get("evidence_refs", [])),
                     hud=hud,
                     event_candidates=tuple(str(e) for e in row.get("event_candidates", [])),
+                    return_unverified=_return_unverified(row.get("life_state")),
                 )
             )
         self.transitions: list[TransitionView] = []
@@ -322,6 +334,12 @@ class TimelineView:
 
     def row(self, index: int) -> SecondView | None:
         return self.seconds[index] if 0 <= index < len(self.seconds) else None
+
+    def confirm_alive(self, seconds: Iterable[int]) -> None:
+        """Read these seconds' ALIVE as observed (``RoundPromotion.returned_alive``)."""
+        for index in seconds:
+            self.seconds[index] = replace(
+                self.seconds[index], life_status=_OBSERVED, return_unverified=False)
 
 
 def timeline_view_from_replay(replay: Mapping[str, Any]) -> dict[str, Any]:
@@ -453,6 +471,8 @@ class RoundPromotion:
     round_meta: dict[str, Any] = field(default_factory=dict)
     abstentions: Counter[str] = field(default_factory=Counter)
     rejected: Counter[str] = field(default_factory=Counter)
+    # Seconds whose ALIVE the confirmed Round start made certain.
+    returned_alive: tuple[int, ...] = ()
 
     @property
     def confirmed(self) -> bool:
@@ -463,6 +483,13 @@ class RoundPromotion:
 class PromotionResult:
     rounds: tuple[RoundPromotion, ...]
     policy: PromotionPolicy
+
+    def view(self, bundle: Mapping[str, Any]) -> TimelineView:
+        """The bundle's seconds as the promoted Rounds explain them."""
+        view = TimelineView(bundle)
+        for item in self.rounds:
+            view.confirm_alive(item.returned_alive)
+        return view
 
     def report(self) -> dict[str, Any]:
         kinds: Counter[str] = Counter()
@@ -492,6 +519,7 @@ class PromotionResult:
             ).items())),
             "abstentions": dict(sorted(abstentions.items())),
             "rejected_candidates": dict(sorted(rejected.items())),
+            "returned_alive_seconds": sum(len(r.returned_alive) for r in self.rounds),
             "rounds": [
                 {
                     "round_no": r.round_no,
@@ -579,6 +607,7 @@ class TimelinePromoter:
             if item.confirmed:
                 assert item.window is not None and item.start is not None and item.end is not None
                 previous_end = item.window[1]
+                self._confirm_return(view, item)
                 self._emit_boundaries(item)
                 self._promote_buy_phase(view, item)
                 self._promote_deaths(view, item)
@@ -1061,6 +1090,36 @@ class TimelinePromoter:
             item.abstentions["window_conflict"] += 1
             return None
         return start, end
+
+    @staticmethod
+    def _confirm_return(view: TimelineView, item: RoundPromotion) -> None:
+        """Every player is alive when a Round starts, so a confirmed start explains an own
+        view with health whose return after an earlier death was not seen. It holds from
+        the own view that leads into the start until the recorder is first observed dead
+        or spectating (an inferred DEAD second between own views is a misreading); a
+        later return in the same Round would be a revive and stays open."""
+        assert item.window is not None and item.start is not None
+
+        def gone(row: SecondView) -> bool:
+            return (
+                row.life_status == _OBSERVED and row.life_value in {"DEAD", "DOWNED"}
+                or row.camera_status == _OBSERVED and row.camera_value == "SPECTATOR"
+            )
+
+        start = item.start.time_sec
+        seconds: list[int] = []
+        for run in (
+            reversed(view.seconds[item.window[0]:start]), view.seconds[start:item.window[1]],
+        ):
+            for row in run:
+                if gone(row):
+                    break
+                if row.return_unverified and (
+                    row.camera_value, row.camera_status
+                ) == ("SELF", _OBSERVED):
+                    seconds.append(row.index)
+        item.returned_alive = tuple(sorted(seconds))
+        view.confirm_alive(item.returned_alive)
 
     def _emit_boundaries(self, item: RoundPromotion) -> None:
         assert item.start is not None and item.end is not None
@@ -1581,7 +1640,7 @@ def verify_promotion(
     abstained Rounds. These are consistency checks against other readers of the
     same recording, not an independent qualification.
     """
-    view = TimelineView(bundle)
+    view = result.view(bundle)
     counts: dict[str, Counter[str]] = {
         kind: Counter() for kind in ("round_start", "round_end", "round_result", "player_death")
     }

@@ -21,6 +21,8 @@ PR #158 で、共通タイムライン（`development_application_timeline_v1`�
 | `player_death`（本人） | SELF→SPECTATOR の遷移候補。直前10秒以内に本人視点かつ生存の観測がある。さらに、DEAD の観測、共通タイムラインの死亡仮説、または観戦の観測が6秒中3秒以上続き途中で本人視点に戻らないこと、のいずれかで裏付けられる。同じRoundで復帰がなければ2件目は作らない。 |
 | `state_snapshot` | 本人視点かつ生存が観測された秒だけを使う。信頼度0.9以上で値が一致したHUD値だけを採用する。HP 0〜100、アーマー 0〜50、武器名は知識基盤 #96 で解決できたもの、タイマーは戦闘中のみ。スコアは合計が「Round番号−1」と一致する場合だけ採用する。 |
 
+前の Round で倒れたあと、いつ復帰したかを読めていない秒は、共通タイムラインでは生存が INFERRED（`return_time_unverified`）になる。Round の開始が確定していれば全員が生きて始まるので、開始につながる本人視点の秒から、その Round で最初に死亡か観戦が分かる秒の手前までを、観測された生存として扱う（`RoundPromotion.returned_alive`）。同じ Round で倒れたあとの復帰には使わない。
+
 Round の勝敗（`round_meta.round_result`）は、開始前と終了後のスコア表示がそれぞれ1通りに定まり、どちらか一方だけが1増えた場合に限って `win` / `loss` にする。それ以外は `unknown` のままにする。
 
 すべての昇格Eventは `tl-` 接頭辞のIDを持ち、`attributes.qualification = promoted_from_shared_timeline` と、昇格に使った証拠（evidence_refs、共通タイムラインの候補ID、境界幅）を記録する。条件を満たさなかった候補は、理由コードつきで `formal_promotion.abstentions` / `rejected_candidates` に数える。

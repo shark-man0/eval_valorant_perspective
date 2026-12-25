@@ -350,6 +350,57 @@ def test_end_candidate_followed_by_a_purchase_phase_is_confirmed():
     assert item.end is None and item.rejected["round_end_phase_not_corroborated"] == 1
 
 
+def returned(t: Timeline, low: int, high: int) -> None:
+    """The recorder's own HUD is measured, but not when they came back after a death."""
+    t.player(low, high, "ALIVE", "SELF")
+    for row in t.rows[low:high]:
+        row["life_state"].update(status="INFERRED", uncertainty=["return_time_unverified"])
+
+
+def test_a_confirmed_round_start_settles_the_return_after_an_earlier_death():
+    t = Timeline(110)
+    add_round(t, 1, 0, ally=0, enemy=0, won=True)
+    t.hud(20, 60, hp="100")
+    returned(t, 5, 40)
+    t.player(40, 60, "DEAD", "SPECTATOR")
+    t.transition("spectator", 39, 40, "SELF", "SPECTATOR", [1])
+    result = promote(t.bundle())
+    item = result.rounds[0]
+    assert item.returned_alive == tuple(range(5, 40))
+    assert [e["time_sec"] for e in item.events if e["type"] == "player_death"] == [40]
+    assert any(20 <= s["time_sec"] < 40 for s in item.snapshots)
+    assert result.report()["returned_alive_seconds"] == 35
+    assert result.view(t.bundle()).row(30).life_status == "OBSERVED"
+    assert TimelineView(t.bundle()).row(30).life_status == "INFERRED"
+    # One inferred DEAD second between own views does not end the recorder's life.
+    t.player(25, 26, "DEAD", "SELF", status="INFERRED")
+    assert promote(t.bundle()).rounds[0].returned_alive == (*range(5, 25), *range(26, 40))
+    # Another reason for the inference stays inferred.
+    for row in t.rows[5:40]:
+        row["life_state"]["uncertainty"] = ["unqualified_evidence_continuity_candidate"]
+    item = promote(t.bundle()).rounds[0]
+    assert item.returned_alive == ()
+    assert not [e for e in item.events if e["type"] == "player_death"]
+
+
+def test_a_return_after_a_death_in_the_same_round_stays_unverified():
+    t = Timeline(110)
+    add_round(t, 1, 0, ally=0, enemy=0, won=True)
+    t.player(0, 3, "DEAD", "SPECTATOR")
+    returned(t, 3, 30)
+    t.player(30, 40, "DEAD", "SPECTATOR")
+    returned(t, 40, 60)
+    assert promote(t.bundle()).rounds[0].returned_alive == tuple(range(3, 30))
+    # Without a confirmed start nothing says when the recorder came back.
+    t.phase(0, 20, "UNKNOWN", None, status="UNKNOWN")
+    t.events.clear()
+    for row in t.rows:
+        row["event_candidates"] = []
+        row["hud_observations"].pop("timer", None)
+    item = promote(t.bundle()).rounds[0]
+    assert item.start is None and item.returned_alive == ()
+
+
 def test_brief_spectator_view_returning_to_self_is_not_a_death():
     t = Timeline(80)
     add_round(t, 1, 0, ally=0, enemy=0, won=True)
