@@ -165,6 +165,43 @@ def test_an_own_kill_in_the_second_of_the_death_stays_before_it():
     assert sorted(events, key=_event_order) == events
 
 
+def test_the_recorders_death_takes_the_feed_entry_that_names_them():
+    """A teammate falls in the read before; the top bar shows both in one drop."""
+    def bar(second: int) -> tuple[int, int]:
+        if second == 41:
+            return (4, 5)  # read once only: no count of its own
+        return (5, 5) if second < 42 else (3, 5)
+
+    teammate = FeedKill("enemy", "ally", "Jett", False, False)
+    own = FeedKill("enemy", "ally", "Sova", False, True)
+    feature_records = records(140, bar)
+    for second, feed in {41: (teammate,), 42: (teammate, own), 43: (teammate, own)}.items():
+        feature_records[second] = observation(second, bar=bar(second), feed=feed)
+    result, _ = augment(_late_spectator_bundle(), feature_records)
+
+    death = next(e for e in result.rounds[0].events if e["type"] == "player_death")
+    assert death["attributes"]["evidence_provenance"]["feed_sec"] == 42.4
+    fallen = next(e for e in result.rounds[0].events if e["type"] == "kill")
+    assert fallen["attributes"]["feed_sec"] == 41.4
+    assert set(facts_of(result, 1)["first_death_by_player"]) == {False}
+
+
+@pytest.mark.parametrize("own_first", [False, True])
+def test_the_mark_orders_the_death_among_entries_first_read_together(own_first):
+    """The recorder and a teammate fall between two reads: the upper entry came first."""
+    teammate = FeedKill("enemy", "ally", "Jett", False, False)
+    own = FeedKill("enemy", "ally", "Sova", False, True)
+    feed = (own, teammate) if own_first else (teammate, own)
+    feature_records = records(140, lambda s: (5, 5) if s < 42 else (3, 5))
+    for second in (42, 43):
+        feature_records[second] = observation(second, bar=(3, 5), feed=feed)
+    result, _ = augment(_late_spectator_bundle(), feature_records)
+
+    death = next(e for e in result.rounds[0].events if e["type"] == "player_death")
+    assert death["time_sec"] == 42.0  # not the spectator second
+    assert set(facts_of(result, 1)["first_death_by_player"]) == {own_first}
+
+
 def test_a_drop_before_the_last_alive_second_does_not_date_the_death():
     # The drop at 43 is matched (within 4 s), but the recorder is alive at 44.
     result, report = augment(two_rounds_bundle(),
@@ -258,6 +295,42 @@ def test_two_ally_drops_after_the_own_view_ends_are_not_a_recovered_death():
     result, report = augment(t.bundle(), records(80, bar))
     assert not [e for e in result.rounds[0].events if e["type"] == "player_death"]
     assert report.rejected["recovered_death_ambiguous_ally_drops"] == 1
+
+
+def test_a_teammates_drop_while_the_recorder_still_lives_leaves_one_death():
+    t = Timeline(80)
+    add_round(t, 1, 0, ally=0, enemy=0, won=False)
+    t.player(50, 60, "UNKNOWN", "UNKNOWN")  # last observed alive at 49
+
+    def bar(second: int) -> tuple[int, int]:
+        if second < 48:
+            return (2, 3)
+        return (1, 3) if second < 50 else (0, 3)
+
+    result, report = augment(t.bundle(), records(80, bar))
+    death = [e for e in result.rounds[0].events if e["type"] == "player_death"]
+    assert [e["time_sec"] for e in death] == [50.0]
+    assert report.counts["recovered_deaths"] == 1
+
+
+@pytest.mark.parametrize(("own_at", "died"), [(49, 49.0), (51, 51.0), (None, None)])
+def test_the_feeds_mark_picks_the_recorders_drop_among_several(own_at, died):
+    t = Timeline(80)
+    add_round(t, 1, 0, ally=0, enemy=0, won=False)
+    t.player(50, 60, "UNKNOWN", "UNKNOWN")  # last observed alive at 49
+
+    def bar(second: int) -> tuple[int, int]:
+        if second < 49:
+            return (2, 3)
+        return (1, 3) if second < 51 else (0, 3)
+
+    feature_records = records(80, bar)
+    if own_at is not None:
+        feature_records[own_at] = observation(
+            own_at, bar=bar(own_at), feed=(FeedKill("enemy", "ally", "Sova", False, True),))
+    result, _ = augment(t.bundle(), feature_records)
+    deaths = [e["time_sec"] for e in result.rounds[0].events if e["type"] == "player_death"]
+    assert deaths == ([] if died is None else [died])
 
 
 def test_revive_is_recorded_on_the_death_not_as_a_new_life_state():

@@ -141,6 +141,20 @@ def test_a_kill_feed_entry_far_from_the_death_does_not_move_its_images() -> None
     assert 269.4 in times and max(times) == 270.0
 
 
+def test_a_death_dated_by_the_top_bar_keeps_an_image_after_it() -> None:
+    """The lower count was read somewhere in second 270: the player may live at its start."""
+    def plan(evidence: dict) -> list[float]:
+        death = {"type": "player_death", "time_sec": 270.0,
+                 "attributes": {"evidence_provenance": evidence}}
+        return _plan([death], _candidate("UTL-01", "local", "player_death"))
+
+    late = plan({"elimination_sec": 270, "feed_sec": 271.6})
+    assert {269.0, 270.4, 271.0}.issubset(late) and max(late) == 271.0
+    assert max(plan({"elimination_sec": 270})) == 271.0
+    # The feed's own frame is finer.
+    assert max(plan({"elimination_sec": 270, "feed_sec": 270.4})) == 270.4
+
+
 def test_no_image_shows_the_time_after_the_death_or_before_the_buy_phase() -> None:
     events = [
         {"type": "buy_phase", "time_sec": 204.0, "attributes": {"last_buy_sec": 230.0}},
