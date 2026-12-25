@@ -33,7 +33,7 @@
     },
     "evaluations": {
       "type": "array",
-      "maxItems": 20,
+      "maxItems": 48,
       "items": {
         "$ref": "#/$defs/evaluation"
       }

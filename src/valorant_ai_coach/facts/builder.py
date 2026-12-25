@@ -601,10 +601,11 @@ class FactBuilder:
 
     @staticmethod
     def _is_ultimate(attributes: Mapping[str, Any]) -> bool:
+        # The HUD readers number the slots; the visual engine names them by their key.
         return bool(
             attributes.get("semantic_role") == "ultimate"
             or attributes.get("keybind_role") == "X"
-            or attributes.get("slot") == 3
+            or attributes.get("slot") in (3, "X")
         )
 
     @classmethod

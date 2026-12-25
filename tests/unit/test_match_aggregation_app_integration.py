@@ -295,3 +295,59 @@ def test_missing_completed_package_is_incomplete(tmp_path: Path) -> None:
     assert "completed_round_package_missing" in result["completeness"]["blocking_reasons"]
     assert result["storage_provenance"]["missing_completed_round_packages"] == [2]
     assert len(result["evaluations"]) == 1
+
+
+def test_scenes_stay_visible_when_the_match_verdict_cannot_be_made(tmp_path: Path) -> None:
+    """A scene is hidden behind its Match verdict only when there is one."""
+    repo, analyses = saved(tmp_path, ("TC-006",))
+    stored = deepcopy(analyses[0].output)
+    scene = deepcopy(stored["evaluations"][0])
+    scene.update(evaluation_id="E-SCENE", clip_id="C-SCENE", primary_rule_id="AIM-01",
+                 related_rule_ids=[], label="improve", improvement="頭の高さに合わせる")
+    stored["evaluations"].append(scene)
+    repo.save_analysis_result(stored)
+    # A Round whose boundary is unknown may not hold scored rows: no aggregation is made.
+    repo.save_round_package(uncertain_package(start="unknown", end="unknown", round_no=1))
+
+    backend = BackendFacade.__new__(BackendFacade)
+    backend.services = SimpleNamespace(
+        repository=repo,
+        pipeline=SimpleNamespace(aggregator=SimpleNamespace(
+            select_display_exemplars=lambda items: items
+        )),
+    )
+    backend._rule_category = {}
+    backend._round_context = {}
+    view = backend.get_match_result(MATCH)
+    assert view.match_aggregation is None and view.match_aggregation_error
+    assert {item.rule_id for item in view.display_evaluations} == {"AIM-01", "AIM-02"}
+    assert (view.good_count, view.improve_count) == (1, 1)
+
+    report = NonVideoFeatures(repo).report(MATCH)
+    assert report["match_aggregation"] is None
+    assert report["counts"] == {"good": 1, "improve": 1, "unscored": 0}
+    assert {row["record_kind"] for row in report["evaluations"]} == {"evaluation"}
+
+
+def test_a_rule_that_an_older_version_selected_stays_in_the_aggregation(
+    tmp_path: Path,
+) -> None:
+    """Saved rows were candidates of the version that saved them; triggers change later."""
+    repo, analyses = saved(tmp_path, ("TC-006",))
+    stored = deepcopy(analyses[0].output)
+    older = deepcopy(stored["evaluations"][0])
+    older.update(evaluation_id="E-OLD", clip_id="C-OLD", primary_rule_id="ADV-06",
+                 related_rule_ids=[])
+    assert "ADV-06" not in {candidate.rule_id for candidate in analyses[0].candidates}
+    stored["evaluations"].append(older)
+    repo.save_analysis_result(stored)
+    view = aggregate_saved_match(repo, MATCH)
+    assert view["completeness"]["rounds_excluded_invalid"] == []
+    assert {row["primary_rule_id"] for row in view["evaluations"]} == {"AIM-02", "ADV-06"}
+    # Its time scope cannot be restored, and the view says so.
+    assert view["storage_provenance"]["candidate_scopes_restored"] is False
+
+    older["primary_rule_id"] = "ADV-99"  # no version has this rule
+    repo.save_analysis_result(stored)
+    view = aggregate_saved_match(repo, MATCH)
+    assert view["completeness"]["rounds_excluded_invalid"] == [1]

@@ -33,6 +33,15 @@ def match_scene_rule_ids(policies: TemporalPolicyTable) -> frozenset[str]:
     return frozenset(policy.rule_id for policy in policies if policy.match_verdict is not None)
 
 
+def replaced_scene_rule_ids(verdicts: Iterable[Mapping[str, Any]]) -> frozenset[str]:
+    """Scene rules whose rows a verdict stands for.
+
+    Without a verdict (the Match could not be aggregated, or no Round with a scene could be
+    used) nothing stands for the rows, so a view must show and count them themselves.
+    """
+    return frozenset(str(verdict["rule_id"]) for verdict in verdicts)
+
+
 def is_match_scene(evaluation: Mapping[str, Any], scene_rule_ids: Iterable[str]) -> bool:
     return str(evaluation.get("primary_rule_id")) in scene_rule_ids
 

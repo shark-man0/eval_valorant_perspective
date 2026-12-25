@@ -368,7 +368,7 @@ def test_zone_confidence_survives_package_storage_and_fact_enrichment(tmp_path, 
         hud_events=boundaries,
         zone_resolutions=resolutions,
     )[0]
-    expected = min(0.85, round_confidence)
+    # The resolver read each zone at 0.85; the Round's aggregate neither lifts nor lowers it.
     store = SQLiteRepository(tmp_path / "test.sqlite")
     store.create_match("zone-confidence", "x.mp4", {"duration_sec": 2}, "completed")
     store.save_round_package(package)
@@ -376,7 +376,7 @@ def test_zone_confidence_survives_package_storage_and_fact_enrichment(tmp_path, 
     enriched = FactBuilder().enrich(restored)
     validator.validate_round_package(enriched)
     zones = [f for f in enriched["deterministic_facts"] if f["key"] == "zone_id"]
-    assert zones and all(f["confidence"] == pytest.approx(expected) for f in zones)
+    assert zones and all(f["confidence"] == pytest.approx(0.85) for f in zones)
     assert len(zones) == len({f["time_sec"] for f in zones})
     assert FactBuilder().enrich(enriched) == enriched
 

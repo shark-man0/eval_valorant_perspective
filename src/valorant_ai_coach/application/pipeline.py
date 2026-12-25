@@ -547,6 +547,10 @@ class MatchAnalysisPipeline:
             metadata=metadata,
             cancel_event=cancel_event,
         )
+        # The frame nearest to the edge of the Round can lie just outside it: a timeline
+        # Round starts and ends on whole seconds, which need not have a frame.
+        start = float(package["round_window"]["start_sec"])
+        end = float(package["round_window"]["end_sec"])
         package["frames"] = [
             {
                 "time_sec": sample.time_sec,
@@ -554,6 +558,7 @@ class MatchAnalysisPipeline:
                 "purpose": self._nearest_purpose(sample.time_sec, plan),
             }
             for sample in samples
+            if start <= sample.time_sec <= end
         ]
         return package
 
