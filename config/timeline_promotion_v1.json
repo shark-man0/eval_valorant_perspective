@@ -87,10 +87,12 @@
     "utility_spent_hold_sec": 8
   },
   "spike_plant": {
-    "purpose": "上部バーの設置（#209・#210）と音の検出器（#208）の Round 表から、確定Roundへ spike_planted Event と設置サイトを載せる条件（facts/spike_plant_promotion.py）。--spike-plant を渡したときだけ動く。音のサイトは、音のモデルが見ていない録画でミニマップと 155/160 一致（Wilson 下限 0.929）したため、利用者の判断で有効にした（2026-12-09）。録画者の位置だけで決めるサイトは確かめていないため切ってある。",
+    "purpose": "上部バーの設置（#209・#210）と音の検出器（#208）の Round 表から、確定Roundへ spike_planted Event と設置サイトを載せる条件（facts/spike_plant_promotion.py）。サイトは --spike-plant を渡したときだけ付く。渡さないときは、1秒ごとの特徴量の赤いアイコンが screen_min_run_sec 秒以上続き、その間に残り時間が読めない場合だけ、時刻だけを載せる。音のサイトは、音のモデルが見ていない録画でミニマップと 155/160 一致（Wilson 下限 0.929）したため、利用者の判断で有効にした（2026-12-09）。録画者の位置だけで決めるサイトは確かめていないため切ってある。",
     "max_plant_bracket_sec": 2.0,
     "require_audio_train": true,
     "plant_confidence": 0.8,
+    "screen_min_run_sec": 3.0,
+    "screen_max_gap_sec": 2.1,
     "min_audio_margin": 0.0,
     "minimap_audio_conflict": "unknown",
     "site_sources": {

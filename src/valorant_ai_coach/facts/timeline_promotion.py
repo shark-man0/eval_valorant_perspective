@@ -716,7 +716,7 @@ class TimelinePromoter:
         limit = int(self.knowledge.rule("round_time_limit_sec"))
         named: dict[int, list[SecondView]] = {}
         for row in view.seconds[max(0, previous_end):max(0, seg_end)]:
-            reading = _round_clock(row)
+            reading = round_clock(row)
             if reading is not None and PURCHASE_CLOCK_MAX_SEC < reading <= limit:
                 named.setdefault(row.index + reading - limit, []).append(row)
 
@@ -871,7 +871,7 @@ class TimelinePromoter:
         purchase: set[int] = set()
         combat_until = item.start.time_sec
         for row in view.seconds[item.start.time_sec:high]:
-            reading = _round_clock(row)
+            reading = round_clock(row)
             if reading is None:
                 continue
             zero = row.index + reading
@@ -1560,7 +1560,7 @@ def _clock_seconds(value: Any) -> int | None:
     return 60 * minute + second
 
 
-def _round_clock(row: SecondView) -> int | None:
+def round_clock(row: SecondView) -> int | None:
     """The one Round-clock value (seconds) this second reads, or ``None``."""
     values = {
         c["value"] if isinstance(c.get("value"), int) and not isinstance(c["value"], bool)
