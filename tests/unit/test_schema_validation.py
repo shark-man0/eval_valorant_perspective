@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from valorant_ai_coach.ai.payload import remote_package
 from valorant_ai_coach.schema_validation import ContractValidationError, SchemaValidator
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -148,6 +149,28 @@ def test_scored_evidence_and_display_ranges_are_cross_validated() -> None:
 
     output["evaluations"][0]["evidence_range"]["end_sec"] = 35.06  # type: ignore[index]
     with pytest.raises(ContractValidationError, match="evidence_range がdisplay_clip"):
+        validator.validate_ai_output(output, round_package=package, candidate_rule_ids={"AIM-02"})
+
+
+@pytest.mark.parametrize("edge", ["start", "end"])
+def test_a_time_as_it_was_sent_is_inside_the_round(edge: str) -> None:
+    """The coach reads times rounded to 3 digits, which can lie just outside the window."""
+    package = load_case("TC-006")
+    package["round_window"] = {"start_sec": 20 + 1 / 3, "end_sec": 40 + 2 / 3}
+    seen = remote_package(package, image_indexes=[])["round_window"][f"{edge}_sec"]
+    assert seen == {"start": 20.333, "end": 40.667}[edge]
+    output = copy.deepcopy(valid_output())
+    evaluation = output["evaluations"][0]  # type: ignore[index]
+    evaluation["evidence"][0]["time_sec"] = seen
+    evaluation["evidence_range"] = evaluation["display_clip"] = (
+        {"start_sec": seen, "end_sec": 24} if edge == "start"
+        else {"start_sec": 36, "end_sec": seen}
+    )
+    validator = SchemaValidator()
+    validator.validate_ai_output(output, round_package=package, candidate_rule_ids={"AIM-02"})
+
+    evaluation["evidence"][0]["time_sec"] = seen + (-0.1 if edge == "start" else 0.1)
+    with pytest.raises(ContractValidationError, match="ラウンド範囲外"):
         validator.validate_ai_output(output, round_package=package, candidate_rule_ids={"AIM-02"})
 
 

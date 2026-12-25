@@ -183,14 +183,21 @@ class FramePlanner:
 
     @staticmethod
     def _moment(event: Mapping[str, Any]) -> float:
-        """The Event's time; of a death, the kill feed's frame unless it came much later."""
+        """The Event's time; of a death, a moment at which it has surely happened.
+
+        That is the kill feed's frame unless it came much later. A death dated by the
+        top bar carries the whole second in which the lower count was read, and the
+        player may still live at its start: its end is taken.
+        """
         time_sec = float(event["time_sec"])
-        feed = ((event.get("attributes") or {}).get("evidence_provenance") or {}).get("feed_sec")
-        if (
-            event["type"] == "player_death" and feed is not None
-            and 0 <= float(feed) - time_sec <= _MAX_FEED_DELAY_SEC
-        ):
+        if event["type"] != "player_death":
+            return time_sec
+        evidence = (event.get("attributes") or {}).get("evidence_provenance") or {}
+        feed = evidence.get("feed_sec")
+        if feed is not None and 0 <= float(feed) - time_sec <= _MAX_FEED_DELAY_SEC:
             return float(feed)
+        if evidence.get("elimination_sec") == time_sec:
+            return time_sec + 1.0
         return time_sec
 
     @classmethod
@@ -200,6 +207,10 @@ class FramePlanner:
         if event["type"] == "shot" and attributes.get("first_shot_frame_sec") is not None:
             shot = float(attributes["first_shot_frame_sec"])
             return tuple(shot + offset for offset in _FIRST_SHOT_OFFSETS)
+        if event["type"] == "shot" and attributes.get("time_uncertain_sec"):
+            # Fired just after the magazine was last read, or just before it is read again.
+            low, high = (float(value) for value in attributes["time_uncertain_sec"])
+            return (low + 0.5, high)
         if event["type"] == "shot" and attributes.get("first_shot") is True:
             return tuple(time_sec + offset for offset in _FIRST_SHOT_SECOND_OFFSETS)
         if event["type"] == "player_death":

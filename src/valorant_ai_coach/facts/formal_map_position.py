@@ -14,7 +14,13 @@ from typing import Any
 from valorant_ai_coach.temporal.evidence import freeze_native_sample
 from valorant_ai_coach.temporal.map_timeline_report import bind_map_timeline
 
-from .map_review import ReviewedMapQuality, checked_json, read_pixels
+from .map_review import (
+    LOWER_TARGET,
+    ReviewedMapQuality,
+    checked_json,
+    read_pixels,
+    self_reader,
+)
 from .timeline_promotion import FORMAL_QUALIFICATION, PromotionResult
 
 VERSION = "formal_map_position_promotion_v1"
@@ -50,7 +56,7 @@ class FormalMapPositionPromoter:
     ) -> FormalMapPositionPromoter:
         source = bundle["source"]["source_sha256"]
         binding = quality.bindings.get(source)
-        if binding is None or quality.lower < .90:
+        if binding is None or quality.lower < LOWER_TARGET:
             raise ValueError("This Map source has no accepted development review")
         report_data, candidate_data = report_path.read_bytes(), candidates_path.read_bytes()
         if (hashlib.sha256(report_data).hexdigest() != binding["report"]["sha256"]
@@ -135,12 +141,16 @@ class FormalMapPositionPromoter:
             point, round_ = self.points.get(key), rounds.get(number)
             native = bundle.get("native_frames", {}).get(key, {})
             confidence = _confidence(position.get("confidence"))
+            reader = self_reader(point.get("methods_agreeing")) if point is not None else None
             if (position.get("eligible") is not True
                     or position.get("support_detail") != "corroborated"
                     or confidence is None or point is None or key not in self.pixels
-                    or not {"map_library_rim", "self_ring"}.issubset(
-                        point.get("methods_agreeing") or [])):
+                    or reader is None):
                 counts["position_not_reviewed_or_pixel_verified"] += 1
+                continue
+            reader_lower = self.quality.reader_lower(reader)
+            if reader_lower < LOWER_TARGET:
+                counts[f"position_reader_not_reviewed:{reader}"] += 1
                 continue
             if (native.get("sample") != point["sample"]
                     or native.get("camera", {}).get("value") != "SELF"
@@ -162,7 +172,7 @@ class FormalMapPositionPromoter:
                 counts["position_reference_differs"] += 1
                 continue
             positions[refs[0]] = {**position, "confidence": min(
-                confidence, self.quality.lower, promotion.policy.boundary_confidence)}
+                confidence, self.quality.lower, reader_lower, promotion.policy.boundary_confidence)}
         output: dict[int, dict[str, list[dict[str, Any]]]] = {}
         parents: dict[str, list[str]] = defaultdict(list)
         event_ids: set[str] = set()

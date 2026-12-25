@@ -1,0 +1,1677 @@
+{
+ "schema": "hud_label_templates_v1",
+ "language": "ja-JP",
+ "game_version": "13.10",
+ "words_from": "config/game_knowledge/valorant_content_ja_13.10.json",
+ "words_sha256": "f585f508e18fb83d5f341262f6890575f4743a3869bdb996c2d0688c256e820c",
+ "source_id": "noto_sans_jp",
+ "styles": {
+  "location": {
+   "font": "NotoSansJP-Medium.otf",
+   "font_sha256": "f396a3b57256e4515be9cb41f7aac54766d654890082a9f1b5c2451b5c093d8a",
+   "size_px": 19.0,
+   "tracking_px": 0.0,
+   "words": [
+    {
+     "text": "A",
+     "advance": 11.82,
+     "offset": [
+      -2,
+      6
+     ],
+     "size": [
+      16,
+      19
+     ],
+     "pixels": "eNpjYCAGFN2/74nMv/j7/yIkrvr/VS8/sCP41f+Tl/z3QfAv/JOJ+b8QzlX9f4FB9O97Nhi/6n8rA8OJ/14w/rn/VgwMtf/nQ7kq//8vnDdv1/93UA0V/6EA6qQz/1MVgGD+/7lgrtL/n3wg2vv/W1YQXfZ/D1ic89t/dxB96n8hRN+W/7NBlLwCJ4QvqCBJOCQAEXc/uQ=="
+    },
+    {
+     "text": "B",
+     "advance": 12.67,
+     "offset": [
+      -1,
+      6
+     ],
+     "size": [
+      15,
+      19
+     ],
+     "pixels": "eNpjYMAPlO8DwZ0T080gXI3//+/cevj7/98UGJebgYFv3v93LAgug/T//5JIXN3/n1mhXDEeUdfz/xtgesFgDiOMu2T+ol1f/u/mRdIrfPJ/NxKXIer/JWRu4v+rSFzJK/9nQrnzZs3d8fX/Y2kki55PEQdbxKoABPJCDEQAAIvrUfs="
+    },
+    {
+     "text": "C",
+     "advance": 12.27,
+     "offset": [
+      -1,
+      5
+     ],
+     "size": [
+      15,
+      20
+     ],
+     "pixels": "eNpjYCAC8MmwwdnMmZf///+xWg3C49r5//+r85/+f1YBc+f//xjOxMDZuJARxDP8998XLAzmMUz4fwLZ0NP/G5C5L/7HI3Pf/I9B5l7/X4rMXfF/IzI3/P8vNSSLWK78vyQLpG2Pi4L5Om/+f10zZd+//+kQ5crb//3///9lEly/XGCMPTvhYAAAUAc2Dw=="
+    },
+    {
+     "text": "がれき",
+     "advance": 57.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      58,
+      22
+     ],
+     "pixels": "eNrFU19Ik1EUP65ZzmqaMZuVmZb90SwclBuShZX2ZCFkhS9lQQUGEWkoEfbQQwZpUyEmRnPpREurFZQIRrQYEtRDkmXlS7ANy1qyVjO/X/fe7/uGik8SdB7O/d3fOefec+45l+ifiX7enMKitsf7z8pwZap+FgdtWvYMZnhwC182hsuqx5cLxo7yWSKXTvhn3PVbihOg3md4ulOgmyiY7rMmOZbpfuw6VPcmKcIuw7BYjdZ2lexCDpEm73ihWncnMBEMSWAytikSuQPdhmQdkQ02vj3i7H0Xhp0ODjO3Po3sU9zU3uNy3cfbwxkK09Dpcn/mJ4Vt2nj/ZBajaiB5Q2FLNwYrKgLIm5b00PcYomgthwPA+C+4GlvGcIpOo4dRqzJj6cOXoXAly7QJJSIi2pyeqNctMjSituZRwMypXFOCZjS4gKgIXRTjkzKFY9w4Avkc1KFQEDpMkZF8JQMzHjKdjidEl9AsKAcC2wRwQj6KLltb7Ldbm6+5cS4hkvsVnGQ6Ew+IVktBPgGlQLds80gLp3dn8+SzKBVrRiZ593Ph4A1rWMKu/xGCUzaOelW3glQWodmdcRfHVCof/Xw5gFqmeftiXqEKbcK2GB7FKwv8LiMv86PSFrqDo3y5iBMKYcO9FLQLmMFLIPZ+VI1S/sSmfWdu7FH81v35Jkrpx1Yl+xf+xDR0CGxBL8VaeWOuY//MKXbiKlmM2mLJrw5a2l720D0Crofk/opKhsoxsEKZcnXypJ9J9Jinf37KcRvQJ4M+QHLw76B/j7Cn41ab62VAK5tMrReIyjyfXldppkRmBZ/LYH5RSYryw+q98hz45vDzjdk5prVx9N/kL8lPELo="
+    },
+    {
+     "text": "アタック側",
+     "advance": 95.0,
+     "offset": [
+      0,
+      4
+     ],
+     "size": [
+      96,
+      22
+     ],
+     "pixels": "eNrdlW1IU1EYx880X2YpOp0a5AtNs0QFx1QKwYxMAw20T0GKVCj2Jn5IGCQFEVSaHwozlLSXgURIEqZCpqTBkixcy3D4Mi1bom5pgrrU/Tv33m3ee5fW1/p/uOc8z875nbvnec5zCflvdWaf21+sygrhW26d5etGffVmG3etrSX+GS9fXt3PM9Nwu1lHVcsYBi3zbOp/1e1U7zsn8zHusaNkU34VevgLNFDqJxsbFzok8zfs/JcQ6IF95WFgYpDqy/DBTfDxP9FZQ/XwThBjhll7ib6NEGOHBLfs/IgdQYEOncaUjNu43YQJI6NVXN0Y7/PB+V5sRO6ijOh1BQUzPD6npL2+hMRYbNmcua0Pj9hJyKotyrkotq2SGTL87bZ7M94rIqkS1pBC7YQVnCN65jQX/hiSiWIcVzjLtxtaKTsrRw/nKh6KJ7JFsxdNiMUazbo8NDBFsLN8jNMseLwFwxfFh9MnKDOncZ/L1U4dBgLTSmh5SieRxy0oQx2tBRwlZA8m2WUhXZiO437UooI+L+HbhvxRRBdba93ZeeIcXsvkFmhjyUUM2C9BwOKCH8lGMyEXmJMICTVhNMZ+B7DApDdn+gTDXzQaV1z4PxBAIhzG2RoaBqUeS9eXcGC99E4Rr7o0IhlEOutIbbDXgtSAy2wlq7IYvkGttoj54Zh1KQ7vmzbYs8zoUGcmO+bio+hK1GPYx/FHNohPMZ65Vt9WHWDOETn9xhwZcagC1hTC4+sKC8X16WXAcRd8qBaf38CWJnB6tKJF4HCvgq2A8Pmu9enWiCEPMT7bhLEob02TIBj+7TDIBF2qB6tFhM8PrtwdVy0jJalOfuhzLCaJ6KpWoFNOc+bJ92YaMRLOsxU1VsxkEQG/COpjOLne30j+PMzpQnqGFpg7L2rPnkdoq+oKXndEvFiDTcPvz5SvmBvylvR/ZW7nCMeXalrCxJlttVyTiwOWYMb3UsGZpdYnSuHHAKV9yypaY1OxwbNmPN2wcW3x+Y1TpQ4QeXxFdnJ3Xkwus512qIb225H//kf2F+yDmxo="
+    },
+    {
+     "text": "アッパー",
+     "advance": 76.0,
+     "offset": [
+      0,
+      4
+     ],
+     "size": [
+      77,
+      22
+     ],
+     "pixels": "eNpjYBhOgKtyshHVDFu+oeK1PA6pMwf3w8Hhs4aEjGJi+CzEsDQRu+Te/yhgIU5TrFZnMjDo7DjKcLLc/JE5djXyMiLCMJD1/4UQTsOy/29mYOB/+99dbdeVTLyON7XkZWBQf/fPBy6ita0bRLkKwARm/68Akg3/9xMM1Hv/zRiUH/xvhvDSb+gyCH17y87AwPjupypUybX/dkBS5Nt/glF57b+R+6v/CxghvML/s4Ax8z+YgUHz/xOomPT/bxwges7/RWA+f4SvuysceITyIgy7+181/ed0ZihP8NtnPgaf/2sZGEpBxoJBxv+tYNrw/w9REK2BGnH/lRGGffovyICUdpb8T2Fgn2XPwHj1vyNUaP9/aKif+V8MotTfPnlwHw4evVOCa5b7/wbF12573MF04P8rUF+q/vstAWHl/b+EP8jS/2/CJsx3738QlDkNrkLi7389fGax3/wfg0WYdcv/DbDU+PO/E0z44P82fDlk/v8brJjCAtv/34Sl4eX/j8LFC//fxm2WxNb/30wxhd3v/78jB2W7/gcnMghQ+Y/bn7Ef/791RBdk8wPm2X1iMO7q/yuRJO98C8dlGOeSDbIYgnpv/7/PZ0LwTcSRJI14SCy0TCoFh1F5DgDFStSw"
+    },
+    {
+     "text": "アーケード",
+     "advance": 95.0,
+     "offset": [
+      0,
+      5
+     ],
+     "size": [
+      95,
+      20
+     ],
+     "pixels": "eNpjYBgsgJOfpsZ7/rvCRliVfXUcxDG19mB6+ZmD++Hg8FlDnBpb/i8nwhF5/zcDScOpHHvvcYP4e/+jgIW49DHe+O9JhPGJ/5cCSY0fdSo/OkF8eRkRYRjI+v9CCJc+1///Fs+HgAXLAnAan/B/EYjq/CabYo4QNbXkZWBQf/fPB5c25tPIfiwgZLxwgzCy6L3/ZgzKD/4349RW+f+hs5OT0+z/G4CkuxIe4w8qYIpe+2/k/ur/AkYQmz/C190VDjxCgf5icPz93xckN/F/PVQHNlVg4///O10ogWb83f+q6T+nM4PZGqiR/V+ZgcH8/f+ZYLl9/yOhOrCoghj/7tf//3+2+DMjG//pvyCDPJSt/vbJg/tw8OgdMCRyvxxgB6fmr/9VcKuCGL9YOBMUT/eDEKbL/X+DP73J8oCpiP93CCTMhP9LgKTB7G//QxCC6f83EZNxmc78byRo/FIwLVbHChdjv/k/hhjjs/9/ESdo/DIMR83/f4OVCNMdfvwvZyDZeImt/7+ZEmF68Jf/O5kJG49WMsV+/P/WkbDhzAv+/z/IS1BZ2v91aOX4kg2yxAS8wv5J7IRVVfzfS8tagYOfh341HADgXgC8"
+    },
+    {
+     "text": "アーチ",
+     "advance": 57.0,
+     "offset": [
+      0,
+      5
+     ],
+     "size": [
+      58,
+      20
+     ],
+     "pixels": "eNpjYBgCgMWgLB/KXH7m4H44OHzWEIcOD9+g2JymhSe//v//1w4itPc/CliIQ+ceiPTvi4vzDJggQvIyIsIwkPX/hRAOndaZiWEeIf/PYUiYWvIyMKi/++eD15OqWHTe+2/GoPzgfzMDyTqv/Tdyf/V/ASOIzR/h6+4KBx6hQNf4bVm3Fgh2/n8PotZuCkPovPtfNf3ndGYwWwM1zP4rMzCkowmVInR++i/IIA9lq7998uA+HDx6p8TAIKSiAAIx/w+AaWURuEa5/2+ISQaF/6eiC6X/30SMzgP/o9FE2G/+jyFCo83/L/yoIkzz/99gJaxR+Nb/dlQRia3/v5kS1qhy+f8lLhSR2I//3zoS1lj85f9NGVQhziUbZInwpOrx1YJk5kwmamVxAKLGrFc="
+    },
+    {
+     "text": "アート",
+     "advance": 57.0,
+     "offset": [
+      0,
+      5
+     ],
+     "size": [
+      57,
+      20
+     ],
+     "pixels": "eNpjYBjMYN1+J2Tu8jMH98PB4bOGuDVe/u+OzN37HwUsxK3x1H97ZK68jIgwDGT9fyGEW+PJ/3aYgqaWvAwM6u/++TCQqPHefzMG5Qf/mxnwalzmxIwueO2/kfur/wsYQWz+CF93VzjwCOWFa/z//3m/EarGu/9V039Oh5ingRpc/5XhGre+AHLPZ3Ajafz0X5BBHspWf/vkwX04ePROCeFHFu+1v/7/fycL1yf3/w3hBAAJHKmWdxcRYun/NxGrkYGBzwAuxH7zfwzxGhGAaf7/G6xkaJTY+v+bKRGJHC3JMcR+/P/WkZjccfm/Jwqfc8kGWaKy1dZT7gOZqwFnX5OZ"
+    },
+    {
+     "text": "イエロー",
+     "advance": 76.0,
+     "offset": [
+      -1,
+      5
+     ],
+     "size": [
+      78,
+      20
+     ],
+     "pixels": "eNpjYBgyoKCdioZl//sfjkOKX0kBARSFCJvF1Pb//0RGEMv5/LGjcHAmByQU/x8Z1BA0TGTr/98FEKYvitZakFDM/5fHYODJ/woCZjFGvPj/3BHmLTWQf5b/7wBRKuIQ0+bC1bYSMs3hyP//+0VQxWb9L0dwiDeNPeo4yEd1DCSZxh/h6+4KBx6hvCApTs/Z7/7/f5S1mFTTNP6jAmWQVCCQcTSGlWEuqaapv33y4D4cPHqnBA7+ja3aIJpk0/CCIWKaV0cDCJz9vxtMd3qBTbs1HwYukmRaNVpsVQHF4jBE8ILF/5thTKfqUmRQ6QAUS/6/1w0GVmIECgboO1eGT1ol0grONorUZRhyAAByfPt4"
+    },
+    {
+     "text": "ウィンドウ",
+     "advance": 95.0,
+     "offset": [
+      0,
+      4
+     ],
+     "size": [
+      95,
+      22
+     ],
+     "pixels": "eNpjYBgOwC5Yi5ZmrflfREATIxYx++o4MM1Za4/frMX/M/GbrnnZDVMw7/9mIGk4lWPvPW4cZsmpKADB+v81QFLJkgmX8cv+/63HkEz8vxRIavyoU/nRicOsSf+RwV40A4pFoQyW7v//13JBOcxQOuH/IhDV+U02xRyHWT3/jy6BgWv/d6CGd8f/CywwTsKv/8f4wSymtewoxgs3CEP4WMzq+R8HN27F/3Zk0zkW/v8ehOC6fdnKBmbk/C+GGX9QAVkDFrOQhe7/90NSrHb6/zMrZN0GHGBK++v/MJjx//+dLpTAajzUrF6EkOb/n3xwad6Gb/93SWKJZLG7/9fAw/7dr////2zxh0YGFrOm/k+BCXX83wJjSja++f//Hra0Lnrh/w1+uPGLhTNPA2PxPiQMsZjFJQCNJwaRD/+9wQzx2M2//n9Z/f8GFtPVbv5/qgSP7f9LQGE2+9v/EFxmwQHThv/HIc7t////UZWwPjbj4z78v6/KgDB+KSS86lhxmQUDrPP/f9WBMMUXegEDE4vxJnv+/z8ozoBk/DKseRDJLCjQPv7/VwCKCLrxPJF7////XsnCQNB4dLPYvVb9+f/OgwG38Vote38A08hSRRQlCf+XY5iNaZbIE2D6XSXNgMd4kZf//z/vVUFTkvZ/Hbrp2MyyfzxdD8MZxv9vI/E8yi0wi7sKjDIKh1nYiuB1cwkp4eDnYRjGAACWuyVk"
+    },
+    {
+     "text": "ウォーター",
+     "advance": 95.0,
+     "offset": [
+      0,
+      4
+     ],
+     "size": [
+      96,
+      22
+     ],
+     "pixels": "eNpjYBgewC5YizyN2VZMxChb87+ILOPV/v41JEbd4v+ZZJm/8v9cMM2IU4WcigIQrP9fAySVLJlIM97z//+HV4Hg8W0XXEom/UcGe1EiZUkYfuMln/1/eB8E/vxvxaWm5//RJTBw7f8OZCnf/zV4jec5+X8xmCH+558KbvPj4OwV/9uRpRz/1+Iznnf//+OcYFbZ/0MMxJh//78fmLa9CwrUq/f+v7p69VYiUIA/wtfdFQ48QnmBYkoX/18Qts8Exhjnk/9BDDhUMfQizNf8/5MPYv4TUKA++v//w/37DxOAAhr/UYEyA4Phh/9HhETf/T+uxVDz/wI4XWBRxcAw9X8KzPyO/1uQfdb8/38PlKn+9smD+3Dw6J0SUCxnKjsDg9Hl/987v/93wqmKgUuAHWqIyIf/3sg58//L/xMJplCO3n//obFMADBt+H8ckU0Ya/499fw/jbA27ov//7/1JayOdf7/rzpwnsDq/080NP7PJqhN4vj/Ryf+/7MnpE77+P9fAXBe4OP/F+UZ1P7PJ6TN59n/eyocS5Yz4lXF7rXqz/93HnD+lP//F3AzMKj8X4LfdJMt///vEQUGJhteZSJP/v//t0oaISB92J+BwcEo6P9KfNpcjwMTcB4xJZb94+l6GIJXgCl4At6Y3fKuQ5T8Kie4tDaXB68KFi6G4Q4At+Qa/w=="
+    },
+    {
+     "text": "ウォール",
+     "advance": 76.0,
+     "offset": [
+      0,
+      4
+     ],
+     "size": [
+      77,
+      22
+     ],
+     "pixels": "eNpjYBjswC5Yi3qGrflfRLomPmM9BgYeJ0d08cX/M0k3TP//LQYG+f8fECJyKgpAsP5/DZBUsmQixTDl/xcZGMT+v0SITPqPDPaiBOSSMLyGqfw/z8AgimxYz/+jS2Dg2v8dyIp9/9fgNUz9/ykMw+Lg7BX/25EVO/6vxWuY7v9DeAy7/98PTNvevQoC9/6/unr1ViJQgD/C190VDjxCecHKLP5vQzOsF2GY5v+ffBDDntwHgkf//3+4f/9hAlBA4z8qUAYr8/q/FM2wqf9TYMyO/1uQfdH8/38PLHTePnlwHw4evVMCi6b+74UbJq4DIrkE2KE6RD7890YyK/v/y/8T8YbZlP/ZMMM4Dl3mQJZi2vD/OCOcx1jz76nn/2n4zGJ+/N8YahjPzv/nuZGkWOf//6oD5wms/v9EQ+P/bHyGRf2/wwgxTOvS/xsSSDLax///CoDzAh//vyjPoPZ/Ph6zhJ78z2IAGfa+4/v/Y6JwcXavVX/+v/NACoz/C7hBKXwJbrO49v0/zwoKeWDk/pvMDhcXeQLkr5JGKJQ+7M/A4GAU9H8lbsMW/H+rBqIV//6/6YIsYf94uh6G6itAKyfgNoy93hjC8C9gJVwmBJfW5vIwDA8AAMRA8c0="
+    },
+    {
+     "text": "ウッドドア",
+     "advance": 95.0,
+     "offset": [
+      0,
+      4
+     ],
+     "size": [
+      96,
+      22
+     ],
+     "pixels": "eNpjYBgewC5Yi6bmr/lfREiJfXUcmOastccjhAMs/p9JyPy8/5uBpOFUjr33uHEILT9zcD8cHD5rCBKTU1EAgvX/a4CkkiUTbvMT/y8Fkho/6lR+dOIQ2vsfBSwEiU1CEdqL2/yE/4tAVOc32RRzHELyMiLCMJD1/4UQSKzn/9ElMHDt/w64cVrbukGUqwCa+cINwgx4hIDA1JKXgUH93T8fBoj5cXCZFf/bwXT6DV0GoW9v2RkYGN/9VIUbdlABw0sYQkBw778Zg/KD/80MGObf/+8Hpgv/zwJG1v9gBgbN/08Y4Yb9/3e6UALVfAwhILj238j91f8FUH29CPM1///kAzMEv33mY/D5v5aBoRRkE8ywd7/+//+zxZ+ZAY8QENz9r5r+czpMaOr/FJhEx/8tUNYSoCD7LHsGxqv/HRGGLRbOPA1MA/eD8AgBwaf/ggzycB6XADuUJfLhvzeU6bbHHUwH/r/CiDBsCZA0mP3tfwgeIWCC//8Ga/pj2vD/OCOqEN+9/0FIgbEUTIvVseIRAiaO/5uwGc86//9XHTShLf83IEfmMswsgSHEwH7zfwwW47WP//8VgCoksP3/TSFSzWea//8GK4adXqv+/H/ngSrofv//HTkUw5Zjmo8uJLH1/zdTdGUiT4DpeJU0shCbH7As2SeGLJT2fx26Rgyh2I//3zpiKXofT9dDFdF7+/99PmphV4FZOGEIcS7ZIEtchWBSKYgmwsHPw0BYaJgBAAfrLCM="
+    },
+    {
+     "text": "エルボー",
+     "advance": 76.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      78,
+      21
+     ],
+     "pixels": "eNpjYBhmgE2uiZ0kDXzGegwMPE6OaMIlh9IYGNpPyryvJ8k0/f+3GBjk/39AE279X8jAoPk7tfCbCA6NzuePHYWDMzkQQeX/FxkYxP6/RFPb+D8PSPZUsevgcobvf2RQCxFU+X+egUEUYZpOdwMIHPi/HUQ1NuD0FL+aAhAs/98BolTEIYLq/0+hmOaFYuX/xwQCatb/cmSu7v9DKKbJRASDwKr/c8G0P2mmWfzfhmIaSrhB/RTh6+4KBx6hvLhN8/q/FN20MGOoaZaRYL4Gquf/K+M2LfV/L9w0cXAESn36LgY2TerLT0Nw0L598uA+HDx6p4TbtCn/s2GmcRy6zAGkNvxvhbot+/9FNpLCjfnxf2OoaTw7/5/nZmDI/H+dE2oa05H/lSSZFvX/DiPENK1L/29IMDA4/PxpCo8Fo79f5XEY49UBTpdn/+8G051eQDGhJ/+zGECmve/4/v+YKJC5+H8uUpzOe+mMw7RqtKipYmDg2vf/PCso+IHcf5MhxYUDmGyDmCbGh8uLTtWlyKASqG3B/7dqICnFv/9vuiBUBl85/BHsZtIAe70xhOFfwIok7PDr//8nKlQrJRk5eRnpWCgDADdWEY0="
+    },
+    {
+     "text": "オレンジ",
+     "advance": 76.0,
+     "offset": [
+      -1,
+      5
+     ],
+     "size": [
+      78,
+      20
+     ],
+     "pixels": "eNpjYBiUgIUflR/7ezWCo6UjiK6eEYsZUTIQWoXx8AFUeY//ixCcB//90DRqXnbDMMz0z6ccJiDt/8/O5V8yipTd/yUIzvn/dmg6l/3/W8+EJia5/P//wypAZx+6xLzqAthxtTMmgcGq/zcnTZqyWAKs7ux/a/SA6f7/fy0XlMMME/V6/L8CSFn+tBNiAwvs/Y8ClHGYxsCQ8Ov/MUhYM61lB5IyIDP5a8AmCzNxQxRZuDqAQOn//0eBlCsXTtMY3L5shTgg538xAwPnrQu2CLn0HpQgePj//1YEF9k0XjjLgANMaX/9H8bAoH7l/795QlAZ9c8/JRG6xS7/n/V/F1bTws+xojpR7O7/NSCatfTrf2iiErn5fz0ihSjd/D9L9v8+bKYl/P5ngWKY6IX/N6BJVXmnCpgWPvv/KiL1ur75P5dJ6v9hTNPYJvz/l4timNrN/0+VUB2rfO3/PVkYh7Pn7/92Rgbx/8cxTDO99P9HHIrOuA//76uiGhb87v9VmGGMgXf/f44G+eD/aTTTVBb+/X/bFFmjyZ7//w+Ko5gluwoYfQLwaP/3/7g6OCT/X0A2zcFz9Z//Pzq4EGI8kcCk+b2SBdksw1nf/38vQcojRRnA9Cdjoez2/wpC8ML/n////5ipgCgGWvb++P//z1JFpOjw7bkOTO5b1TASZhAoGxxB8E/8/3+1XAxJgcjL//+f96qgJGaglu9LzbAULVprtu9da4Tg85broKnwKLdAz/TzlsYKMAwVAADYyvi7"
+    },
+    {
+     "text": "カンティーン",
+     "advance": 114.0,
+     "offset": [
+      0,
+      5
+     ],
+     "size": [
+      115,
+      21
+     ],
+     "pixels": "eNpjYBgowMTKSm8rg/6fReEzYjrKRFkBAhR1JUgymxG7sNP//chczctu6CrY/yNAMik2YjELDFz+b0HmLvv/t54JVQXrmqVLoGClKylWYjErd1JXR8fq/9c7Ojo6pxZwgcVYuv//X8sFVcBM2NhiUdxyWMxa9x8ZBEHlEn79P8YPicS17IQiq+P/BRY88hhmmbo6ODgs/98LJB0O/beDqXP7spUNzMj5X8zAIB3uhwyC9ZBM5Fj4/3sQXjehmgUFm/47g6jN/43hQgYcYEr76/8wBgbX/6igCmGe2un/z6wgTP4IX3dXOPAI5cVqFjSI3/wVANH7/quiOVDs7v81IHNbG0Cg8/9fMN3kBJPnbfj2f5cklKOB5jBlrGZBgN3/02D63H9hVFWiF/7f4EdwFf+/RZGWbHzz//89eMZTf/vkwX04ePROCY9ZS/9Xguknv1GTs9rN/0+R9Tn/P4XgiMdu/vX/y+r/N4jLLKhm6f75CQ4b1j+PUVTFffh/HyWkG/9PQ3D6//9/VCWsT6SVqGZxnP0/CVJQ/D+MpMhkz///B8WRtbHd/++N5MuFXsBsRpyVaGaxrvv/CJx4GNL+z4QJ8kTu/f//eyVqduv8fxsj/xFhJYZZ4nv+fzVhYDBvyMh48D8OLKTVsvfH//9/liqi5vj6/3+cGEi1EotZzIf/f7QH0h6gVP2MDywm8vL//+e9Kqh69fb+/xPPQLKV2Mzim6YNliqobS6Xg4p5lFswoetVOPbIGYuRxv9v4w9WbGYRC1i5sNZN6+YyjAJMAABxA0TF"
+    },
+    {
+     "text": "ガレージ",
+     "advance": 76.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      78,
+      21
+     ],
+     "pixels": "eNpjYBg6wGoKE3kaWfiROFMuRAHJnHUaPzLAfC0dQWLMiJKB0CqMhw8wIoSX/E8EkmZ/wzpfcoD4D/77EWGY6Z9POSC/+P+zc/mXjBBf/D8MRC3dLaAC5p//b0eEaZLL//8/DNTAeOgS86oLIMexx/l7enoe/l8HJL3ThKHqzv63Jiq4vB7/rwBSlj/thNhAfIH/yOAFCabJMAMJ/hoQySDMxA0W4+xuamho+PS/FUi2/79PvGmcty7YInjpPQg21983YBv+X8FiGi/ICRG+7q5w4BEKFFO/8v/fPCGoGvXPPyXhGhz+7wJRsv+PY5oWfo6VgUHjPypQBkqwln79vxqiRuTm//WIFNL1vxpE6fzfhmFawu9/FkC73z55cB8OHr1TAssp74SkAOGz/68iUi/rs/+6ECcuQjONbcL/f7mEQlD52v97sghu5v/TYDrmfweqaaaX/v+II2RY8Lv/V5EMk3n3PxDMaPifhWyaysK//2+bEjBLdtX//1sFEHz+s/93Qljb/jvBTXPwXP3n/48OLvxmGc76/v97CVJJIXfu/0NxBgZHGy3vX39gllz4//P//x8zFfCZJOrbcx0YvVvVkMQM3v9/rAGk14MifjNM9MT//1fLxfC7yw2o4ftSM1TB3GNy4JSwdsfeGXD9vOU6hDPpvKWxAkOm5AYAHZTxNA=="
+    },
+    {
+     "text": "ガーデン",
+     "advance": 76.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      78,
+      22
+     ],
+     "pixels": "eNpjYBgEQISfKGVWU5gIqmF0F7w+H6+KKReigGTOOo0fGQRNE3jR7/vPGmwuDhVL/icCSbO/YZ0vObCrcHr/5DEYPLuX8ktjjhdQSPOyG3a1i/+HgailuwVUcNhn9+LBfTB4dI25SR4stOz/33q0gGGP8/f09Dz8vw5IeqcJkxIXLN3//6/lgnKYIaHwHxm8IC1uE379PwaJXqa17CCKs7upoaHh0/9WINn+/z4ObcKSwkIIICzJDRV3+7KVDczI+V8MV8z19w1Yz/8rIIo/wtfdFQ48QnkZGBr+owJXmE4DSKRpf4UEPBg4/N8FomT/HwdRGmhalRkY0g7vB4FL/z+A6cNmqE4Xu/t/DYLX9b8aROn83wai1N8+gcYfOA7fKcHVhf3fgS0cRC/8v4HIHazP/utCnLgIf6gX/5+FRVTt5v+nCBsZMv+fBtMx/zvwm7bqfzamYNyH//dVEVyZd/8DwYyG/1l4DRP68h8jcZvs+f//oDiCz3/2/04Ia9t/J7ymzfy/H1WAJ3Lv///fK1kQInLn/j8Emu1oo+X9648APsNq/v80QuJqtez98f//n6WKSGIG7/8/1gDS60FpYTMes+TX/f8TiVLIvfz//3kvmtdzj8mBM8naHXtniOExLfPHa09UEY9yCyayC1xdEYYhDAAxiPca"
+    },
+    {
+     "text": "キッチン",
+     "advance": 76.0,
+     "offset": [
+      0,
+      5
+     ],
+     "size": [
+      77,
+      21
+     ],
+     "pixels": "eNpjYKAB4KWeUdwP/vERqZTFoCwfxmbEruTcf0sChnj4BsXmNC08+fX//792ECHNy25Ylc78n8GsGlC/FbeRe/6Dwe+Li/MMmCBCy/7/rWdCV8dvHLnl/9tvILV5OA2zzkwM8wj5fw7Zx93//6/lgnKYwcSV92Ar/93b1p/uKIJQqrWtG0S5CiBpV0UxjIEh4df/Y/xgFtNadhB1/s/NdS1RP7+xIClKv6HLIPTtLVCe8d1PVdyGMbh92coGZuT8LwZRKlyQGNBBUlP4fxYDw/L/wcBA/v8EFGd+W9atBYKd/9+DqLWbwmAqDTjAlPbX/2EI7XP/xzIwCFjndIF5gt8+8zH4/F/LwFAKMhbo1P+ooBTVgWJ3/69BioOe/6e3PwbFFieYv+R/CgP7LHsGxqv/HUF8IRUFEIj5fwBMK4ugmCV64f8NcNCxhhTN2P8cbN2va2tboiGx47bHHUwH/r/CiOL9qVgiWu3m/6dKkFT8FmjM1zOL/vzUYsVQxnfvfxAy/8D/aEyz4j78vw+LpMb6QBVg0rv2Xx1DGeuW/xuQ+Tb/v/CjqzEBpuaD4miCy/5HoqsT2P7/phASX/jW/3ZUFTyRe////17Jgq6z/H8Pmoj7/f935JD4Kpf/X+JC4mu17P3x//+fpYqYPvf6fxyZy+YHtHOfGJJI8Zf/N2WQlYi8/P//ea8Ktryn8u0EOxJX7+3/9/kouVj1+GpBtIKk3IIJe0ZmRPO4SSWaVgYmhqELAJLE+CE="
+    },
+    {
+     "text": "キャットウォーク",
+     "advance": 152.0,
+     "offset": [
+      0,
+      4
+     ],
+     "size": [
+      152,
+      22
+     ],
+     "pixels": "eNrtVmtIU2EY/tZWSy1bsjKyNHKlWUpYUVJqRqVdrMyKLmQFUUYXKQgJtKtdqIkVLbvQhVpXs/qhFlQKRawsjEpFuzjTpWVsCeFoNvf0nbPrOUenjuhPPT92vvc5z/fuOed7v/c7hPyHJ+j7B3PFJId5NjHBn0f41Fp8Pcp0u2SakLyFbR4lG/DTPJVHlSHKo1RvES8kL2ODR8mUeCziUaeRKh6xYFdhd92VItY1DFQMo7iDDPo7PKpH93KFt+KhiuLSSbmV6DduWQH0RlBssYvGZK3sSq7niHENj8MVjzhFp17iPpX3G8fEXBqKy7+zY0tNUc76OLldFYf7wqlhRUeYywxZR76UeKq2o5KbIREZbm2J81EWzLztiDZMZIhX5urbWctNRglXpm+REiIJX6W6NYQl1leFEz+jnpIig2mE09fVaWJXXymO8XUcdE0Yh0x3tnqq0RDEjlailq0yhbe18MdwhdehPFXKrm0iG2/FGUKuIZmQUdCJnL6AxpzI9nxpMY+9Rn+sYFCDpoqKd2uYslmaGD/DgYTFTIvyL0aTzYCG8wDnQOtJNnnTYSYI2J9XZab/qM1Lz0aRVdDf+MOXzEU+IdsZhw5fhV+o8FWqDxtmO32NgsnaeqJ1Woo6oFmr/bSaEqHgIpiQQQ34GGLrYfghd9rqp8SLe/VU9MuLRjIzGgqhlTMTmgNtEjXWEumZWCKqQJxrfUnm5LcChqFMqKIaGw6hwPX17wOUtmGIXlerdaDOMJxyU877WW96VWO3dWEXbTtV0sgab63Mz1rBrup0WlPVlkHEW4Ol9swzH1pbVRLKRby6H5xleG3dUzKp7Ya8GXNcbG3EVxzrygY/i/esAyLSU0ctLy+ZTWE9OQoVUiRFwmS+NVgo7BO+Y7mqHnehcboXZVg+z8LJLtjKhGmibbhnV5KCdsBKhHAlSbhCJh2Q8PdNAe523L8cqgtoce4jWR50oaE426krsRKWFB53Fcu4hMzcJGzYsnuo9uvU12gNWhc4H7Aer4PISFzozNbIxzCv45Ppjrq0Q4MJfFG8Fh8C3ZxDDKSzb5phSHDEJ4CLdLcqoHbvKlhlwrcEAT0bGh6zFzs5ca95j4DigbxzexZvllxHz46bAU4i4Ml8QqZGLsQNd66CHrTBovYX3lAYn0m5TDTKOHGEHt/TeEtbWCr4noitz40QZC+nm+uo29eVZsqLbI8X8Suc9H7Kq/rxO/p7+qmYvD1zc5+/92X67+E38hTPYQ=="
+    },
+    {
+     "text": "キャノン",
+     "advance": 76.0,
+     "offset": [
+      0,
+      5
+     ],
+     "size": [
+      77,
+      21
+     ],
+     "pixels": "eNpjYKAB4KWeUdwP/vERrViBEcZixK7g3H9LYs1i+/bMFcLSvOyGVcXM/xnMqgH1W4kw0v7/LxEIa9n/v/VM6NL8xpFb/r/99h8I8mBiOi2xOAzr/78RymLp/v9/LReUwwwmrrwHmfL/371t/emOIjAtjv93YDeL9cX/ADgn4df/Y/xgFtNadhB1/s/NdS1RP7+xoOhhfvsVKMuiGz91jQyKRNT/R0gq3b5sZQMzcv4XgygVLkgM6KC6YMX/nhmnwF73RbHk6v8iZL4BB5jS/vo/DCE49z8wjASsc7pAHOnW1Tf+AI25v7q89/82FDty/j/nwvS72N3/a5DioOf/6e2Pgfp/cwJ5An/+P9v6/z4wACWefZBD1qX++X8SplmiF/7fAAcda0jRjP3PwXHw69ralmiwvS7AcLr5T4KB6/j/CGRd4rf+78ZMqWo3/z9VgqTit0Bjvp5Z9OenFiuKkqn/41i2/Z+ILCR/7f9DcQyz4j78v68KZTfWB6oAk961/+qoagL/L2WwaEOOY9eX/19ooBtlsuf//4PoNiz7H4kqIPDnFUryFpv97/9tVVQ1PJF7////XsmCbkP5/x40keP/TREc5Qlf/v/fKIQsr9Wy98f//3+WKmLGiNf/42giTf/rkIqKh/+fxaKGvcjL//+f96pgyyYq306wo4rY/j+HLJ/Hja7Fo9yCCXueY8TwOMfRNhaGYQIA+GLdfw=="
+    },
+    {
+     "text": "クラブ",
+     "advance": 57.0,
+     "offset": [
+      -1,
+      3
+     ],
+     "size": [
+      60,
+      22
+     ],
+     "pixels": "eNpjYBhSQJMVmechTrTG7Db5HxVIfNEffxyQ5bWM9aDAVBpdb/w/q9avcgh+z/9DjMjyq//DQQZYwMRYGwZ07i/inawAV6r76/+eqUCwaJoIRKBo0XwIWLDEDSxw6D8SOM6PsIXrElx4Og5Pzjm8HwZu/H/DBBdnXvv/nLICEOj9/W9OOKwa/m+As1mX/H8mD2bF/n8A9rXvpqWLYWDZNhs0vfv/58KY4vv+v9KBMI//rwXTacie+78eVavE73/yMOaz/3fVoXH8/zMkqEQ0FODg3v8IVL21/w/C2TbzhCAMzpv/GzA8Z/7/HReKgNDb/6GYYTD7/20udDHGPf+bUEWW/7/IjKG19v9PzEAu+v+YFy2Qf1uiK2Lu+f8vDkNr4b/fjsh8lr7/iECGAbVD//+koQtKr/n/OxpZwOTk//+VaIqUp/78/9oDTVB/8tf/bz0RfM6Abf/+f45CVSS/++//f0vQ8qDGvf///y2TQgiwHgdG9ToFdLfl/1xthOHV+tfTtFEEJM/PMcSSQnmxiDEy07LgAQAmlM5v"
+    },
+    {
+     "text": "クレーン",
+     "advance": 76.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      78,
+      21
+     ],
+     "pixels": "eNpjYBgCwEOcioaJ/vjjgMzX0hEkQhcjDvGe/4dQpB789yNsmOZlN6ziur/+75kKBIumiUAEzv+3I2zasv9/65kwhbku/YeB6RCRs/+tCZvG0v3//1ouKIcZJsq89v85ZQUg0Pv735wE0xgYEn79P8YPZjGtZYcIsS75/0wezIr9/4CRJNMY3L5sZQMzcv4Xg2nxff9f6UDkjv+vZcA0jReI+SN83V3hwCOUFyZpwAGmtL/+DwPREs/+31WHprn/n0UwTQs/x8rAoPEfFSijOlHs7v81EJbNPCEIg/Pm/wYGDNMSfv+zYGBQf/vkwX04ePROCTW1Xvh/gx8tDGb/v82FbhrbhP//cgkFntrN/0+V0MRq//80Z0AzzfTS/x9xhAyL+/D/viqqEHPP/39I+sCmqSz8+/+2KQGzTPb8/38QLZOrHfr/J40B2TQHz9V//v/o4MJrFE/k3v//v1eyoAgqT/35/7UHssiF/z////8xUwGfUVote3/8//9nqSKKqPzuv///LUF17In//6+Wi+H3o8jL//+f96qgC+f/XG2EJsRbrkNEmVhugSXTM/AOygIcANpSzc0="
+    },
+    {
+     "text": "グリーン",
+     "advance": 76.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      78,
+      22
+     ],
+     "pixels": "eNrdk0soRGEUx787M5g8E3ekJO/xLItRkkLySMmkiJQsLGdB0iQLpSGRnRXJipVXeRVG2ZCURxbGYrwaybOREQ3Tn/nu3Kl777iaYuO/uOf0P+f+vkfnI+RPFfSLrOQse8EvYPoXa76++vechUPlV8Lo9SHUTzC2y/zF+LbD7tHkrm6btZY0t/GGWFrIw833sIyjcp/+AA41LMvGGcaDOcOBaBpzYPueNgVXj0Jq65zwaF7lB001BMx4lidK3mVPsTbh1jlWiB80Qlqc2IqgmWLGMw0Ru1ilZOYUzf7RSLljKZAmBnTQGLePPY5fhOdwES0XF9yKDdUVZV5V1oXxuFw1DVkvqHfHmlvsRHGVJYwQEa0AxzSmQ6hk4RY1VkzT03U6pzwXWYrXeL78ApbGWmzSqH2wnZ95dfmYJICxB7BwxyM8IdwKE19WuMDZvRj7efTTTnAlxJOAZRypxX1KC51qeTXbcZYqtNSzeEyXNBpxF/IDS7cObMYIvaQdPBdKnmGbyzsyvhXaaAZeu1RCs9sBm07MKtkABmRQmSbzG/AxmShwswfvgTmNqDfyGHhqldtY9A1wPZwiuulRYK9K2lxs7WPlr6zSmC999IyhjCH/Xp9Li9a0"
+    },
+    {
+     "text": "ケイヴ",
+     "advance": 57.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      59,
+      21
+     ],
+     "pixels": "eNpjYKA3EISzOPmJ08EiJsbEwGDjkPBeCibk+e8KGy7lBe0Ittz//7wMDNOfid5aBhNq+b8cl87sf//D4RyB//+ApNDb1oAVUKsYb/z3xK6Rqe3//4mMcC7//78gylsfLuL6/9/i+RCwYFkAkk6Rrf9/F0B8+frB/fv3H/7/DyTvv7xnBVXAfPo/EiiAa2SMePH/uSOU8+PfEzj49z8aKlr5/6Gzk5PT7P8bgKS7Ekynw5H///eLwHjfP8ON5P73XxPCcvz93xdET/xfj3Aqe9RxkBPqGLBotfn/gQnMMH//fyaYse9/JCyaPWe/+///UdZi7Fob/m+AMHK/HGAHq//6XwUqFwi072gMK8NchFbGP9/gzBv/46FMWR4wFfH/DlxyY6s2iEbSyuLnB4sj3/8feFBj8Mz/RvRYRdKKAAJ3/zegpZr/X8SJ0cp78P9NThQRhx//yxmI0Kp/5f9bbRSR4C//dzIT1mo6//f/xwbIIswL/v8/yIvprcX/m5G5Uff+//+3XBRVjcL+SexYEn/fuTJkLveZHyvNyCwbhPioVMgAAKe4xwU="
+    },
+    {
+     "text": "ゲート",
+     "advance": 57.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      58,
+      22
+     ],
+     "pixels": "eNpjYBhwwGK+T5AkDWGTQ8B08m2JJ9NwK1u33wldaP7/GWBa9H1T/GcRnDov/3dHE2F+9t8awqo+wIJbI8Op//ZoIl7/nykpgoGqkg4vbp0n/9uhCjAe+48EzEjQmfz/w34gePX/+v79B45q49O5zIkZia/26X8SiN77PxAqwh/h6+4KBx6hvHCd//8/7zeCaRS7+X8rI4jx6L8hVEjjPypQhuvc+gLIPZ/BDeKxnvp/TxTEkPr/iwOqQv3tkwf34eDROyWEP1m81/76//+dLIgrPVMVLJz+/zChBAMJIamWdxdRAvj8/0LidDIw8Bkgi0b9/yxErE4UoPLufwMDOTrVH/w/x05QJ2bqY0l4//+BHOEsdfm/J5qI4LL/p2WJyIxbT7ljiNmxMQwFAABB6Z0f"
+    },
+    {
+     "text": "コネクター",
+     "advance": 95.0,
+     "offset": [
+      0,
+      4
+     ],
+     "size": [
+      96,
+      22
+     ],
+     "pixels": "eNpjYBi2QMnbGF3IQxxDVbYVE5nmp/yfjyYi+uOPA5qQ2t+/hgTMkRHkhgM+NoR4zP+paCp7/h9iRBNa+X8umGbEbf7d/0jAAySiUJ6dmZk57/+BzMycSm64Qt1f//dMBYJF00RgQp7//z+8CgSPb7vgNP/s4/sw8OO/M0jEHtnG9TB1XJfgYtOhQpLP/j8Ea/zzv5WYID8JMV8mKykBAo7//2QClWNe+/+csgIQ6P39bw4R4jn5fzGYIf7nnwoJ5sNB+r+frlAm65L/z+TBrNj/DyChzbv//3FOMKvs/yEG0s1navz3ww/KFt/3/5UOhHn8fy0k/V78f0HYPhOYPDmf/A8CifBH+Lq7woFHKC9e8xX3///gCGVLPPt/Vx2aB/5/Bkev4Yf/R4RE3/0/rsVQ8/8COBNo/EcFynjM52/+9v+GGlcmJAAYbOYJQRicN/83QFg5U9kZGIwu///e+f2/E1hE/e2TB/C0cv/ROyWc5mv0fADa38Ww7P/DcFQls//f5kLmc/T++w+NZWLD37Dp/P//v5d0As1XWPf//y5FJBW1/3+ao+rhvvj//1tfUsx3+vf/cascQyrQfAaGwJf/e+DyzD3//8WhapE4/v/Rif//7HGaKbhi7kwYeAkJnwRbZiAJMZ9BYgK8zFA79P9PGqpun2f/76lwLFmOu3yQQIlypPQDNR8OlKf+/P/aA0XIZMv//3tEgaUPG+4w4c5OToCBR/89ERKZ//uQlMnv/vv/3xKU8tn1+P//H/JIKZ4jspCSVMX/Wchy+T9XG6G5bMu7DlHy6xduUT4UPkZuZGDhYhjuAACkP07n"
+    },
+    {
+     "text": "コートヤード",
+     "advance": 114.0,
+     "offset": [
+      0,
+      5
+     ],
+     "size": [
+      114,
+      20
+     ],
+     "pixels": "eNpjYBhigJu2xq/b74QqEP54KzH67KvjwDRnrT1EQEaQGw742PDovPzfHVVA+/87ZiJszPu/GUgaTuXYew8SJnf/IwEPPDpP/bdHE7n/3xJEcZhlLFwuhFNf4v+lQFLjR53Kj06wwNnH92Hgx39nPDae/G+HJjLjf49j4aJLv0FuTcSpL+H/IhDV+U02xRzTTOJt5FQPaDgNDpcfp2du/3+BmZCNwg3C2MzEb+MyJ2akMAaDpalGbAwyb36bMuCx8aACbjNBNvJH+Lq7woFHKC9c9v//5/1GUF7bjUU5Fif+h4Pi8dj/JgbcGhP+//93ulACj40a/1GBMlx26wsg93wGOMUxgojG//MYGJhW/D/IwoBbY8L/d7/+//+zxZ8Zl43qb588gCem+4/eKSHikcV7LVDzO1mYBpv/TxiZFvx/BPEADo0J/xcLZ4Ki/H4QAzkpR6rl3UW4EOun/zoMFiv18ObHhP9LgKTB7G//QxjIS6t8BgixTf+LCZYACeD8yMAgVsfKQEnugIDc/7uIsHEZCl9wxdyZMPCSZBs1/n/nItVGCZTk5UxSKQcEj/57EbZxOWqFk52cAAOP/nviLcmxyM7/P52QjWn/1+GUi8hSwqNz6yl3LMX0u3mEbKz4v5ealSY7E0ElHPw8A9psAABeUz1M"
+    },
+    {
+     "text": "サイト",
+     "advance": 57.0,
+     "offset": [
+      -1,
+      5
+     ],
+     "size": [
+      58,
+      20
+     ],
+     "pixels": "eNpjYBggwLF7NyuQEn50G4tkQTucuW6/E7rsr68gkuv/S0yN2f/+h8PYl/+7o0t//wy2+v9zdAmmtv//JzLCeKf+2yNLCrOh6GTlQZIT2fr/dwGCe/K/HbLOs/9RwXS4DGPEi//PHRlw6tx26/r1f3+vA8GN/7+vX7/ZCpNwOPL//34RBhSdy5yYCfmTPeo4yAF1DKg6//9/3m+EqZP//yMIl9Nz9rv//x9lLcbQufUFUPP5DG40nUr/L0G4gUDpozGsDHMxdNqxeK/99f//O1lYUPz5AaI8/2+F8je2aoNoLDqBpFTLu4swEbaJE0Ee7/vfhOp97DoZGPgMUNUJvv1vSpxONMC68f9+BnJ0qh/6/1aVgE601AcG3Mt//39shC66+H8zCv/yf09MK+O+zxDCEOw7V4bC33rKHYtreehXHAAAS9Ozzg=="
+    },
+    {
+     "text": "ショップ",
+     "advance": 76.0,
+     "offset": [
+      0,
+      4
+     ],
+     "size": [
+      78,
+      22
+     ],
+     "pixels": "eNpjYBj2gHvOjakcUHZ4EKWmta/S2FwDYUp++L9RhnQTjIy14WB/JEPKYogwY9zr/x8SSDZt738k8Lj7mRdMQnT5/wUkmzbj8H4YuP7/Y6UFWFBGAUQG8UOUSEOomKQEKEAOUq1t3SDKVQDd4Jr/26De3PW9mQsubH+dFUzfhnvhIlQm/YYug9C3t+xAHe9+qmJ4ugjC4Jz25/9dF6ioyMP/YWBGcGQYGETBTSv8P4uBYfn/YAYGzf9PGFENE//9XxnGNjn7/z4bxOTD/89zoKhjg5sm+O0zH4PP/7UMDKUgc1FA9f9jCA5LtRskCe78/1yBAYdpDEv+pzCwz7JnYLz63xFVkeCb/9EYcSR54v8bfSg7/umD+yDwAGGa2x53MB34/wqaRxf/v8aCbpj7s/+PdGCcyOtXweAawjQo4Lv3Pwg9Qv/YoSmSWfzv/yFJDPeyoZvGuuX/BhQBlu7//wtRRBgt5/34/7OWhYGgaQLb/98UQslex///r0XiC8fPfgRMV1s0kMSYNRQgQBXVNPf7/+/IIbgc/lv//f8Si6yC9/n//5/nGaHG0n+M1At0px8wZ+4TQ/LkYaD8RiVU34RNC+RC8yDP8gXzwWDR/0twQb23/9/nM6Gk2nPzjEnJ2SyJSBFoUik4hAt0AFhL7OE="
+    },
+    {
+     "text": "ショート",
+     "advance": 76.0,
+     "offset": [
+      0,
+      5
+     ],
+     "size": [
+      76,
+      21
+     ],
+     "pixels": "eNpjYBjEIDyIXJ3r9juhCkh++L9RhjyzLv93RxVgjHv9/0MCWWad+m+PLiS6/P8Cssw6+d8OmSujACKD+CE8aQgVk5QABUEkmMW463szF5xnf50VTN/+DwMXCZi1zIkZzuOc9uf/XRcoR+Th/zAwIzgyDAyioGbxR/i6u8KBRygv3Kz//5/3G8FNMzn7/z4bxNzD/89zoNjLBjVL4z8qUIabtfUFkHs+gxsqwFLtBqa5d/5/rsCA1Sz1t08e3IeDR++UEOHF4r321///72RRk9mJ/2/0oez4pxCtDwiGFyjspVreoSpzf/b/kQ6ME3n9KhhcI8osBgY+A+SUsfjf/0OSGGrZiDQLKV1Yzvvx/2ctCwOlZgnHz34EjIotGkhizBoKEKBKwCy0PMT7/P//z/OMUJQI/icyrV7+74nCD5sWyIWmhGf5gvlgsOj/JbxmbT3lTnTeZUkMYhjyAABCv8vF"
+    },
+    {
+     "text": "シークレット",
+     "advance": 114.0,
+     "offset": [
+      0,
+      4
+     ],
+     "size": [
+      114,
+      22
+     ],
+     "pixels": "eNrtlV1IFFEUx+/kV63s6m6mWZaSlSarhSgWRWuSrlIJGmkvmQ9RvYT0EBKxENRDkFAvGiksfSz5IBsFWlRqYA+ZoJYlJWaayBrZboJgO7buv9mZbZw7wzhD9FbnYWbOmf85v+HOOfcS8t9oK036S4WqK/Xp1vgDhVI/y2rWlXf/eREdSJ7FwxQ9mQ3oYaT+BMp1Ed/CTgeYmhnM1monZi+gs5GzO00JQmAQe3UR+2BTLFcrbmnmGYbw224IkX7s1kV8RX9ZSlroWhkneOtV0yLcGEhP4yxnEQXLEbMeXQ3diuNViMzTH5cMomd7H6UCjHLBk8o/HcMEo0Y89SGbWOa9MVxdH7tliXivKELUrGoKYGx/2En4jCpC4o4esheLVnrEyL1J6sZXqyB6CQdREo389SyaCWnFYUK2YYpZIgLT13JFbV4/xqMF+gsMriQkE7SlE7LWg7GM8ExiLkFJrB7gF8c8P2ciB+Em5FyILRI7vnB1Bk/HhgORF0r4e+wTTId+aoZ3amJctEnfJi62x2kJr8kILhIFsfZncCf/4MIJEtNsI8ww9kn/Y+QB9wLg20CPZS++bdfsuxaMGuTE6OsInhFCJZ3C6FXgHSPrnHWXfW+oUnYPJq2aQAfYAiIj5g/BX0PLTJ9QqZwO0w7pjNwNoidZixfRgKCkNk/cfHsRo/myxm7HA/V5DE3ILqcfrCNSC7i1B4GTREosLGsLwH/FQOviH2PEok5cfbxlkmuk9kwtXnoji5lSaeQ1WMB/M00mtI/j48ZldjnjNDDnzNXipT5bRNBFn1a9wHB9Iq2LLu8CuhNlO3kZ5Vc1VRh0bI51bJv8s4z1ylbL8eJ73Qo61tFn/6NT1KhPlnfeTP51+wVoezIL"
+    },
+    {
+     "text": "ジェネレーター",
+     "advance": 133.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      135,
+      22
+     ],
+     "pixels": "eNrtlltIU3Ecx/9qLucybWupoOFlmKgvK40uqCVaWZlYhBEVo5ucNB/WRSN7qDA0VvjiQ0JGpEkK+aIPhaBoMHswp7VugrcNoQdlGLUN5/l2dtFzNnfOmdKj34f/7/z/vy9/Pud/J2Rd/NoQKZhOOrZrbf2W7wsWN52Nc0dV0EBfkJDxMl5wq2kZWwKjSFlcVIuashzzFU7YYjonn74k5DyHRm51EicCw3iD564o+I+xbcCAijH1j4a0G/xbE6rKKYpqRh9FVdyReRqHkRMQRSEwZWRkGssX9B01oZoJe+05col/Ry446vQ0DmF/IBSxM5iacMqBWl5TXAhTRNY4S6IIlvG5rl3UuKXHfOaqMDZ9xCvXR7SDVvGZpD8N2WytTOcKGTPjSzKXePvLaHsBWQ1GRC/0UtfXbfTzunZ8Ad0sX6r8tsc6Y7qZGUILZpnSVMx1B9+nbeyy5GJEOMf0TNHhgmUdOe1sSxqBQZFLMVtAasZJwuMiJPTWH3S4u9r6A53sCn2ESl/mxF5YDhJ/GKWfQglJhbeSCVFb8EGunIM+jdTA4Do8/LhcSn7nnjLFEIyc42sFRuTDv/ieEk5JV2JoFug9zGDOmicnljU9l8RkKho3ErLzM6z1VuS5h9yPi6PkrxiPJ7wYqToLg/6YvMZUqQ+GpAH0dcEFEvaEhmehiujUHIxcCi8M9YNhYKGlnsFIeAu8T+RiZI3CdkGkd9kIMFskChHfDnRHET6MPBqm2u3kCoNBSMkv6FgM1ctFjGWJdB+jx/Qg6Fxhl7rJCutNn9vHa1I02c6DxY1BYhokHowDhR0O2OrCRSiOz2BcFdbSJnCYK4t035hJ705hm+T3bmi12h50MqX2bjSb8GAsyQA7YHuWIAKR2QX0KJnLQiJgOsQwWFt3e93nXhsqnU1QeMr1DQLGqm0iEAV6wFIpfs83t56P8tmZZRpWVxVsohpNXgdkVYb40pd1zdUp/++rSKbcvIanVDhZ12r0D9YDlK0="
+    },
+    {
+     "text": "ジム",
+     "advance": 38.0,
+     "offset": [
+      -1,
+      5
+     ],
+     "size": [
+      40,
+      20
+     ],
+     "pixels": "eNpjYCAPsPDjk42SgdAqjIcPMMIENdsDOVCVmf75lMMEpP3/2bn8S4aJpv9/xoKqTnL5//+HVRgYGA9dYl51AWbgyv+9GBZ7Pf5fAaQsf9oJsUGFWN//t0JRI8MMJPhrQCSDMBM3TNjx/zMmZGWcty7YInjpPTDWhP/TUYxTv/L/3zwhGOfzT0kIi/HhfxdUt7GWfv2/GsIUufl/PdQbJv/fAH3LHL4JKUCVd6qAaeGz/6/ChDv+zwaZuvv/RAxPK1/7f08Wyma8+98NHPI/f2uhKQt+9/+qLDzo/79igXpnM4oq2VX//28VgHP7/08FUewqUf//2yBUGc76/v97CSy8lM0dX/xfOX3jmef//gPBfoioqG/PdSBvqxpc15T/UPDvxel1U/5ADXQDCnxfaobkhuxHh1b0lUTaKrKDeOv+b4AIz1saK4An0TnN1WagOgAAzMSGCw=="
+    },
+    {
+     "text": "スクリーン",
+     "advance": 95.0,
+     "offset": [
+      0,
+      4
+     ],
+     "size": [
+      96,
+      21
+     ],
+     "pixels": "eNpjYBi2wEOcpsaL/vjjgMRlDAjgBjMUygvx6GLEFHIuTIOCkgQk4Z7/h1AU//gvCaZN/7/EbbzmZTcMsdb/COAKF9X99X/PVCBYNE0EIvDlP4Sh+/8JbvOX/f9bz4Qm5t/V2AAGJ/5fh8txXYLbOZ0E81m6//9fywXlMKPKMd/5nwxnr/1/TlkBCPT+/jcnwXwGhoRf/4/xg1lMa9lRZf7fZoUyWZf8fyYPZsX+f8BIkvkMbl+2soEZOf+LkcWFnv/3hzLF9/1/pQNhHv9fy4BqvsH/h2CaP8LX3RUOPEJ5YQYZcIAp7a//w5DNX/1/I5Ql8ez/XXVoHvj/WQTNfKv/18G0xn9UoIzqDbG7/9cg86v/f5WAsW3mCUEYnDf/N8AEv/4XBdNB/w+CafW3Tx7ch4NH75RQc8+F/zf4kfh5QBcsZkUPy9n/b8MSA9Pf/3JgRtP/2YQzp9rN/0+RLGRs/P+74fP/dWgW1P7/aY6uk/nG/2iCxsd9+H9fFcEVWPP/RyCD9af/61iQTer5/y8OQ2v5/9fcBEw32fP//0Gkwsv74f/XdkDa8fv/xYjMp3bo/580jOKl4O//OLyG80Tu/f//eyXCodY7/v8/rgBmBv793w0VVZ768/9rD3TTHff9/9+Bx3Ctlr0//v//s1QRKdnf+v8VblvJ/0eCIFp+99///5agl8+C1////5iCz/EiL///f96rgiImP0EWwWmRgdD5P1cbYWp3uNsqSqDOKLdgIqr05x0ilSAAGy4VlQ=="
+    },
+    {
+     "text": "スポーン",
+     "advance": 76.0,
+     "offset": [
+      0,
+      3
+     ],
+     "size": [
+      77,
+      22
+     ],
+     "pixels": "eNpjYBiygM1EiGpmCV8/88qeCuaUHk1nYMhbyBCxHZcKRkwh58I0KChJQBZv+V/IwBC3l6t2OQ6zNC+7YYi1/kcAVyTxxv95DAysi76fVMBh2LL/f+uZ0MT8uxobwODE/+tgOZ1uMPfA/+0gqrEBly9Zuv//X8sF5TCjyjHf+Z8MZnj9RwGPcQdrwq//x/jBLKa17Kgy/2+zghkyEcEgsOr/XDDtjyeS3L5sZQMzcv4XI4sLPf+Pqg0cZlDAH+Hr7goHHqG8MAkDDjCl/fV/GLLe1f83IjhhxlDDLCPBfA1Un/9XRnWg2N3/a5D51f+/SsA5Up++i4ENk/ry0xAkoP72yYP7cPDonRKKWaIX/t/gR+LnAa1bzArjbfjfCnVZ9v+LbIRSt9rN/0+RTGds/P+74fP/dVDTMv9f54QaxnTkfyUBs+I+/L+viuAKrPn/I5DB+tP/dSwgrsPPn6bwCDD6+1Uen1Eme/7/PyiO4Hs//P/aDkg7fv+/GJRqF//PRYrNeS+dcZrEE7n3///vlSxwAesd//8fh+SYwL//u8FOA/PaIIaJ8eEwSatl74////8sVURKXrf+f4UbXfL/kSCEFXzl8Mf/WXjDSuTl///Pe1VQxOQnyCKVFDJQhsOv//+fqOAPeY9yCybiSjNGTl7GAS3iASq19rs="
+    },
+    {
+     "text": "スロープ",
+     "advance": 76.0,
+     "offset": [
+      0,
+      4
+     ],
+     "size": [
+      78,
+      21
+     ],
+     "pixels": "eNpjYBj2gHvOjakcVDOtfZXG5howy7kwDQpKEiBy/EoKCKAohMMEI2NtONgfyZCyGCza+h8BXMEi8f+RQQ0O0/YiK3rc/cwLLOrf1dgABif+X2cCi8T8f3kMBp78r8Bh2ozD+2Hg+v+PlRaossx3/iczQE2bCxdtxWkaEqj5vw1dKOH/bVYyTdv7vwhNROj5f38GXKbxR/i6u8KBRygvilbx3/+V0Uxb/X8jA07TNP6jAlTN1f+PoRlW/f+rBG7T1N8+eXAfDh69U0LWKvjmfzSqYXlACxezMpAVbov/X2NB5jM2/v/d8Pn/OrJioeb/HztkvsCa/z8CGaw//V/HQrJpLN3//xciC3g//P8aZLrj9/+LmSCm3ZoPAxfxm2Z0/P//WiS+9Y7//48rgJmBf/93g+g4lPirwmkUh//Wf/+/xCIns1v/v1bCArHk/yNBIJX8f68bDKz8X4fTk4eBdm1EiV4G+QmyCE6LDIhUibRCeCVSF6fbxM/NMx4yRTAA9q0H1Q=="
+    },
+    {
+     "text": "セキュリティー",
+     "advance": 133.0,
+     "offset": [
+      -1,
+      5
+     ],
+     "size": [
+      135,
+      21
+     ],
+     "pixels": "eNpjYBj0gJfeFiYcb8cQ437wj4+ANsaAAG4wQ6G8ECrEZKKsAAGKuhKkOiPr/yxMwXP/LQnp+/FfEkyb/n8JFWH/jwDJpDoj9f8UTMGZ/zOYVQPqt+JxzJf/ImBa9/8TqAjrmqVLoGClK3nOYNKMm3bFEyLCbxy55f/bbyBP5ZHiDLygWJSQM9bE9B/6BLL0DCMDA/OV9+BQ/XdvW3+6owiVnMHY8f8CC05ZKZeCebfBtj7Z0Przvz1I7Pyfm+taon5+Q9Hl1toABpPccDpDOtwPGQTrIWnnWPj/exBuR0KccLPBB5jamv8vA4upcEHSqA6ywip42hNCd4bB/4dg2vU/KqhC6FY7/f+ZFTTCI3zdXeHAIxRcMMzf0x5YA0miNr9fiyHZO/d/LAODgHVOF4SrGxEMAoX/X2GEhtX/6xC7IAHW+f8vmG5yghdBDd/+75KEcjTQHKuMmkRln/8PRHIFf8//09sfA5X95kQOFOf/x+Dsr/8hiS7o/0FkJYr/36IEuGTjm///7zHCuOpvnzy4DweP3imhOINxz/9uaK4LKZqx/znYpb+urW2J5kJNzgthTKa//+XAjKb/s1FdegrBEY/d/Ov/l9X/bxCbYbmTmKBp+i3QAV/PLPrzU4sVQ23H/xp0IeYb/6OR+Y3/pyE4/f//P6oS1ifeGUjm1AeqAJ107b86ptp1/8PQhcr/v+ZG4rLd/++NFBoLvZgZGIhyRsr/+diEl/2PxBS8+t8ArTwo+Ps/Dlmg8/9tjPKBKGcE/v+U52TvGprTs00GxZc9cLbh7s2bwODX/52bdtohHOG47///DmRX1f//48RAljN4b8FzjySSsNf/43C2PUoeg+cowev//39MQdKjt/f/n3gG8pzBwB3TNWfezL66DB/kNKny7QQ7jM2looAAyoimiMPdVpSaQuHYI2csFhj/v012M4SRhQxNrFzYRDXXzWUYBUQCAOdunaE="
+    },
+    {
+     "text": "タイル",
+     "advance": 57.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      59,
+      21
+     ],
+     "pixels": "eNrFlDssQ1EYx89FtdUyoFqToCGpV6hBLB5hIERYiFgNWpFOJmEQr4FEMIlEUiJGCRKJkEgpBlUi8QrxSDGobh3o/bv39t7eh3Yx8C3nf/7f97vn3O/ccwn517BXxv2SzAuFSqNnHGO8SLEWE6KvrVEWrGKBG6kfu6HRHlYluCYkCwFFQQPwcMHE002dzI8bBab5x+XCS0gG3uRkpg8P92x8YUTqp2/g0yFMzPAQYlCg+iM4OWH8os2iTXW84kV8tXwc/0CTd+HWcqofe6Jd7QJ208V5EZuUozlenKZV9TBno31GG2+qO91gYlBSV4FNBVoagCvV4IfbQgZwyh2utmHeDzzanDK0EcvKVXvn1ISUnSM4EUQt57Qy6+13qciCDO3GZAQ1FkoSmkkafLMItTZSwI5ydBZ2AdXsnWskGZ0XeG+WdV6Gxj/ByqP6LXh0YsbkxuMh6KqYaCduqTBqOcOlSUw0+XBn1iytULHQ1GfYCIt+jAdxYIj45evANjOlEmNtOGkHHhXbH6aD9IxasOuZIwz0RblzTgwLchHveeyYHcKV5DPXrfvHDdHu29RJvyDVQ9awaHGopCUJSX/8X/kGv+zR+w=="
+    },
+    {
+     "text": "タピオカ",
+     "advance": 76.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      77,
+      21
+     ],
+     "pixels": "eNrNVG9IU1EUv5vNnJWEtqZRBrqSLCP/RBahtVQs8kNCRPTnWzGzYkklkYIo0jMSZaXWwA+pNdJaUFZQOkGNV6QxMRGJsumSAhMjQsJtv967e0/v27LPni/nnN855/fuOffcR8iil8Jd6n8HDMWHVf+pU2s0QdhGrzeZcXcfTZKsuO+1/ZVM5MRsm6IwH/1BZA/QSLV0CCsuSgFzA0lwMYm5aFIUGtEVyLUfcA0JMv4xi/q1KJQiB4a2lb1iMjPQoqjMQnsAV8wEXKOieOBvqQZn/JHQU47h5+sFo/S2hUorRiyWW83RAnTOcp3j2jDMcVxVnTlc4lr+Fs3U0Ht8BpbMUP5V7qITCokXILsCyffnregCr6XWZXQTmUy19WqfkMMf9yPp2XtEuQS8FlS2eI7tImRDtYh3I8N/XwNwRmUWCJuhdcv8NXC6BabRqi0B83ABzxTIE+wT1VOkiip5Gr2RuinwiaQETrVMBl9fWWrggq0ehBUvWSRk0rtS1A5soP7ZuqWEpAxipmoGRiKTNeiDFzRuBNZ1cBDF5b6j+j2iGDSs2gfpGtjbZCV7Eo3qNehhsXu4QrV7VvGAlg0AP/IWJtPe8OKaiujBM2CS50+MqDWecTY3msfYG/gyFyBTHfqEX8cEQyf15W+nHxZqbFKc9+AEPhvCWmwqmaxISZbjA58gGqvgnAM1dozR8ZPTuDOHprUDHTrh+6ESUAL3hTzj3twjBeX3KyhSZAohZG16fA4+yFX6DvxOI2RHmcn0BSflwfLA9HnFAGO/za92E/uLEKRX3ooe/MykT1+QiQh59O1TnC5g3JGmmzb749a79ZXmnfNo4sMXnY9SZC+ifjNt3FxaURw7l7MkfBH+rf8CgeVCMQ=="
+    },
+    {
+     "text": "タワー",
+     "advance": 57.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      59,
+      21
+     ],
+     "pixels": "eNpjYBhQkG3FRKZOtb9/DcnUuvL/XDDNCCbD6mvgoKGSC69Oz///H14Fgse3XUDcWf+RwRZ8OiWf/X94HwT+/G8F8af9X5kAA+f+9+LRyXPy/2IwQ/zPPxWI1jK45Kn/Sbh18u7/f5wTzCr7f4gBTSvz5//GOHUqXfx/Qdg+Exg3nE/+B6FrNfr/lQ1I8Uf4urvCgUcoL0jO8MP/I0Ki7/4f12Ko+X8BErlz/lfCtNb/3waiNP6jAmWwZM5UdqDhl/9/7/z+3wmi3ixYG6qT5cH/RBCt/vbJg/tw8OidEpKzOXr//YcGFjLI//+Sk2Ci4L74//9bXzRBs2//0wnqlDj+/9GJ///sUQRt3v7fyEhIp8+z//dUOJYsR1bIVv3r/xEeAhpNtvz/v0cUmILZEGJ8GXf+/1/FjV+j6/H//z/koeU55ff//79KIBhAW951iGKIel0r5SOc41i46FyuAACZlLmz"
+    },
+    {
+     "text": "ダグアウト",
+     "advance": 95.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      96,
+      22
+     ],
+     "pixels": "eNrtVFtIFVEUPeOj1LpXTa9FvkpLTU1MtLwhSvawtFQK/OhFUWSF9BEU9ICI7EkZRCEUYQ9RsdJLeS0SMxMxLTURTD80K+ma6c3SFK+P1cw448yZUekj+mp97Dl7nb3Xee3ZhPxjOKmpmX9B1s6KszaRgUNrFDO+Qb0rp8uM3hL4B/rHTadYu2k0Mq9lhkCdK0pibfLw0icN1tNkPsRhmigoi1UFaUxI4b4lrxdW+gpUN7axH6aq1L/Zj5Dct+VlE6ioXTaReh8HaK1GxKn0L6BnF4s9ubkOEtXgptPpPNJu81QpKNxlKa9FC1gU4iRrffRWYmINYpTyK4bFvH6dQIVbRMpgw/neHq4uIg6icw5LXaNWLBXFqhGtkJ/7ERkpHApRLlC6NpRkcWjHU1lkhF5DiL95bCPnXEZltogmPJtS37kWDxh+VI9945TjGzznH5Vpw05ZaBuWE992nCHj+tJUHs5L+jmx8oJwf4dX9i7cKAq9Gp7yqEedIz+KQZ9WFtuEsLgu3GFU+h+QKOkDpqthorvOhJeauIFb7I2+QDpPJXWh2mV81ojr8qO2YnHqUKawuyuS/hIMaSV9Yye7RP3+WfwFpI/dsyObv+JL4lZ84/9e5oglRyij1Rj0kuv/hDPxFp0b2CsVWxGR3b9NwiO2PMyevO/PGTcDMDixH1FT2yqcSOTRLfMcnMTO4dqLBEK/7/x0cwP1ysfYBfT0w9sWo9FOTqTi8WS/sJUBVQxR1o82VB4zrw6jsByielIBzAFUo2vB9knkbbPwK5iQqeufhf4T3gcYcVpG+VSjL4raZhaabdWpQVWwJJNp9Z0zRlChI9a7pVPOPtGPjnDqhEYMRKh6d3z+CMzr5ZSqP/hd/I7hs9TOgi91A4VucmrHD/SsUsq7dgBj+e6K/raB8h3Y1lUcQlHWN4G6eFrKPtvgqb6cmM+ZIQrKWKPonzOOhirTmLS1DPkPQn4DW/Rg7g=="
+    },
+    {
+     "text": "チューブ",
+     "advance": 76.0,
+     "offset": [
+      -1,
+      3
+     ],
+     "size": [
+      79,
+      22
+     ],
+     "pixels": "eNpjYBgZQJOVemZlt8n/qEATYzEoyyfTuPh/Vq1f5SBsD9+g2JymhSe//v//144EM0yMtWFA5/4i3skKEOE9/8Hg98XFeQZMJBh36D8SOM4PE7bOTAzzCPl/jlQfzjm8HwZu/H+D6hBV0o1DAg3/NzDgM86ttQEMJrkRZdz+/7lQlt+WdWuBYOf/9yBq7aYwsGgVPFCEwHz+CF93VzjwCOVFMU3i9z95KDP9PyooBYvqRgSDQOH/VxBVGmiqlFGMq/1/EMYUUlEAgZj/B8C0sgiyOuf/xyAM9bdPHtyHg0fvlJBVCb39H4rm+8L/U7GESer/hUSE3PL/F5nRhA78j8aisON/DTHR+tsSTcjm/xd+LCrX/Q8jZBhL3394tMKA8K3/7djUXv1vQCinnfz/vxJNTOXy/0tcSHzD3Zs3gcGv/zs37cSdjzkDtv37/zkKTbT4y/+bMsgC9iiJIhCXaazHgbLrFNCFVY+vFkQR4IIkHghQ5sXpOsnzcwyxCDMxDE4AALNf5S4="
+    },
+    {
+     "text": "ツリー",
+     "advance": 57.0,
+     "offset": [
+      -1,
+      5
+     ],
+     "size": [
+      59,
+      20
+     ],
+     "pixels": "eNpjYBhIwGqFwmUMCOAGMxTKC/HoYhQB4sv/9cGcBld2MP3jvySYNv3/ErdOrVtXGRkYmv9PA3GE/v/XBIt++S8CpnX/P8Hj1Mf/XRgYFP+95wRyvP/fYyBeK0P1//VA8uD/cCA56f8UUrRK/PotzcCQ8aeRgYH56X8HUrQyrPtfxcDALwVkBfy/y4Sq1eD/QzDNH+Hr7goHHqG8EGXOlbLQsD75v4ABVavV/+tgWuM/KlBGsz7h/zMuKPPrf1EwHfT/IJhWf/vkwX04ePROCVWnzsf/0VAm09//cmBG0//ZRCQo9Sf/l6OLMd+Am4YHuLz5f4QLXbD8/2tuQhr5Jvz9v58fPYkW/P0fR0CjRM3r//+msKFpdNz3/38HAZ2ij///v+mOJih4/f//jykE/amxK4EVQ9Dhbqsow6ADAMNjk+U="
+    },
+    {
+     "text": "テレポーター",
+     "advance": 114.0,
+     "offset": [
+      -1,
+      3
+     ],
+     "size": [
+      116,
+      22
+     ],
+     "pixels": "eNpjYBgFOAGbiRC9rRS+fuaVPT4F2VZMhMxgMlFWgABFXQmomJaOIDalpUfTGRjyFjJEbMdjntrfv4aE7GT/jwDJULEH//2wKW35X8jAELeXq3Y5HvNW/p8LphnxqGFds3QJFKx0hYqd/2+HTWnj/zyg+kXfTyrgNs7z//+HV4Hg8W0X0uLs7H9rFL5OdwMIHPi/HUQ1NuDWKfns/8P7IPDnfytldnr9RwGPcWrkOfl/MZgh/uefCi5F0uF+yCBYD6udMhHBILDq/1ww7Y/LNN79/49zglll/w/hdJgrqg/+V2HYyYsWn1DAH+Hr7goHHqEgZUoX/18Qts8EZhXOJ/+DcKliUGsFx1Tn/79guskJ3c7wc6xgOswYaqdlJJivgeZYZQYGww//jwiJvvt/XIuh5v8FJhyq4EDx/1vs8Znw+58FiJb69F0MbKfUl5/g7Kf+9smD+3Dw6J0SUCxnKjsDg9Hl/987v/+HOB6bKhhw/n8Km51sE/7/ywWzNoCSIdif2f8vsuFNgBy9//5DUxJe0Ph/GhY7TS/9/xEHFsj8f50TaifTkf+V+A3jvvj//1tfgsX2/f/eGHaqLPz7/7YpmO/w86cpPA0Z/f0qj88wieP/H534/8+egJ2d/2+zoNrp4Ln6z/8fHVwQ/uL/uUjpdt5LZzxm+Tz7f0+FY8lyRrw2Mtb//+OEInLh/8///3/MRBRxDmCyDWKnGB9us0y2/P+/RxRoJv4419v7/088qtCJ//+vlouhigVfOfzxfxb+8HI9/v//hzwmwulH4dgj9LDiLdfBUObw6///JyoEUs+Wdx2iRJWurFxEKWPk5GUkpIaFi2EwAgCtHW17"
+    },
+    {
+     "text": "ディフェンス側",
+     "advance": 133.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      135,
+      22
+     ],
+     "pixels": "eNrtlntIU1Ecx+82V2ZFtvlIKOxhZtrThkhGUZGZEaJ/BIbJqFhI5mNasR6oZQ+SMuqPyh4iVn+UTiKqERMRoZL6QxuklrlSU8uslVPXbH27293dPdvumhA9/uj7xz33d875nfM5v3PO716K+jcVMOXvMwjWT20p/wPzCLV7OePSaddm/77STd/jfm0lY+m0Cueqm2mdtxptj5jKNZ+6u2zq6dhhjricyOu5dM9OBaucBI8TzNfFu1atzWX98uX2qmuI1nWXlw9qBJ9POjBW9r3W29T5XHQ41MP4aSC13RPGDVgKhM5VRwm/dbaaGV8bKN09itJrBDjrwPip8gKZUna8kNURYLWn7j4lQLWf3RDZnkknixi/x2hhCC8gl9I1p6f3jxVDcAJNPq6VC2Dy8+wiN+Mhc9uE1ePJBlG7PYiLRrGb0lmDQ2BIQ6QSTtKQiYSnbwVGUtwmyoHWztPTwao72dEcb7w7zvaSiTwnPrwUW0vxE1gxXDalEM5axzmGP0HPcvf1NiKTeYnqpg+UAQP0syuJa1/iy7QOYTPhJekF06cAvTwYioY6q57BYCsbYli/yYXDeBDiThELUwBhHkMW7+YEvUIVad/CbeZl0/ttVoxhvX7U/WxshsZplJCiD0AHTxYQ1OMK5R0jsAmtZEI+gKFp9gFkCVaMNpXqoztGHso4I3jrHTOMt9DKM/4+DM/0jhHehrezCTuL3u5Ksd1I4NkUu25iF2eUAp37pYv5MNIsLtPyYqQboJ9LRLAIo4WDUIsJjGa53P3CSowII6JRkUjfeR4M4UELLlHeMGRaoD6Y+EZUwZRMxX2B2ofDcLmwjC6izm1J7hirGoEy0c8xJqXWAiMqIttsfIP+lXS5egSVQhYjqCRiwWkJlbGCxDiIr9HeMGZl0xfemEFE8FCeUqnUooZ+Kg/YVh9ZXGsCvl2fxfWK0wCPmNOUbEEJi6GAKpVJZw6MUDW+pVLeMBLN9Pjk6ZztlG+ibH8r74DeU2FkuniBIUdo8tE5lcGYY2j1FTx9O4G22lmMDFP/Bp7TvgwvnewtRU5XhJqyU85JIWW2fV+sy5ct9MwMziiezkQju9Eko6PTFxn0YQA1bOvCAN6PtvrK7/nrialLmWdN/j7+FHX1/rmZ1H856QdayPdE"
+    },
+    {
+     "text": "デンジャー",
+     "advance": 95.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      97,
+      22
+     ],
+     "pixels": "eNpjYKA3EOGnpemM7oLX5xOhjoVcVwi86Pf9Zw22CotslAyEVmE8fICRFGOd3j95DAbP7qX80pjjBRTSvOyGocz0z6ccJiDt/8/O5V8yKRbYvXhwHwweXWNukgcLLfv/t54JTZnk8v//D6sAPXfoEvOqC4yURQZL9///a7mgHGaYqNfj/xVAyvKnnRAbRESnJZZcKxJ+/T8GiUqmtexAUgZkDX8N2DJhJm6oKsf/OwiaJCwpLIQAwpIwvW5ftkKcmfO/mIGB89YFW4Se9B6Y595+BdrOohs/dY0MLgsa/qMCV5iEAQeY0v76P4yBQf3K/3/zhKAy6p9/SkKZK/73zDj1DaTPF+TDCF93VzjwCOUFKUk7vB8ELv3/AKYPm6HaL3b3/xoQzVr69f9qaF68+X89KI6lW1ff+AM0+v7q8t7/20AyGmiOVUYyKAx7aIpe+H8DmquUd6pAwvTs/6tgIYE//59t/X9fhIFB4tkHObDX3j6BJkhwonynhGRS8f9ZWMxXu/n/qRKqkPK1//dkIUwXYLjf/CfBwHX8fwTBuF71PxtTMO7D//uqqELB7/5flUXiT/0fx7Lt/0SC5gt9+a+CLmay5///g+IoQrKr/v/fKoAsEvh/KYNFGwtBC2b+348qwBO59///75UoOg1nff//vQQ1hwv8ecVERLaq+f/TCImr1bL3x///f5YqIsW2b891YLrYqoau9fh/U4LGy6/7/ycSpVJ4+f//816UMHMDmv59qRmm5qb/dQQtyPzx2hNVxKPcAt3j85bGCmDTbPv/HOEQ0hUhv1zkOEpEFA9lAABEYBRH"
+    },
+    {
+     "text": "トップ",
+     "advance": 57.0,
+     "offset": [
+      4,
+      4
+     ],
+     "size": [
+      55,
+      22
+     ],
+     "pixels": "eNpjYBjMgHvOjakcIMa6/U4kaGtfpbG5BsS4/N+dgFIjY2042B/JkLIYJHjqvz0BbXv/I4HH3c+8QIIn/9sR0Dbj8H4YuP7/Y6UFAy5tWtu6QZSrALpEzf9tUNbJ/8ucmJFk0m/oMgh9e8vOwMD47qcqhnuL4Nr+/3/ebwSXKfw/i4Fh+f9gBgbN/08YUXWJ//6vDNe29QVQ5/kMbghf8NtnPgaf/2sZGEpBBqCA6v/HGODa7Fi81/76//+dLERgyf8UBvZZ9gyMV/87ouoSfPM/GkkbkJRqeXcRKuC2BxKRgf+voLlx8f9rLKjaGBj4DFDV8N37H4QejH8QgY4j3li3/N+AIsDS/f9/IQMBbQLb/98UQklhx///r0XiY01c7vf/35FDcDn8t/77/yUWWcXl/55oetj8gKlwnxiS+w4DY2ijEoqirafQc4De2//v85lQovncPGPCmcqkUnBQlQ0AJQSktA=="
+    },
+    {
+     "text": "トロフィー",
+     "advance": 95.0,
+     "offset": [
+      4,
+      5
+     ],
+     "size": [
+      92,
+      21
+     ],
+     "pixels": "eNpjYBiqYN1+J5qZffm/OzKXX0kBARSFQEKGpelpMFDgQYrZp/7bI3Pj/yODGpBQDIpQMglmn/xvh8yN+f/yGAw8+V8BEjJpb4CB5v//HdH0F4uSYPZcOLsVYjYS0Pn/gwtFgLHj/wUWPGYvc2Im1uyC/3tQ+BwL/38Pwufu//+f9xsRZ/bJ/znIXLXT/59ZQdNAhK+7Kxx4hPJClG99ATT+fAY3YbMt/v8QQfB4G7793yUJ5Wj8RwXK0PBm8V776///d7KEzGY8iCQp2fjm//97jDCu+tsnD+7DwaN3Soi4lGp5d5Ggu8v/f1OAsMRjN//6/2X1/xvEpUE+A0Jmx/z9nwdl9v///6hKWJ9YswnFJVPN3/+zYRzxhV7AtEW62bfmw8BFJLPtgelpFjOqVoJmo+X5OJTYroIIKuaf/v//Sya6VoJmX/7vicxN/r/XDQZW/q+DCHr9+v9nqQIDyWZvPYVSDqpEWsHZRpG6UFZUowIWrcb/b9OseNZcN5dhGAIATk0S/g=="
+    },
+    {
+     "text": "トンネル",
+     "advance": 76.0,
+     "offset": [
+      4,
+      4
+     ],
+     "size": [
+      73,
+      22
+     ],
+     "pixels": "eNpjYBi6QMnbGL+CdfudUAUYsatL+T8fmctnrMfAwOPkiBC5/N8dRYPmZTesBsX8n4rM1f9/i4FB/v8HhMip//YoGpb9/1vPhCKiUJ6dmZk57/+BzMycSm6ooPL/iwwMYv9fIpSd/G+Hoo2l+///tVxQDjOIsP+PBNZDZVT+n2dgEMVnEANDwq//x/jBLKa17EBSJispAQKO//9kAlWk/v8UhkHLnJhRTXL7spUNzMj5X4wsnv7vpyuMrfv/EIZB//8/7zdCMcmAA0xpf/0fhhBkavz3ww/Os/i/DcOgrS+AZp3P4EaPJ7G7/9cgeIr7/39Aimyv/0sxw4jFe+2v///fyaKaI3rh/w1+GIe/+dv/G2pcmZwwgdT/vXCDxHUQgS3V8u4iqjlqN/8/VYKyNXo+AB3dBUwaD8OhQlP+Z8MM4jh0mQMp1vgMUMyJ+/D/viqYZdh0/v//30s6gQYprPv/f5ciOF08/m8MNYhn5//z3FijHwhM9vz/f1Acwnb69/9xqxzQL11ATuDL/z0gwaj/dxghBmld+n9DAns64onc+///90oWeLqyZQYHCsggBokJoJQh9OR/FigY/7/v+P7/mCi2LKLVsvfH//9/liqiOxJqEBhw7ft/nhUUysCQ+zeZHZZpPZHVi7wEJqteFUzfZv7vg7MX/H+rBk4Sf//fdIEJbj2Fmvs9yi2YsOX+iv+z4Gz2emjZ5F/ASnLBxi3KN7RKYgCGiv1A"
+    },
+    {
+     "text": "ドア",
+     "advance": 38.0,
+     "offset": [
+      3,
+      5
+     ],
+     "size": [
+      36,
+      20
+     ],
+     "pixels": "eNpjYKAWsK+OA9OctfY41eT93wwkDady7L3HDeIvP3NwPxwcPmsIEkv8vxRIavyoU/nRCeLv/Y8CFoLEEv4vAlGd32RTzEEMeRkRYRjI+v9CCEmNcIMwsgtMLXkZGNTf/fNhgKg5qIDpynv/zRiUH/xvZoCq+f/vdKEEmppr/43cX/1fwAhT8+7X//9/tvgzI6u5+181/ed0mFDC/8XCmaeBPrgfhKTm039BBnk4L+H/EiBpMPvb/xCEErn/b5BNTQCHDwODWB0rQjD9/yZUNcswfMV+838MATVM8//fYEVVsxxNicTW/99MUUTS/q9DVRL78f9bR1Shiv97UQU4l2yQRTOZg5+HCqkQAGxMe7g="
+    },
+    {
+     "text": "ドロップ",
+     "advance": 76.0,
+     "offset": [
+      3,
+      4
+     ],
+     "size": [
+      75,
+      22
+     ],
+     "pixels": "eNpjYBiugHvOjakcIIZ9dRxYgLPWnkyj2ldpbK4BMfL+bwaShlM59t7jBvH5lRQQQFEIh3YjY2042B/JkLIYJJj4fymQ1PhRp/KjE8SP/48ManAYtRdZ0ePuZ14gwYT/i0BU5zfZFHMQI+b/y2Mw8OR/BQ6jZhzeDwPX/3+stGBAMkq4QRiiKOb/XLiGViSjtLZ1gyhXAXRTa/5vg7IS/h9UQJbBZlT6DV0GoW9v2RkYGN/9VMXwaxHcqP//ThdK4DWq8P8sBobl/4MZGDT/P2FENUn8939luFHvfv3//2eLPzNuowS/feZj8Pm/loGhFGQoCqj+f4wBbtRi4czTwHi4H4Q7rJb8T2Fgn2XPwHj1vyOqSYJv/kcjjFoCJA1mf/sfgtsotz3uYDrw/xU0/y3+f40FYdRSMC1Wx4o3BkGA797/IPTo+2PHgDBqGQOhGIQC1i3/N6CoZen+/7+QAY9Rt+bDwEUUowS2/7+JkpGMjv//X8uAbNRyFKPiUDJOFULC/f7/O3IILof/1n//v8Qia037vw7FqOT/e91gYOX/Oqgomx8w1+0TQ/LbYaBFG5VQtFb834vCV4m0QvggUhfK0nv7/30+E0rSPDfPGC2JcfDzEFMomVQKDslyGQCbIAjF"
+    },
+    {
+     "text": "ネスト",
+     "advance": 57.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      58,
+      22
+     ],
+     "pixels": "eNpjYBhAoORtTKbOlP/zCapZt98Ji2jM/6lIPOfCNCgoSUCIXv7vjqJHoTw7MzNz3v8DmZk5ldwQsdb/COAKV3nqvz2KTnskVf/XQ8T8uxobwODE/+tMcJUn/9uh6JTJSkqAgOP/P5mg+oH5zv9kBpw64SD9309XNKGE/7dZkXUuc2LG1MfU+O+HH5qY0PP//gzIOv//f95vhKZIcf//D47opq3+v5EBRefWF0DN5zO4EWL8zd/+31DjyuRE0Vj9/6sEqk47Fu+1v/7/fycLFdHo+QA0qoth2f+H4UgK84CCi1kZ0ENIquXdRTDXsOn8//+/l3QCdSqs+/9/lyJUGWPj/98Nn/+vY8UMWz4DMOX07//jVjmGVKBOBobAl/97IKoE1vz/Echg/en/OhacsZJgCwppiE4GiQlsYEHvh/9fg5Q5fv+/mAl/fEJ1QoD1jv//jyuAmYF//3fjSn0QkPm/DxGNt/5/rYQ5suT/I0F4ivfEorPi/ywER36CLILTIgNjbT3ljkUntygfw6AHAIf3x3g="
+    },
+    {
+     "text": "バック",
+     "advance": 57.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      58,
+      22
+     ],
+     "pixels": "eNpjYBh4IN7Mi0/aQxyHhOV6qacT8WgU/fHHAasEo/j7ptg/Wrh19vw/xIgqYrU2l4FBd+cRxpI3PG5MODXq/vq/ZyoQLJomAhPK/r+RgYH39X9PDmE8buW69B8GpsPE5v4vB5I1/w8hK9Ta1g2iXAWgfOa1/88pKwCB3t//5jBFN/7bAEmhL//NoALpN3QZhL69ZQf6/d1PVbAQ65L/z+TBrNj/D2C+lfv/hQ1Ez/i/DCpS+H8WA8Py/8EMDJr/n4CVie/7/0oHInn8fy3Cm5sgIfD/lwRERPDbZz4Gn/9rGRhKQWYwMEg8+39XHRqn/z/DA+jw/zQI48T/CqjQkv8pDOyz7BkYr/53BAvYzBOCyHDe/N8A06j575cohJX1/zpUzG2PO5gO/H8FLQZn/7/NBWPPAbkKkkZ+/zdGUcZ3738Qqsba/z/hAavyCxyyYLDnfzeyMtYt/zeg6GPu+f8vDs7b8H8fnJ3z/z6S4wS2/78phKxR7dD/P2lwnv//f2ZwjsL//0Zwjvv9/3fkkPQpT/35/7UHgr/w3wIk2RvvoP5i89v7//8+MYSM/O6///8tQcllqoLI7mGFMvTe/n+fj5L483+uNiIqj5tUCqKJ8A54uQMAqS6zbw=="
+    },
+    {
+     "text": "パイプ",
+     "advance": 57.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      60,
+      21
+     ],
+     "pixels": "eNpjYBgUgKtyshFhVdxzbkzlwBBdvqHitTyqUEE7hqr2VRqba9DEmBg+CzEsTUQRy/73PxxEGxlrw8H+SIaUxTAFVqszGRh0dhxlOFlu/sgc2bS2//8nMoJYe/8jgcfdz7zghv/fzMDA//a/u9quK5lIWkW2/v9dAGHOOLwfBq7//1hpAVcz+38FkGz4vx/FuYwRL/4/d8QMqpr/25B41/7bgWz59h85kB2O/P+/XwRLMO/9X4TgSP//Bg7yOf8XwYTYo46DPFaHRav47//KCF7G/61g2vD/D1EQzek5+93//4+yFmPVW/3/GBJv/39oAJ35XwyiAoE2Ho1hZZiLTa/gm//RCJ7qv98SEFbe/0vgQNrYqg2isepd/P8aC4I37f8mKEvi7389JGXY9Nb8/2OH4Mn//O8EYx/834ZXL0v3//+FyGn4/1E4u/D/bXx6jYCBX4vEd/3/H+EIlf/IjkbVy+G/9d//L7HIZq3+vxKJd+dbOHKwNCM59zAw9DcqoTrERBzZVTxInL5zZchp4tw840FRyAAAYs29vQ=="
+    },
+    {
+     "text": "パラボラ",
+     "advance": 76.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      77,
+      21
+     ],
+     "pixels": "eNpjYBgigKtyshFhVWxyTexEGLZ8Q8VreRBDy1gPCkylkeRLDqUxMLSflHlfz4BHFRgwMXwWYliaCGKu/g8HGUgqWv8XMjBo/k4t/CaCU5XV6kwGBp0dRxlOlps/MgeJFC2aDwELlrghGdb4Pw9I9lSx6zDgVJX9fzMDA//b/+5qu65kYvW/TncDCBz4vx1ENTbgCarZ/yuAZMP//ThVeP1HAY/xGHbtvx2QFPn2HxqVvpuWLoaBZdtsgCIyEcEgsOr/XDDtj10VCEj//8YBouf8XwQRSENxxnr0MGPApyrj/1Ywbfj/hyiYIaKhAAf3/kdAVIUZQw2zjGTArYph/39oqJ/5X4weAub/33GBGVKfvouBDZP68tMQpyoG1X+/JSCsvP+X0FQx7vnfBGFt+N8KdVn2/4tsuFQxTPu/CcqS+PtfD1VZ0f/HvGBG5v/rnFDDmI78r8ShikH+538nmOjB/20oqgr//XYEMxx+/jSFR4DR36/yWFUB8+P/owjh/7eRFEmv+f87GsJc/D8XKTbnvXTGqorB9T84kUGAyn+EP/Unf/3/1hPGcwCTbRDDxPgYsKta/X8lkmPufAuHMDTu/f//b5kUsm+Crxz++D8LJRgwVJmII8ka8cBY9a+naaMGs8Ov//+fqKCKYarCChiZMYU4eRkJq6ISAABdQCtN"
+    },
+    {
+     "text": "パレット",
+     "advance": 76.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      77,
+      22
+     ],
+     "pixels": "eNpjYBgigKtyshHVDFu+oeK1PIihpSNIlIZ1+51wyDAxfBZiWJoIYj7470eUYZf/u6MLWa3OZGDQ2XGU4WS5+SNzkMj5/3ZEGXbqvz26UPb/zQwM/G//u6vtupIJFjn735oow05iWjr7fwWQbPi/Hy6C3TCtbd0gylUAn2HXwEIi3/4b4TYs/YYug9C3t+wMDIzvfqoiDFvmxIyiTvr/Nw4QPef/ImyG8YLJwv+zgLH9P5iBQfP/E0aEYf//P+9HTk4Z/7eCacP/P0QxDQs/xwqiBL995mPw+b+WgaEUZCzcsK0vgOadz+CGiez/Dwl1hjP/izEMS/j9zwLMWPI/hYF9lj0D49X/jshhxuK99tf//+9kIQKq/35LQFh5/y+hGcY24f+/XIiQ2x5Ikgr8f4URLQKkWt5dhApM+78JypL4+18PxTDTS/9/xKFGBN+9/0GYSYPPAMKX//kfniUO/m9DMkxl4d//t01RzWLd8n8DnnS2/P9ROLvw/22YYQ6eq//8/9HBhWqWwPb/N4VwG+b6H4mv8h/qzwv/f/7//2OmAlpic7///44cnuy0+v9KJN6db+Fg+sT//1fLxVBNYvPb+///PjG0jO6JwjcRR+IY8UATarkORmbSe/v/fT4TqtjWU+5klnYmlYIMQxMAAAs22kQ="
+    },
+    {
+     "text": "ピザ",
+     "advance": 38.0,
+     "offset": [
+      1,
+      4
+     ],
+     "size": [
+      39,
+      22
+     ],
+     "pixels": "eNpjYKAZUCkPZcQQZOMBUzaRulABpZcTzraCWbqlQSDKaXqyq8PSXrDQrP8lUGUF0xnUH4JZIf+Xgqjk/zMLTjm/5wSxJ/zPhirzumrQsBvM8v+/AETF/58q/NNwgRyI3f8/C+qI1H3Xt8mjKWOw5oTIQpWpND39vx/EUDi1a/vZ/0+2A8Gl/w+37zhoAlPGqFd95v///8djQHzV/2jAAarswhMg536nDsR0dnVFhdT/axSAoPj/IgUFFW6osv//zjQYowQY1G3J/yfBhfr/TxdHD1KosqL/bUjKsjBCPuj/YhA16X8OXmWB96aBqDP/HfEqgwC9/585kJQVYVfFdvT/ZASv5v+TQl8nR4/wzKZlzUiqxHb+fyqC4Mq9QITkIrioRP37/y/0kQ0Xypi8fN36VQuntRZYwgVVH/zfLE1EEpW1o13yBwAUcqLE"
+    },
+    {
+     "text": "ピラミッド",
+     "advance": 95.0,
+     "offset": [
+      1,
+      4
+     ],
+     "size": [
+      94,
+      22
+     ],
+     "pixels": "eNpjYBgmQKU8lJHKRtpE6kJZSi8nnG0Fs7SM9aDAVBqmLiBCl5WwafbVcWCas9YeTM/6XwKVKZjOoP4QzFr9Hw4yoJIcb////3FqaowCftPz/m8GkoZTOfbe4wbxJ/zPhsp4XTVo2A1mFS2aDwELlrhBJQVT+vd/AFl3f6YhHtMT/y8Fkho/6lR+dIL4/f+zIBJsqfuub5PH5zAmrZRFT/7/d8KjJOH/IhDV+U02xRzJdJWmp//3ExFNjLoFSDGvta0bRLkKoJku3CAM4QNNZ9SrPgP08/EYiIjvpqWLYWDZNhuIoImrKJo96Td0GYS+vWUH2vjupyrc9IMoMdP//8ITUHB26sBE0v4jg/UQwRP//z9YXWTGgtBY+H8WA8Py/8EMDJr/nzDCTf//73ShBJLp//+daTBG8q6IhgIc3PsfAYmUyuU3/wHt+rgxjRcWz98+8zH4/F/LwFAKsgdm+rtf////2eLPDDN9ujjOUDb//44LzhH0bDv+5/8PERh/yf8UBvZZ9gyMV/87IkxfLJx5GhQWQQwoaQZbFO7534QqIhhZCGe77XEH04H/rzAiTF8CJA1mf/sfQtD0ov+PeQmmIr57/4OQUuRSMC1Wx0rI9MJ/v2FennhiZpo+MzZFrFv+b0BO78sYUNNMEXazpdf8/x0NZfN8AiWfTzsrzdFtENj+/6YQbtNr/j8p9HVy9AjPbFrWjBDWn/z1/1tPOJfLNG32pb9AG94s9kcuR93v/78jh5JXl6OYLvcCkbYXwQQ17gHT6TIpdHf69F35//8onM/mt/f//31iyErS/q9D1SOUMXn5uvWrFk5rLbCEC9a/nqaNNbyUK93gbL23/9/nM6FIV/zfS0xxwkxM3WBSKYgmwsHPM0yqUgBedzs/"
+    },
+    {
+     "text": "ピラー",
+     "advance": 57.0,
+     "offset": [
+      1,
+      4
+     ],
+     "size": [
+      57,
+      21
+     ],
+     "pixels": "eNpjYBhQoFIeyki8aptIXShL6eWEs61glpaxHhSYSuPUOOt/CZRVMJ1B/SGYtfo/HGTg1DjhfzaU5XXVoGE3mFW0aD4ELFjihlNj//8sCIMtdd/1bfLE+xGqUaXp6f/9JAUlUCOjXvUZoHeOx0BEfDctXQwDy7bZ4NZ44QlQ1/1OHZhI2n9ksB4owh/h6+4KBx6hvBCN//+daTBGikARDQU4uPc/Aiii8R8VKEM0ThfH6Q/z/++4gJT62ycP7sPBo3dKKKGKBTDu+d9EODqwgKL/j3nJ0Vj477cjvugowi4hveb/72g88Vjz/0mhr5OjR3hm07JmhLD+5K//33riSwByLxDBvAgmqHEPGEnLpPAnHaGMycvXrV+1cFprgSVcsP71NG2y8jQjM61KCwBGw7VB"
+    },
+    {
+     "text": "ファウンテン",
+     "advance": 114.0,
+     "offset": [
+      0,
+      4
+     ],
+     "size": [
+      115,
+      22
+     ],
+     "pixels": "eNrtll9IU1Ecx083pzZCg2YJQm22JHWNAh/sJSn/IAYmCIkRapiFJCb9QQpraYVJ+lKYkEQPaZRM6qEgyD340MRCCILo/8CKKCgMtNba9dt2/+yec+65e+ihJ78Pu+f33efc79k9f+4IWRKv7bUF/zvSj6N0ucwESEUbnKpcm7Mtqa0nDh3U1VGZPPImWqkq/3kFD6TBULMltQ8wcyatc8eHfhddsc/cbZLi3YLsk1jM5h8d0XSnnFhRRb1ndZ0DdlhEXmYGFlC8lEvAuF0Dlls9meSUB2H1u7qWRl376xWnH4/14Y+8wEOtQ1MEwUx1EsfTLKcjGdWBCbXxiP5JLWpkQwK7jV69WTH/IFVptOEYITl11bRqvUKK0TTa1EZNc5OmIcxm8JEhVCfaW9KVS+EC9hBSDlanhBStYoQdVHn4TDbJei+XKcWAEZmP3xncWNe8gz92ybugLIk+yMq1Z6eQonfZJK7TdRCe1TM4rRaDOKD7F3GfS8x6hpeZRunCN9GUclRcnfjpZCPdMxjWNrJ9lT7xjjnsYjvmvcKnXKouxRNBIk/F96eMdsZ4K6evb5dM58s9TLHnScMcQhtpoxtXzYkmikhdMoYZxyG/FozVdgMLHmZbTwCTa2knNcQ/BhFFSqaBa+w+PY4r5sTCKURqjHJlfQD4dTKFYfrwhjUElOvIU2C+lbv5jz+b+AO0aiyK74ljuOB8IAxER13sIvQhSq9UMVUViVlO9vZlX+HjEh0fgcWxHKP+AnwecLOQN4BoI9NLRBGyt5sLJD2L6De9dEo+DHnpurKz2LS6nMHZUtYRUSKtGNz9j69Um33pn0xcfwGGtl9U"
+    },
+    {
+     "text": "フェンス",
+     "advance": 76.0,
+     "offset": [
+      0,
+      6
+     ],
+     "size": [
+      76,
+      19
+     ],
+     "pixels": "eNpjYBgIwEiEGsPS9DQYKPDAqUzzshu6kHMhTF9JAkQk5j8ySMZl1rL/f+uZUIVakfS5gkVM2htgoPn/f0dcZrF0//+/lgvKYQaT/l2NEH0n/l9nQlev8/8HF+7ASPj1/xg/mMW0lh1ZgvkOFu8U/N8DNfTZPRh4EgiXdvuylQ3MyPlfjGLJ/9usGGad/J8DYWg/uX///of/b4HkY3+EvAEHRPbr/zAkXULP//tjGGXx/4cIErftfx5Wv4rd/b8Gmb/6/0bMBHTw/1wGwmaJXvh/gx+JX/3/qwSGovL/3xQIm6V28/9TJSR+HjBBLEYPrpi/aHqxmhX34f99VSS/NP7/3fD5/zoUw5hq/v6fzUDILJM9//8fFEfwBdb8/xHIYP3p/zoWhKD9yf//ZzHjN4sncu///98rkXR5P/z/2g5IO37/vxiaWBXzT////yUTKZZri4uKivb8Xw8ki6rB7tBq2fvj//8/SxURqqx3/P9/HBLCgX//d0MEvX4BFSEHuxJKFtUGCYm8/P//ea8KcrK69f8r3JEl/x8JQlhRjSgRyMCfnoAAacJgMY9yC7Q8Jz9BFsFpkWEYtAAAVC/uGA=="
+    },
+    {
+     "text": "フラワー",
+     "advance": 76.0,
+     "offset": [
+      0,
+      5
+     ],
+     "size": [
+      77,
+      20
+     ],
+     "pixels": "eNpjYBhiQMtYDwpMpUnRZ1iangYDBR5QwdX/4SADLBBWXwMHDZVcuAyL+Y8MkiGCRYvmQ8CCJW5ggVkoqrbgMsykvQEGmv//d8Shatr/lQkwcO5/LxE+1vn/gwunYWVw9qn/SUQYVvB/D5j23bR0MQws22aDZhjz5//GRBh28n8OmE5DCaD1aIYZ/f/KBqT4I3zdXeHAI5QX1SyL/z9EwAwRDQU4uPc/AiQ0538lTFn9/20gSuM/KlBGMYvx4P+5GI41//8OHIxmwdpQEZYH/xNBtPrbJw/uw8Gjd0oo+sr/f1NAN4txz/8mNKH8/y85CQZYzN//eRiCRf8fo4WF2bf/6YSMYqr5+382hmjhv99oCc/m7f+NjATMsj/5//8sZjRB6TX/f0ejiLBV//p/hAevSYr5p////5KJJqo/+ev/t57IInwZd/7/X8WN31lev/7/WYoW9hr3/v//t0wKWUj5/f//rxIIhn1UI0Y0MtS/nqaNbum1Uj7ySjRG5gEuUgEWcOkp"
+    },
+    {
+     "text": "ブリッジ",
+     "advance": 76.0,
+     "offset": [
+      0,
+      3
+     ],
+     "size": [
+      77,
+      23
+     ],
+     "pixels": "eNpjYBgqQJOVWiZlt8n/qCBPKws/ukj8P6vWr3JABmNAADdYRKG8EJ8RUTIQWoXx8AFGEMPEWBsGdO4v4p2sABL88V8SrMr0/0s8Zpn++ZTDBKT9/9m5/EsGiRz6jwSOQ1375b8ImNb9/wSPYZLL//8/rAL0yKFLzKsugJw25/B+GLjx/w0TKYYxMHg9/g8KZMufdkJsaFIN/zcw4DNMa1s3iHIVAPNkmIEEfw2IZBBm4ka3Z///XJyGpd/QZRD69pYd6Kl3P1WBApy3LtgitKb3oJkl8fufPJphBv8fQkUK/89iYFj+PxiYFP8/AQWP+pX//+YJQWXVP/+URDWs9v9BBjTDrP5fh4oIfvvMx+Dzfy0DQynIWCBgLf36fzVEUuTm//WMKGYJvf0fCmN//S8KpoMQ5i/5n8LAPsuegfHqf0eokPJOFTAtfPb/VbREu/z/RWYok+nvfzkwo+n/bJi02x53MB34/wqqIxiUr/2/J4selb8t0WOE+cb/aDQhvnv/g1BFgt/9v4pqFkvff3hUIkD5/9doUc66BZ58IEB21f//WwVQhExO/v9fiW4UY8Hf/3GoQgLb/98UQuIbzvr+/3sJE5IIZ8C2f/8/R6Eb5bjv//8OVDH3+//vyME4or4914E5cKsaisuPA4XWKaCZJQhU+DEFWYTNb+////vE4Hw3oLbvS83Q8+v5OYaY2c7hbqsoioDe2//v85F9NG9prADZZadJpSDDEAUAcuTp+w=="
+    },
+    {
+     "text": "ブルー",
+     "advance": 57.0,
+     "offset": [
+      0,
+      3
+     ],
+     "size": [
+      58,
+      22
+     ],
+     "pixels": "eNpjYBh4oMlKlrbsNvkfFWTpjP9n1fpVDsTiM9ZjYOBxcsSr3MRYGwZ07i/inawAEtT/f4uBQf7/B7w6D/1HAsf5IYLK/y8yMIj9f4lX55zD+2Hgxv83TBBBlf/nGRhECehEAg3/N0BZ6v9PkaRz//9cKEv3/yFSdEr8/icPZVr834aikz/C190VDjxCeVF11v4/CGN6/V+KolPjPypQRtEo9PZ/KIyd+r8XrlNcB+jvt08e3IeDR++UUHQu/3+RGcae8j8bppPj0GUOQgH72xLGZn783xiqk2fn//Pc+PSx9P2HBywDQ9T/O4wQnVqX/t+QwJsET/7/X4nw8ZP/WQwgne87vv8/JopbG2fAtn//P0fB+Vz7/p8HZTZxYCD+m8yOWyPrcaCKdQoIgQX/36qBaMW//2+64A0byfNzDJH57PXGEIZ/ASvDoAIA8Y2vug=="
+    },
+    {
+     "text": "プラザ",
+     "advance": 57.0,
+     "offset": [
+      0,
+      4
+     ],
+     "size": [
+      59,
+      22
+     ],
+     "pixels": "eNpjYBh4wD3nxlQOItSx8WAIta/S2FwDYmgZ60GBqTRUTrc0CEQ5TU92dVjaCxYyMtaGg/2RDCmLQYKr/8NBBlRryP+lICr5/8yCU87vOUHsvf+RwOPuZ14gwaJF8yFgwRI3qFb//wtAVPz/qcI/DRfIgdgzDu+Hgev/P1Za4PIfQiuDNSeGbM3/bdi1KZzatf3s/yfbgeDS/4fbdxw0QVex938RmPbdtHQxDCzbZsPAoPofDTig6RT//V8ZzEhDUbaegYFdXVEh9f8aBSAo/r9IQUGFG01r9f9jEIaIhgIc3PsfgeLX5P+TMD0k+OZ/NIag+f93XChai/63YWpd/P8aC7oY457/TVBm0H9wjE/6n4MleP/YYQgW/X/MC2UG3psGos78d0RTw9L9/38hhs7Cf7/RFOr9/4yWyI2O//9fi65Res3/32i+Zzv6fzIyn8N/67//X2LRNOpP/vr/rSeqmNjO/09FkN16GBh5G5VQFWnc+///3zIpFDGJ+vf/X+ijJoVz84wxvFn/epo2mpDqg/+bpYnIzYzMmGKydgNfGgEAtQTgNg=="
+    },
+    {
+     "text": "ベルト",
+     "advance": 57.0,
+     "offset": [
+      -1,
+      5
+     ],
+     "size": [
+      58,
+      20
+     ],
+     "pixels": "eNpjYBg8gM9Yj4GBx8kRRXDdfiecGiyOKkAY+v9vMTDI//+AInv5vzt2bYxTOoSf74Cwlf9fZGAQ+/8SRcGp//YYmgIvLBNhYKj5Y5j4PxAsoPL/PAODKJrOk//t0DV6/P7//5oUA8fjA8y1smAR9f+niNGp9v7/wgv/b0gwBIQyQoV0/x/CpnOZEzOyAP/1//MY+E/9vyKCFFT/t2HT+f//834jOJ9l+//znAwMwlf/n+WHC3r9X4pN59YXQM3nM7jBXKb5/z+ogBgyD/8f4oQpSv3fC9cproPwJ4v32l///78DBQbrkv//giAS2u//b2GFKpryPxumk+PQZQ7kEJJqeXcREon/+2EWOf/6v4QJzGJ+/N8YqpNn5//z3Khhy2cAif8KDrhH0v//nwRmRP2/wwjRqXUJFOg44xMOJv7/XwekhJ78z2IA6Xzf8f3/MVEGInSy7Pzfx8DAte//eZCHxYEB+W8yO97UBwcC9UBXLvj/Vg3EUfz7/6YLSor3JJDF2OuNIQz/AlZk8a2n3Ac27wMAfI215g=="
+    },
+    {
+     "text": "ベンチ",
+     "advance": 57.0,
+     "offset": [
+      -1,
+      5
+     ],
+     "size": [
+      59,
+      20
+     ],
+     "pixels": "eNpjYBhMgBGnDItBWT42cYujCmBa87IbupSHb1BsTtPCk1////9rh2HTlA7h5zvAzGX//9Yzocru+Q8Gvy8uzjNAlgq8sEyEgaHmj2Hi/0Cwq7r//1/LBZVkBpPWmYlhHiH/z6E75vf//9ekGDgeH2CulYUIJfz6f4wfzGJayw5XqIquVe39/4UX/t+QYAgIRQSP25etbGBGzv9inFr5r/+fx8B/6v8VERRhAw4wpf31fxgDg9+WdWuBYOf/9yBq7aYwSGhv/3+ek4FB+Or/s/yYYS529/8aIJX+HxWUgr0y//8HFRBD5uH/Q5zoOkWBHgEZKKSiAAIx/w+AaWWQA1mX/P8XBFGm/f7/Fla0ULj5/6kSEr/w/1TkyPzfD2M7//q/BCU24z78v6+KLHDgfzRyQqjggLOBPpqEkDEBpoKD4sg6bf5/4ceVQCf+/18HYfFE7v3//3slC7Ks8K3/7bjT9s7/fUBKq2Xvj////yxVRJFUufz/EhfuHCNQD0oUIi///3/eq4IqVfzl/00ZwnnOo9yCCV1M9fhqQXLzMBPVSgMAVlG1zw=="
+    },
+    {
+     "text": "ベント",
+     "advance": 57.0,
+     "offset": [
+      -1,
+      5
+     ],
+     "size": [
+      58,
+      20
+     ],
+     "pixels": "eNpjYBg8gBGb4Lr9Tjg1WBxVANOal92wyF7+747Dnikdws93gJnL/v+tZ8JQcOq/PYZY4IVlIgwMNX8ME/8Hgvgs3f//r+WCSjLDVJ38b4eu0eP3///XpBg4Hh9grpWFCCX8+n+MH8xiWsuOU6fa+/8LL/y/IcEQEIoIGbcvW9nAjJz/xXCdy5yYkTXyX/8/j4H/1P8rIijmGXCAKe2v/8PgOv//f95vBFfBsv3/eU4GBuGr/8/yYwab2N3/axD+3PoCqPl8BjfEG/P/f1ABMWQe/j/Eia5RFOgLfqQQYvFe++v//3egwGBd8v9fEERC+/3/LaxoIXDz/1MlBtSwlWp5dxESif/7YTLOv/4vQYnFuA//76syMKDHCp8BJP4rOOBS6f//T0IoNNnz//9BcQZMndjAxP//6yAsnsi9//9/r2RhIFIny87/fUBKq2Xvj////yxVJJz64ECgHpQWRF4CI65XBTPFexLMZB7lFpgJnmHrKfeBzfsAEhidEQ=="
+    },
+    {
+     "text": "ベンド",
+     "advance": 57.0,
+     "offset": [
+      -1,
+      5
+     ],
+     "size": [
+      58,
+      20
+     ],
+     "pixels": "eNpjYBg8gBGLmH11HJjmrLXHlLQ4qgCmNS+7YUrm/d8MJA2ncuy9x41mz5QO4ec7wMxl///WM6HrTPy/FEhq/KhT+dEJFwy8sEyEgaHmj2Hi/0AQn6X7//+1XFBJZiid8H8RiOr8JptiDtPo8fv//2tSDByPDzDXykKV/fp/jB/MYlrLjqJTuEEYbqPa+/8LL/y/IcEQEIoIGbcvW9nAjJz/xTCdBxVQ3c9//f88Bv5T/6+IoAgbcIAp7a//w2A6//87XSiBUMGy/f95TqAjrv4/y48ZoGJ3/6+B+/Pdr////2zxh3qcaf7/DyoghszD/4c40TWKAn3BD9e5WDjz9P///+8HgbisS/7/C4LIaL//v4UVVaPazf9PlRjgOpeAPDH72/8QSCT+74dJOf/6vwQlFuM+/L+vyoDQuRTigTqI+YwVHHC59P//JyH0mez5//+gOAOSzmW4k+vE///rICyeyL3//3+vZGEgUifLzv99QEqrZe8PYCguVUSRTPi/HE8eEagHpQWRl///P+9VQZNL+7+OcCbzKLfASPAMFf/3kplnOfh5qJL3AfPvpkM="
+    },
+    {
+     "text": "ホール",
+     "advance": 57.0,
+     "offset": [
+      -1,
+      5
+     ],
+     "size": [
+      59,
+      20
+     ],
+     "pixels": "eNpjYKAcMDIxkavV6f8VAir4jPUYGHicHDEkDP4fJKBV//8tBgb5/x+wSBwgoFX5/0UGBrH/L5GEzh7cDwSn/78HUQdO6uLSqvL/PAODKIrWP/9RgBkurer/T6FrlRYRBgK7/0dBlLAYGy6tuv8PoWvF9Ct/hK+7Kxx4hPKCRS3+b8PU6jNLARjCQK1e24VAfA1UL/xXBqvy+r8UQyvHzf/uEK3z/68E++rtkwf34eDROyWwstT/vXCt4joQrV3/1zFAtPI+/B+MM3Km/M+GaeU4dJkDJOT5940kA4Mh2K/+/5/w4dDJ/Pi/MVQrz87/57mBQnrv/wUywLQy7PzfjUNr1P87jBCtWpf+35AACVndBSs2hmjVvRuCXafQk/9ZDCCt7zu+/z8mChHkZmZglmfzgkYOM3adXPv+n2cFhQ8wwP9NZkdIsPwFimzFl4AX/H+rBqIV//6/6YIis+r4hYNW+LSy1xtDGP4FrAwDCQC0Ub7B"
+    },
+    {
+     "text": "ボイラー",
+     "advance": 76.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      78,
+      21
+     ],
+     "pixels": "eNpjYBgygE2uiZ0a5pQcSmNgaD8p874eTaKgHcrQMtaDAlNpQqa1/i9kYND8nVr4TQRFPPvf/3AIa/V/OMggZFrj/zwg2VPFroMsytT2//9ERgi7aNF8CFiwxA2nMTrdDSBw4P92ENXYgCwnsvX/7wKSAszrPwp4jJBhjHjx/7kjacEvExEMAqv+zwXT/nAJhyP//++HB6LvpqWLYWDZNhuiwg0O2KOOg1xaBxdIQ/HBeqAIf4SvuysceITyQlWGGUNNs4wE8zk9Z7/7//9R1mIk00Q0FODg3v8IoIgGahD9V4YolPr0XQxsmtSXn4YggUCg3NEYVoa5SKYhAfP/77iAlPrbJw/uw8Gjd0oQ2Q3/W6Fuy/5/kQ0U/BtbtUES2E1j3PO/CXeIZf6/zgk1jenI/0okGeymFf1/zIvTMIefP03hsWD096s8AdMK//3Gk2oW/89FitN5L53xmia95v/vaHxpwwFMtkFME+PD51P9yV//v/UklIKDrxz++D8Li7Obkbka9/7//7dMimB+cPj1//8TFQzhvnNlKPz619O0iclejJy8jESoYqZr0Q0A3+v2lg=="
+    },
+    {
+     "text": "ボトム",
+     "advance": 57.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      59,
+      21
+     ],
+     "pixels": "eNpjYBgEgE2uiZ1kTSWH0hgY2k/KvK+HCqzb74ShSLM9kANTa+v/QqDU79TCbyIQgcv/3TEUpf9/xoKptfF/HpDsqWLXgQqc+m+PoWjl/15krk53Awgc+L8dRDU2wMRP/rdD18n6/r8VMt/rPwp4jEer4/9nTMh8mYhgEFj1fy6Y9kdoXebEjKp1wv/p2EIY4lckcBLohOf9RkgijA//u6BrCzOGarWMRNa69QVQ9/kMbpiIyf83wPBlDt/ED1ck9em7GFir1Jefhkha7Vi81/76//+dLFSk4/9skN27/0+EK9rwvxVqa/b/i2yowSTV8u4izL13/7uBaJWfv7WgQpn/r3NCtTId+V+JHsJ8BlAB0/+vWKChtRki4vDzpyk8mIz+fpXHFTn9/6eCKHaVqP//bcAii//nIoXwvJfOWLUqmzu++L9y+sYzz/+BYn8/1Fow2QbRKsbHgDUhToElmX8vTq+b8gdqLRAEXzn88X8Wqvsu//dE4mU/OrSiryTSVhGcJ9f93wCTcADGwRMVVK1bT7njzKFOc7URCYWTl5GOJQoA1GHR8Q=="
+    },
+    {
+     "text": "ボートハウス",
+     "advance": 114.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      115,
+      21
+     ],
+     "pixels": "eNrlVltIVFEUvTOODlY+CpPBN2aUKT2UPmRATRFNM5OhsJ8QMskiw7APK2gmNCPtQfT4qiArS80MtOwjiixMI2IYUbDA0gF70FTmqOM0ru695z7ONR83+qv9sc9e++xz1nnss+9lmP9QfCKO6f9+lmTTKjVh5U+LGaa6K+zr0dljmh+nqaJswgE1YVUoY5hY966ysaBZY2zInO7y45Q+SemsQwmF0suKBSkvVIRZUMrq2kP6+NmX1Y2UaZ5gT+8iJuDT1BoBR8REsXIXR1gdnaQVNiNLBu+JrzFz8gQPuMZinuMkupA8zZOKflZfRKOAz4GWR7wv76SFZzC/QB9ZRLYiCkN/RHkQ11gd5fYsJ7gWz6+L0ot2RazXW+wkVliBiZMGXObbvDkpb6Z5KTytZJbbOC9S7pD6bqFaEVuIN94z3CWRgILczAxJsrb6SZTA8JkEeZCvE1Fca8Ro4G+UA9hMEywZBrWdbYkCZdJ2Hq9UnjWWSZRtH1j4evdCwbEJPcSwCgs+JVPGwuVPUzbingxCRsaDecqQUdc6zrHii/3dgCSDjmj5LnU5dyYBRzhx1KOKGPth49sLKBJnPYFWmvEwnAYZtXAD+V3uhdVn3vQJqXRYCTZMII5YS91I5NoFgWLxCvqGHGpoKXs6ddJVlqDPV6DUPkOFioz1X0twDTrErnacVoRqW9CpkZDGArf5B5oFzlSXa72UPgkeZ6TqRxI6JidEEexaqsv7KpxyTQlswkQ+YxxBs06oTvuojL3yMV01ZT1eSRsxeGCUe+I6MblFQjnv8ZkbuGEcdWRdqbw+TiiD/Rm1BS8XoKr8S9QIlj674SccWWKHsR3o5J8Sk++RghhTT8d37Jm39NuwkS7XD2/Q7/p+vpA3dmCqIVR6jv1wVujEzxUGF4ulkk18e8y8lG3dyi+JZsaolKFLqykYeTZcBpVh8mBfP80//OfxC2xKdIM="
+    },
+    {
+     "text": "ポケット",
+     "advance": 76.0,
+     "offset": [
+      -1,
+      3
+     ],
+     "size": [
+      77,
+      23
+     ],
+     "pixels": "eNpjYBgigM1EiGpmCV8/88oewuTkp8Cc0qPpDAx5CxkitkP4nv+usBGhbd1+JyyiLf8LGRji9nLVLofxlxPjhsv/3bGINv7PY2BgXfT9pAKYy3jjvycxhp36b4/M1eluAIED/7eDqMYGiKjr/3+L50PAgmUBuA07+d8Omev1HwU8Bgsyn0YWK4Cp1drWDbZJAJdhMhHBILDq/1ww7Q8WrPz/0NnJyWn2/w1A0l0JJJR+Q5dB6NtbdmAQvPupijBsmRMz9jCDAcff/31B9MT/9XCxwv+zGBiW/w9mYND8/4QRYdj//8/7jZAMCjOGGmYZCeabv/8/E8zY9z8Srkjw22c+Bp//a4GpCGQs3LCtL4Dmnc/ghgpIffouBjZM6stPQ5BA7pcD7OCE+/W/CsLKJf9TGNhn2TMwXv3viBxmLN5rf/3//04WIrDhfyvUZdn/L4JTqiwPWCLi/x0k97vtgSSpwP9XGNEiQKrl3UUIP/P/dU6oYUxH/lcidDOd+d+ImRj47v0PwkwafAZgyuHnT1N4BBj9/SoPV5j9/4s4hlmsW/5vwJ3OFv/PRYrNeS+dYRIOP/6XY5glsP3/TSHchjE4gMk2iGFifDDh4C//d2KkIPf7/+/I4clOYI1XDn/8n4Uswrzg//+DvGiFnd/e///3iaFldIws7ACM2ycqKEIK+yexo6nSe/v/fT4TqtjWU5ilBiMnLyPhIsKkUpBhaAIAEEX/bw=="
+    },
+    {
+     "text": "マウンド",
+     "advance": 76.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      77,
+      21
+     ],
+     "pixels": "eNpjYBiKwC5Yi3qGrflfhMxlxKLEvjoOTHPW2oNpNhFmJFkOAQR78f9MJBnNy26YhuX93wwkDady7L3HDeJr/EcBL22BYnIqCkCw/n8NkFSyZALrW/b/bz0TumGJ/5eCjPhRp/KjE8RXf/PgDhy8/f+/Cig2CcX8vWB9LN3//6/lghoC80zC/0UgqvObbIo5ukUs5/6fAKnr+X90CQxc+78DpvPX/2P8YBbTWnYUw4QbhDGDoOn/ZzUGsGFxcLEV/9thTLcvW9nAjJz/xTDDDirgiD6fv/+jGNANu//fD8424ABT2l//h8EM+//vdKEEsiGc00ChzmD2+X8nRKAXYZjm/598aHaK3f2/Bh5m7379//9niz8iRbT8/5UONOvd/yXQ6Jr6PwUm1/F/C5pZohf+3+CHG7ZYOPM0MJLuB8GkmZr+/e8N+Px/FQtUgEsAGsAMIh/+e6OapXbz/1MlBrhhS0C+n/3tfwhCRcJvoOkzmTFCkWnD/+OoKT/uw//7qgh94HQG9HkdK5Ia72//r7FimMU6//9XHWQBkz3//x8UR3LE/2XYYtLtx//l6Alc+/j/XwEILk/k3v//v1eyMBA0jCHk7//pyHx2r1V//r/zgHG1Wvb+AMbbUkUUTQn/l2NPZbn//2cheCJPgElolTSC//L//+e9Kmh60v6vw5Fmp24XRC5dHk/XQ5b1KLfAyOcMFdCMiwlYmUku8jj4eWhVNAMA7qr6cw=="
+    },
+    {
+     "text": "マーケット",
+     "advance": 95.0,
+     "offset": [
+      -1,
+      5
+     ],
+     "size": [
+      96,
+      21
+     ],
+     "pixels": "eNpjYBg8gJOftuZ7/rvCRoSydfudkLlsIsxIPA4B3Bpb/i8nxhmX/7sjczX+o4CXtrj0Md7470mM+af+2yNz1d88uAMHb///r8Klz/X/v8XzIWDBsgDc5p/8b4dLiuXc/xPMOOSYTyN7swAmrLWtG2y5ADHmN/3/rIZLrvL/Q2cnJ6fZ/zcASXclkFD6DV0GoW9v2YFh9+6nKsL8ZU7YHenz938UiOaP8HV3hQOPUF6gmOPv/74guYn/6+HqC//PYmBY/j+YgUHz/xNGhPn//z/vN0JO2NPAkWr2+X8ntij/r8zAYP7+/0yw3L7/kXB9gt8+8zH4/F/LwFAKsglu/tYXQE3nM7gRCe9XOtD4d/+XMEGi/O2TB/fh4NE7YGDkfjnADnbK1/8qCIct+Z/CwD7LnoHx6n9H5PBn8V776///d7JQEaamf/97Az7/X8WCO1XI8oCpiP93kATd9kCSeuD/K4xo8SvV8u4iQmHCb6CPZjITTNtMZ/43Yory3fsfhJk++QyQlHh/+3+NlXDeyf7/RRxDkHXL/w0E07/bj//LmQgZ7/DjfzmGoMD2/zeFCOevkL//pxMwPvjL/50YYeh+//8dOTzlAxzk/v+fhc905gX//x/kRRVj89v7//8+MbTyDUcxNXW7IF7nK+yfxI4mpPf2//t8tGDdesodu35WZtLrBJNKQYbhDABmoAoN"
+    },
+    {
+     "text": "メイン",
+     "advance": 57.0,
+     "offset": [
+      0,
+      5
+     ],
+     "size": [
+      58,
+      20
+     ],
+     "pixels": "eNpjYBhg4KqJKVbQDmUw4tN57n8uulD2v//hYIbmZTfcGtX+/ZZCFWFq+/9/IsSyZf//1jOh62CuFgPTnf/XoUqIbP3/uwDKZun+/38tF0wHlG75/zoUSPG+/W+PrI8x4sX/544IfsKv/8f4IU5Zyw4Rkljz//8Sfoaa/8eQNToc+f9/vwiyiNuXrWxgRs7/YphY7Mf/94I//3eAK2KPOv4fCOpQXW/AAaa0v/4Pg4spnwWqWwHlcHrOfvf//6Osxeg6IUDs7v81SFyOy///z2eFsAOBphyNYWWYi1Wn6IX/N/iR+Cn///z9v4sPEjQbW7VBNFadajf/P1VC4sf9+Z8b/P3/WVFkRdh0xn34f18VKfwr/v5vZGBw/PT/qjhenSZ7/v8/iKREbMP/f5Ughs3n/4tx6+SJ3Pv///dKFrgAS9rr/18iIGzny2I4dGq17P3x//+fpYoo8v9PacA4rMiWLP7fjEiIL///f96rguJ2zgXZzNhzQN+5MgTHo9yCaaBLAQYAWKynMA=="
+    },
+    {
+     "text": "メールボックス",
+     "advance": 133.0,
+     "offset": [
+      0,
+      4
+     ],
+     "size": [
+      133,
+      22
+     ],
+     "pixels": "eNrtVmtIVEEUnvWtpeVSa4i1laUpaaRFRVFamdJLaiksUITSKDETDDKT3Oj9gKAXGFqkUfQQg+hpEltoCSVqkZa9pTBZTTe1TXe/7p07u3tn4W5C/ez8OfecOTPzzTfnnLmE/Jd/Kl7j9ni7Gk8KGvJSCREuBgNiowkZvjDeyZ1nyCTkwNOQrt0u5o7+ORg3VBDPka08OA2vCdHiu5N7H3IJiRjIyO0bpTz3KAwqmbkoN5NJXrpzaJh1IFh5oVA0EKJBu5Nbj63iLju9pypPjfqFqlOCXDg9igF3SAKLcS/QUH0IFS5omoR6gVcHiKlHikR5iNui0hcpz/RrtG95hjqSD+vp3KIneOXGgvaiY42g/I1Y4AJEOOo4EEvByWd7YOStIzTBRtrOeB3PQ8cLEm3BLG5J91ZssH2PuQaUjyC7UOMqYaJg4ECEpOhEuYISqpOpc1NzFFH3GYVKUXWaJ1OXZzm+aOlXKj6ouCXT8cbTYaV2453OBJbBI1JWJCbYJWmNP/XOxi0OBJcTNslFMSGXoBNyFW10x6BqfGPpUotCbqr6K5K5rHsmMHqZGVN4ohHK6L/oDGJtLAMxZx3zBPaZAshyXCdkuwhHYPkL3oazXgETX0BXcYM/kE8TcI5xE25s+/DeLp86J1JvBo7ZQQTRswX39GsoiOAf5ulsnXJsJN7FC4jqJaSOMq9ULY34toBP3gL0juFBbMSgBfcCXOTESWTZQPgYmnwEVYl9jIksNHhJUUuqEqlehRf8/ZOzeOMnt7cKHJd5yj1pg8jW9ePZaEUM7p8Ry0AMv4v6YYRsxitfBsLtMfL59voOq/n5hTDLS0Olx0CRCRUOFKodFugJie/BS8Uevx6tKglEZCOaBR7jzOaZ9sSMsfRqZcGeN1HJH+EorGkye+Q1/FxF5vagwoN5NJWw0oPMM6FMAYO6DVvERwBdB/tRIxJWJvV4Vh2l7YtkW9xGi5rrxQYMZsrsZR/RMV/Q8f0oo93KI7MDP1JYU2/SKDS9atSLzAUJF2k9IT2YUkHvl0BoZOmU+B6t4+Sld8qMjiSHPfcOUDteSh0LaGcrAeqm2HlUIOI8jGGinmBBy2KHW/fiUTdlSPaor3wAVMvOor1vgbVcds3q1+jNt91CHj4FiqVzPsv9j++r9+5Y6SN5mxxn3C+gbRIXGW1EV46b3JNjvhrDhWiPj3UYe0P++mdG5evvVIlkRn6gk8f//0/fUOU3l9TAlA=="
+    },
+    {
+     "text": "ヤード",
+     "advance": 57.0,
+     "offset": [
+      -1,
+      5
+     ],
+     "size": [
+      58,
+      20
+     ],
+     "pixels": "eNpjYKAQcJOpL/zxVmKU2VfHgWnOWnuYkPb/d8xE6Mz7vxlIGk7l2HsP7sb7/y1BFIdZxsLlQjh1Jv5fCiQ1ftSp/OiEic343+NYuOjS7/9AkIhTZ8L/RSCq85tsijnY1eoBDadBWv7/OD1z+/8LzIR0CjcIQ/inwLr+L001YmOQefPblAGPzoMKyPy2G4tyLE78Dwf589j/JpAQf4SvuysceITywnT+/3e6UAKukxFENP6fx8DAtOL/QRYQT+M/KlCG6Xz36///P1v8kT1k8/8JI9OC/48gBqq/ffLgPhw8eqcE07lYOBMUJPeDEDpZP/3XYbBYqYc3PhP+LwGSBrO//Q9BEt30v5hgSkgAxycDg1gdK5Jo7v9dROhchkVU4/93LvJ0Mjz670VY53JswvP/TyekM+3/OqzJ+d08Qjor/u/FJszORDCEOPh5GKgBAAm1o5A="
+    },
+    {
+     "text": "ライブラリー",
+     "advance": 114.0,
+     "offset": [
+      0,
+      3
+     ],
+     "size": [
+      115,
+      22
+     ],
+     "pixels": "eNpjYBgFuIAmK33ty26T/1FBoRlaxnpQYCqNIVnQji4S/8+q9ascdo2MAQHcYIZCeSE+K1f/h4MMDC/9+x8Ook2MtWFA5/4i3skKODT++C8Jpk3/v8RnZdGi+RCwYIkbqgxT2///ExlBrEP/kcBxfpwav/wXAdO6/5+QFeIiW///LoAw5xzeDwM3/r9hwqmFMisZI178f+6IKd7wfwMDZVb6blq6GAaWbbOBizsc+f9/vwgWDfv/5+LWSJSVacix9H89RJA96jiIV4dFvcTvf/K4NcKsNPj/EEzzR/i6u8KBRygvOMI0FODg3v8IoAin5+x3//8/ylqM1cra/wehMY2hEclKq//XwbTGf1SgjGaa+f93XEAqECh1NIaVYS42K4Xe/g/FEIRqBIKv/0XBdBDUYepvnzy4DweP3imhpZc9/5vA9MZWbRCN1crl/y8yYyQ0qEZgrvr7H1xIMDT9n01MEi36/5gXmY/Nyob/vy0JamRgYL7xP5oIGwv//UbNEphWsvT9hyZXvBoZGMr/v+YmaKH0mv+/0RyGYaXJyf//K4nQyFjw938cIQv1J3/9/9aTAZ+VnAHb/v3/HEVYI6Pjvv//OwhYqHHv//9/y6TQhRf/b0ZwWEEZdZ0CYY2C1////5hCMFTrX0/TxhTtO1eGxJM8P8eQKI0Od1tFiShOmcmsasnWSF8AAAKYXcc="
+    },
+    {
+     "text": "ラフター",
+     "advance": 76.0,
+     "offset": [
+      0,
+      4
+     ],
+     "size": [
+      77,
+      21
+     ],
+     "pixels": "eNpjYBgeINuKiZASLWM9KDCVxqtQ7e9fQ0KGrf4PBxlgAcPS9DQYKPBAKFz5fy6YZsRjWNGi+RCwYIkbWCDmPzJIhqnz/P//4VUgeHzbhYSgMWlvgIHm//8doaKSz/4/vA8Cf/63khfkOv9/cEFYPCf/LwYzxP/8U8Gl3HfT0sUwsGybDZpswf89EAbv/v/HOcGssv+HcNqdhhJA69FkT/7PAdNKF/9fELbPBKYMzif/g0Ai/BG+7q5w4BHKCxIU0VCAg3v/I1DNsvj/QwQcvx/+HxESfff/uBZDzf8L4MSm8R8VKKM5w/z/Oy4UAcaD0MTAkDOVnYHB6PL/753f/zuBRdTfPnlwHw4evVNCNYtxz/8mVJHy/98UkPkcvf/+Q6OBECj6/5gXRSDm7/88VCXcF///f+tLhFmF/347IvOZav7+n42qROL4/0cn/v+zJ2SU9Jr/v6ORBexP/v8/ixlFjc+z//dUOJYsZ8RvlP7kr//feiL4ivmn////komaL7b8/79HFBi0bHiN0rj3//+/ZVJIIl6//v9ZihL2rsf///+Qx0REcNW/nqaNKhLVqIAW9FvedYgSFY+MzITVsHDRtyAGAOYK9gY="
+    },
+    {
+     "text": "ランプ",
+     "advance": 57.0,
+     "offset": [
+      0,
+      4
+     ],
+     "size": [
+      59,
+      21
+     ],
+     "pixels": "eNpjYBgqgHvOjakcEKaWsR4UmEpDZRnxaW1fpbG5BsJc/R8OMiAimpfd0JQbGWvDwf5IhpTFEOGiRfMhYMESqI5l///WM6Fo3fsfCTzufuaFy0ks3f//r+WCcphBxIzD+2Hg+v+PlRZ4/JPw6/8xfjCLaS07qlTN/21Qlu+mpYthYNk2G5gCty9b2cCMnP/FDGhuL4Ky0pB98X89XIUBJPy1v/4PQ9Ep/vu/MpQpoqEAB/f+R6A5XOzu/zWoItX/j2HxoPn/d1yoIqIX/t/gRxERfPM/GlMn457/Tagiajf/P1VCFVr8/xoLptai/495UQTiPvy/r4oevH/sMHUW/vvtiMw32fP//0FxjPguxNAoveb/byRP8EQC08/3SlS3GR3//78WXaP+5K//33rCeFote3/8//9nqSKyEg7/rf/+f4lF06hx7///f8uk4HyRl///P+9VQXXrYWCsb1TCcG3962nayHyPcgsmdDXi5+YZY4lQRmb6FhYANr69Ow=="
+    },
+    {
+     "text": "リンク",
+     "advance": 57.0,
+     "offset": [
+      2,
+      4
+     ],
+     "size": [
+      55,
+      21
+     ],
+     "pixels": "eNpjYBiswEMcwWYMCOAGMxTKC+FiWHWJ/vjjgOD9+C8Jpk3/v4SKaF52w6at5/8hJPO+/BcB07r/n0BFlv3/W8+EoUv31/89U4Fg0TQR7NpYuv//X8sF5TBDaa5L/2FgOnZtDAwJv/4f4wezmNayQ3Sv/X9OWQEI9P7+N8eljcHty1Y2MCPnfzGIYl3y/5k8WCD2/wNGZG0G/x8i+cSAA0xpf/0fBqTE9/1/pQOROP6/FiVIrP5fxwgGsbv/1wApiWf/76pD4+7/Z4jyr/9FwXTQ/4MYMXXh/w2wF23mCUFEOG/+b4D4+e9/OTCj6f9sNF1qN/8/VUIVmv3/NheKAPON/9GoSuI+/L+viipU+/+nOapI+f/X3Mh8kz3//x8URzW55/+/OBQRxoK//5FEeCL3/v//vZIF1c2H/v9JQ9HkuO///w4YT6tl74////8sVUTRpDz15//XHsgigtf///+YAueKvPz//3mvCoom+d1///9bgupmBoe7raLI+arcAiMl5/9cbUROHuWlRkYHACfdrbQ="
+    },
+    {
+     "text": "ルート",
+     "advance": 57.0,
+     "offset": [
+      -1,
+      5
+     ],
+     "size": [
+      58,
+      20
+     ],
+     "pixels": "eNpjYBggwGesx8DA4+RISN26/U5oIvr/bzEwyP//QEjn5f/uaCLK/y8yMIj9f0lI56n/9mgiKv/PMzCIEtZ58r8dmoj6/1Nk6tT9f4hIncucmFFELP5vQ9HJH+Hr7goHHqG8cJ3//z/vN0LS6fV/KYpOjf+oQBmuc+sLIPd8BjdMZer/XrhOcR2gv98+eXAfDh69U0L4k8V77a///9/JQkWm/M+G6eQ4dJmDQAhJtby7CBVgfvzfGKqTZ+f/89wEw5bPACoQ9f8OI0Sn1qX/NySIjxWhJ/+zGEA633d8/39MlPj45Nr3/zwrKGiAofZvMjsJqW/B/7dqIFrx7/+bLoRSvCcyl73eGMLwL2AlkIa2nnJnGFAAAMWgnQQ="
+    },
+    {
+     "text": "レコード",
+     "advance": 76.0,
+     "offset": [
+      2,
+      5
+     ],
+     "size": [
+      74,
+      20
+     ],
+     "pixels": "eNpjYBiMQEtHkEyd9tVxYJqz1h5MP/jvh6ZCRpAbDvjYcJuU938zkDScyrH3HjeIf/6/HZqKu/+RgAdukxL/LwWSGj/qVH50gvhn/1ujqTj7+D4M/PjvjNukhP+LQFTnN9kUc+wmIYGTRJgk3CAMdQEFJh1UQPELkkm82E3ij/B1d4UDj1BemEn//50ulMBmUvg5VqwmafxHBcowk979+v//zxZ/ZnSTEn7/s8BqkvrbJw/gkXD/0TslmEmLhTNPA02+H4RiEtuE//9ySQynJUDSYPa3/yHIJple+v8jjtQQXwqmxepYESapLPz7/7YpyXG3DDUd/nfwXP3n/48OLqiA4Iq5M2HgJSkmXfj/8///HzMRKUMCJZ7wmrQchX/i//+r5WJIAtzZyQkw8Oi/J26T0v6vQ+HzluvgVhyRpYRbsuL/XiqVbBz8PDQpMQHWU9mI"
+    },
+    {
+     "text": "レストラン",
+     "advance": 95.0,
+     "offset": [
+      2,
+      5
+     ],
+     "size": [
+      94,
+      20
+     ],
+     "pixels": "eNpjYBjKQEtHkCh16/Y7oWk01oMCU2moECOGrgf//dBEnAvToKAkASF6+b87qrLV/+EgAyKiedkN3fTz/+3QRFoR2v67wkVP/bdHVVa0aD4ELFgCNXTZ/7/1TKiKzv63RjPdv6uxAQxO/L+OUHwSwxUYgKX7//+1XFAOMw7TYYD5zv9kBlJMZ2BI+PX/GD+YxbSWHb/pCf9vsyKbvsyJGcH13bR0MQws22YDE3b7spUNzMj5X4xuOi+y4ULP//szIJv+///zfiMYN+0/MlgPV2bAAaa0v/4PQzM9/BwrSprYyIBi+tYXQHPOZ3CDuSIaCnBw738EmrfF7v5fgxbuCb//WSAUVP//KoFquh2L99pf//+/k0Uzyvz/Oy5UEdEL/2/wo5jONuH/v1yEgjygOxezMqDHqlTLu4tohjPu+d+EKqJ28/9TJZQUaXrp/484hI7G/78bPv9fx4qZZvgM0Ewv+v8YJb4Y4j78v6+KnN5VFv79f9sULi+w5v+PQAbrT//XsRBMkYX/fjsi8032/P9/UByRmxw8V//5/6MDEXbeD/+/Bhnl+P3/Yib8pkuv+f87GsHlidz7///3SoSbLvz/+f//j5kKcAHrHf//H4dwA//+78ZZEgCB/uSv/996wou1lr0//v//s1QRScWJ//+vloshJfNb/7/CLS/5/0gQXop5opmtce///3/LpOB8kZfAHNGrgqKGt1wHVZP8BKQk1yIDY2095Y7u9PrX07SR+R7lFkzUqxoYmQe0ZgIAwCwm0A=="
+    },
+    {
+     "text": "ロビー",
+     "advance": 57.0,
+     "offset": [
+      0,
+      4
+     ],
+     "size": [
+      58,
+      21
+     ],
+     "pixels": "eNpjYBh8gIl1rj8p6m2j9SAMiXueU57w4FDFr6SAAIpCYLGZ/0ugsstvir/PwKEz/j8yqAGLTfifDZVVeGYqhctlMf9fHoOBJ/8rwGL9/7MgkqyJ7rj9FPN/LpzdiqpTqeHx/32k69SpPPXv//+TcaTqPP8I6OmH3XqwYIzwdXeFA49QXtw6//8722jCCJfQ+I8KlHHrnC6B4jD1t08e3IeDR++UCIQQATAwOm/Nh4GLcJ1FROiMQwm0KrBYzf8nhb5Ojh7hGU3LmnHqTP6/1w0GVv6vA4vJvUCYtQinTpVIKzjbKFIXwhDKmLx83fpVC6e1FlgOotICALe5xys="
+    },
+    {
+     "text": "ロング",
+     "advance": 57.0,
+     "offset": [
+      0,
+      4
+     ],
+     "size": [
+      59,
+      22
+     ],
+     "pixels": "eNpjYKAzYCdXo7L2ByvcsoxYRdu2+APJgN+6my8yg/j8SgoIoCgEVqN52Q2LTt43/6NBxh7fq35DDSQQ/x8Z1IAVLfv/t54JQ2vH/4tioqKiMjlzuSACMf9fHoOBJ/8rwGIs3f//r4XKMzBDaZNfMPM3sMC0zoWb2wrVysCQ8Ov/MX4wi2ktJDxF7/3fPR8EHvzfzoBPK4Pbl61sYEbO/2JwkJz+vwtsP+O9/3H4tTIYcIAp7a//w4CUzPn/5yCusP//mY+AVggQu/t/DZDyf/X/pDBEZOv/KQzEaBW98P8G0DLG0l/LoKHm/P+7HDFa1W7+f6oEZsGU893938JAhNa4D//vq6KYxbrt/2UOwlpN9vz/f1AcRSfHuv/vNBiQtN6aDwMX4Vp5Ivf+//+9kgVFp9LJ/59tkF2FkhCrQEJaLXt//P//Z6kiikae6i//n5ggiyT/3+sGAyv/14GERF7+//+8VwVFo07Xm///14uhiKlEIjKfUaQumPYot0BL/cyz/v8/50Ve/mbMcWVkGAQAACKC2M8="
+    },
+    {
+     "text": "ロープ",
+     "advance": 57.0,
+     "offset": [
+      0,
+      4
+     ],
+     "size": [
+      59,
+      21
+     ],
+     "pixels": "eNpjYBgqgHvOjakc5GltX6WxuQbE4FdSQABFIRzKjYy14WB/JEPKYpBg/H9kUIND615kRY+7n3mBBGP+vzwGA0/+V+DQOuPwfhi4/v9jpQUDROtcuIJWnFqRQM3/bVAWyVr3/i/CqZU/wtfdFQ48QnlRdIr//q+MU6vGf1SgjKK1+v8xBpxa1d8+eXAfDh69U0LWKfjmfzQDeX5d/P8aC3laa/7/sWMgRytL9///hQxIWm/Nh4GL+LUaHf//vxaJH4cSmlU49XH4b/33/0ssslDy/71uMLDyfx1Otx4GGrwRJbAZVCKtEC6K1MVpq/i5ecaDoLAAANsmwQc="
+    },
+    {
+     "text": "ワイン",
+     "advance": 57.0,
+     "offset": [
+      0,
+      5
+     ],
+     "size": [
+      58,
+      20
+     ],
+     "pixels": "eNpjYBiEoKAdymDEkAqrr4GDhkouNNnsf//DwQzNy27oOmf9RwZbUOSY2v7/nwixbNn/v/VMqDqn/V+ZAAPn/vciS4ls/f+7AMpm6f7/fy3MRcxQnWVwpaf+JyH0MUa8+P/cEcFP+PX/GD/EKWvZ0XQyf/5vDFfocOT///0iyE5w+7KVDczI+V+MptPo/1eIFAN71HGQr+tQPWbAAaa0v/4PA9Fz/lfCZOr/bwNRnJ6z3/3//yhrMbpOCBC7+38NmGEWrA0LhAf/E0F0INC2ozGsDHOx6hS98P8GP5pY/v+XnOCg2dgKNgyrTrWb/58qoYmZffufjiKATWfch//3VdHEbN7+38hIQKfJnv//D4qjirFV//p/hIcBn06eyL3//3+vZEFRw5dx5///VdwMuHVqtez98f//n6WKqEqU3////yoBw0+L/zcjEuLL//+f96pgqPG6VsqHGYx95xDpksGj3IJpwLM8AKO7rEk="
+    },
+    {
+     "text": "下水道",
+     "advance": 57.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      60,
+      22
+     ],
+     "pixels": "eNpjYBh8IPlXHZzNE8kIJNnXzAWS4s9nQkX7JqGCiXD1qf8b4ezV/9fyAKnW/14MDBP+B0JFf/5HBX+x6uXb/v+EzK5dR//f3LXr149du3ZxgkTtHMDg8X9fCMMeSW8PiNJdLwkkWdf9Td0PBGf/vwZR+zmRPHfzvyCcbWgEBCasqf/PgXx3//8EkCCnO1gu4n8hRsAg64V4Y1fq///KDILn/i9nhkks+vz55/9vnz9/noOmd4cvjD1n/vz5J/9PAuptETj5fwlcK8Oq/+kJQFD+fwma3v//D5sh+Iv+BwL1vjz3fxoTKKgagIAHqNcDFCQxGHojrv7/t0AUyuX88I0n9f+d/3/LwFxpkCfEgXr/gAGGXkHWsq//34RDuCn/lwPDuf3JO4hhrDo628B6uUE8VUy9DAzKh/5vB6UfBo67/21A8Zvxfw1MwXKw3iULgGAdNr0MzGXCYF7T/z3gtMF87n8Zql5gMM5fi1UvFLj/+aULSVe63/5lI+tVlgQCKzx6nT+DbQOnych//6dwgQS3/lcF6oUCnHpNfv2fzwhPz8l//t83YuBd+v//GQVtByjQxGlvRR8Tg7axUf9/cB50eLidRevu/wtVf3+sLYkO8vP1D4lKLlDH5V8gaAY5zR/M5BZkEPu6nY/B5RQit/0RRlI7exsPil6tfdvnhSK4ruCEKeMVn5mXn5+bmRw4gGUSANYHQfA="
+    },
+    {
+     "text": "中央",
+     "advance": 38.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      41,
+      22
+     ],
+     "pixels": "eNpjYKAZqP2Xgi7U+scbm8L/GArb/vsQUsiUAAKb//eDaQGIoNp8MDj3/yiEoQoUY/mPDLQhCm3+owJrsMK78fHxQBOB5BWEwrkqQDDhfxWIWgdVeBLuxt0Ihb1IblyIpLDzvxdxCif9d8SvkEle6f8FeXn5rf/dgeTh/67yzEhu7Ee4Ueg/OhDD7mtuSDjtA3K2QZh8EIVXkMLxDtiNYLDy//b/85CiRO9IDpIbc1ZrQMWD/7/kO/YviGBce3/7F8Kg/fW7L36FvD1//5cD6aBff/sEcCuUa3j1/2M0mOn55v+HKY4c2BUKvPz/a640lCM599f/74ZICmN2e8LZ4ZXSSDISuUk0ySoAHCHeSw=="
+    },
+    {
+     "text": "出口",
+     "advance": 38.0,
+     "offset": [
+      0,
+      4
+     ],
+     "size": [
+      38,
+      22
+     ],
+     "pixels": "eNpjYKA+KL7thleeS0sCSLb9DwSS0vp8ICE+IWTADxKy+j8ZrmrKf1+Q0KH/yOA8TlXH9sPASTyqpOAOUiVN1UIFBYWp/9OB5EI8qpABLlXKs0Dg/P9dYFofhyprUwa4uxiM7Fiwq/p0C0nVmf/8A6TKXAEGHKCq7qsAwfT/mSDqMlQVRjx+QhGCqtq/HQYOQVV9nI8Ab3C5a+dypMQ2cz83kHQI4YSLcDqYUDe9AwA9ZtSD"
+    },
+    {
+     "text": "堆雪場",
+     "advance": 57.0,
+     "offset": [
+      -2,
+      4
+     ],
+     "size": [
+      61,
+      22
+     ],
+     "pixels": "eNrFlO1LU1EYwB8tsejDXNaWUtKkhLTCjfrgh2ywIJoZ+MFeiCAuaOoH6QWiF4ghhdGgxEEvYEQEM8LBggbNoCG0jZhpC9cGLa66mB82mkNd0708nXPuvPdu/4C/D+c59+H8xnOe594BbCivR+naFTSCwnmHZQ50yGlgOf8zslw3CdwT5dAcXcfxIFzAlywzgHJusdyagyyRhJsSzxTLmtwUwId8I8tU7aWY8AqLCpnsZPt3JfIw2rjebJjjuDK472L8whlhY5bkFE9ZLshbTab4oonT/BOrLAf76hjlO3pZzDqhiufzKX4IIv5zFG9B3s6ELw5ETt+FNr1eXwb2eC05YejHjjYSVSknKAKB/FLgEUR+9lG+FeTNWu3sgvYF+YHDoMNhlrPHDaS2MSJPkNiScople3mBsOzOFdMrDrRa3qLfYjkDcP6mivSphsi7SVTfvVSQG/USO6WG7TptXr/yQ5p6TzZfifybRAesd3tUNr9OebfNsrLJrNRqdfWR2w07SFSKcrPxOT42CtSI8iZDieyXYS/IngcD9fHsoPCKXRPvvDKPKjP6XJP4x+XqpqlXEpkgO6TLIvrCmWQmn0xjMjcjjKrXncfEkNKMfGgW/4ZCN2hWWSeSonKzh/RgJJ5s1STegNsNMReTDYjT3dtK7/xE1hoq1+U8p+Co+5Dyx3x1O3ZuyVuFOT9tYbFY3ifNJM3K1rJ07dSSTjnnK2/CwaLv0oyxaAyXo9HoWYA9lyVWg+KZtoXF1srxNR304MUS2Sd8Ba6TAO1YUrbA/o9NFZ+w7+pEMq0ukns+10sPlWoJj63o3PF+OGYdObGxf1//AVXIs+w="
+    },
+    {
+     "text": "小屋",
+     "advance": 38.0,
+     "offset": [
+      -2,
+      4
+     ],
+     "size": [
+      41,
+      22
+     ],
+     "pixels": "eNpjYKAd8N2ViuBwSCMDKRSFWf+7kHT9Rwbf8CnckAAHT/EqbEBwrsEVyigzQRWyuLNBFf76Bgf/4Aq7/7dDFc76XwxVeKABAaphCo/994YqVP/zVgAk4ofsxoQEQ4g6wd8/eGBuXPK/HiQUiOLr/80QhXH/t8I9o///LTeQivxfLyQU9X+DkFD+77kSQpwQhfv/xyB8vf9/JpDM+J8lrXLzu5eVU9j9/yekIeqM/r/lRCiM+n8eSNb9r4Db+/ffIxWQDOMeSJhBFXJ9/q/NwDDvv02ol4Opyf89olyM8SvEQTIm357xIgf42v/lDAyn/nJHFBYWlv+/CiQLXSBWy5qjxExMtxIDz89rwDCDg1k4o9Dv/3Qwzf1/M2oSY5IRE23+3wHnr/vvZwgCVv8PgWlDBkTcAEEsjKfy9546aogzwaTC9m1fmMAI1+fkx+mAAhhpkFMAPrrmEw=="
+    },
+    {
+     "text": "小部屋",
+     "advance": 57.0,
+     "offset": [
+      -2,
+      4
+     ],
+     "size": [
+      60,
+      22
+     ],
+     "pixels": "eNpjYBho4LsrFZkr/7QHVZ5DGhlIochl/e9C5ir/nwOiVtwHgodLRYFm/0cG33DqvQRTEnjg/8ULF///VQTp3ZAAB09x662cPG/y5MnL50/WP/CfmcH0/xaQn/43IBRfg+uVUWaC6mVxZwOL1PwQYWDo/63OANI7+b8nWO+vb3DwD663+387VO+s/8VgEef/cQwMNy8wgPSyv7nBBNZ7oAEBqmF6j/33hupV//NWACTC/beTQfNfFlhvxP8MkJAfsn8TEgwhWgV//+CB+XfJ/3oGBt2FC3csBOJVC6OAevf/EgSpCkQJ5//NEL1x/7fCw0r//1tuBne4in6g3sA/K0GqIv/XCwlF/d8gJJT/e66EECdE7/7/MYhw3v8/Ezn0QWHV/D8cyMr4nyWtcvO7l5VT2P3/J6Qh0kb/33Ii9Eb9P8/AwNMHASFgvdwfTwAl6v5XwJ3z998jFZBixj2QiIPq5fr8X5tBFKpmOlgvw64/wJib998m1MvB1OT/HlEuxvgV4iDFJt+e8SKnjbX/y4F6pwFZ6nC9/4EqTv3ljigsLCz/fxVIFrpA3CxrjpKuYrqVUPSKxFX+fM3IwPPzGjAu4WAWzjSJrJf19f9/BaDonQ6W4v6/GTV/McmIiTb/70DS+wmYfZ5A3OwXrQ4UWvffzxAErP4fAtOGDIiUBQSxSHofbN68eT/Mv0Cg8veeOmriYIIpDtu3fWECI1yvwGFQspZen8EwYT9UjZMfpwMKYBywUgoA8NN3AA=="
+    },
+    {
+     "text": "扉",
+     "advance": 19.0,
+     "offset": [
+      -2,
+      4
+     ],
+     "size": [
+      22,
+      22
+     ],
+     "pixels": "eNpjYCAJ8CugAhGwaPV/VDAHLGqYigrsIEZoNiCDNKjBQf9f3YSDf6fhokUIu38gRE/Nh4M/MNHg/1e3bNny9P/WY/9vbdnSDxUN/1/u4OCw7z+z7f+FQIYURDTlfw/YoUBREEhngHrDi42NbRVItAXIYIKIzvuv9eDBg68g0Q9AhglE9NJ31oSEhLP/GG3/bwAyxMCCEn8PaLsn1T16wWD7/wDQc9lg0ZL/xdf+v777fz1Q9Pn58+fXgQR5n/2UUhPiPvLfFSjaCPOi45epDAz2F/+3MyCLMugKMDDGX4gChenZDAaSAQA315XC"
+    },
+    {
+     "text": "換気通路",
+     "advance": 76.0,
+     "offset": [
+      -2,
+      4
+     ],
+     "size": [
+      80,
+      22
+     ],
+     "pixels": "eNrNlG1MU1cYx5/SgWlFx4uRSgNcRXzF6FyBEYfp4ggILKSJ0+ALmVudS0UiIxr1g+IgGhE7STR+Aato1DVWo0wt4ltIdCoaEg24Lc6yMZEZQbC2FCn9e869bbnlw5J9WOL/w73nPPc5v3vO/zznEP1vUvxL7z9JNVjPX+auGbLgzj+WhSRFrWAP5ZKAPma9eD1XFlHY49MhPDSw5xSnq6bmwKeB6f2OeSG8C6gLp0gE5P2IaL3YchHl4SdBSI4M4SkaRxyObjz0x/Ih1zGiSXdwITxMEDaUThe+e/16OXHexry8VsZrEZNeqsWRH+pz0KRPNmMPUSUKJJyyDYcrRmVgochbKGTYFnRdhV0gkccmeclFy3DHZNoHuzQ0S4T3YeCHil1vXrDB6Sy4Fff1QWVIiZOMFKHT6db/Bu/+NJ02yNP+g+cTqQ45Ulp8SRnulnz13PvSM9SPvj6UEC0dHjSMrvZJ0MSk0WAl5107e7ZnqA0N3vrMkZuKEP+s7dR4NAMJiYwnOPG1KiOo+TKeRRAuDwhCIeetdDjcXsfjMluYGa9cs2kML+HN2nQszeXzSzsiM69iPMuZzhvjknDDZGpzm0zVnMfU1CWWaoIHZxQy3v1Txda/O1vHxXSylTAerZbvbhwL5PDGhCQMOBwusRAYb/Eepcgj3VN0wzZZoqXsugeMlFvbvxgfN1NJiSLvA7Wo8m1a9VXE891NTW3mvFoi2yuidM7bgvAml8Uyq+atxxhzDf07NZy3Cm9xQ0MHLhId94WT5u6XPPrNw1yiVM+ziXQOU6Ufn+G8P+32nmG7/ZcAz+d0DsJZnp2dewVu0ei4Ig3zz8D9eeoW/YpiJ6hiELY57b58omOBgyLyOiyWziGL5ecAj63X2Oz3ZblsPxpkfonFmnKTtXazRg30Mt7Y9XL/qlDEqvQiEkPOL9EG+DpUwV3SdAOnJhCVopgW8UAj4vy8aFsLtvp5U4tmVmEa+1w3lpcx0Pk9bAGg/i+cfoKOZPoMP1LvAlIdBq7MOL+O/fYgnbDXxnLeli62CONYnprzEqs9/emKk/h1FS+3KXUjw5spuhk9WpWzey508zvQut3Xe6g4Oyszc9HizwtWzFsyxOqirdYQVYV6s9n8yM9T3OvFPu0DH5rZ9afc4UavlkrcaP+EfYuw7lVQNeBWL4RVTfmPZC6nJd/eWxBNon+S/PPbbjfHUtXuBVJvcmkRUUxLeYR0z3Bo5fW1RIVi/acYvt24qays1LRuTVjQ6TWNvPCMJ2Lp/dc7D4VDLQ=="
+    },
+    {
+     "text": "浴場",
+     "advance": 38.0,
+     "offset": [
+      -2,
+      4
+     ],
+     "size": [
+      42,
+      22
+     ],
+     "pixels": "eNq1k91LFFEYh3+ts7ksaYofiwsJrgShSLbixRJ+UHbhWhddLBIG3YaYWFdeRESQQkbEBCUkSggrFHan+IHpXuwspklKawnCUGsItqXDimz7MW9z5sw0+gf4XLzn5XcezuFwzgGOh6f387XaNH4Z9r6pUzxbfaWVew85DwzRtU47HXB+y/qAAQo59TA1oZXYbpgRT5trCncSK/YgDWjtidc0kWOZ0/r827S1/7mqFySdFDxlEGaozzIPZMb+IRNXMxul6KL9ShRviSiQZfVAfo7YajsjYpo9NwTgkhtn9hT1owMFwOloVE1EnyC23sn4ZJgVCdrwa2OuRDdf0pgN1okiMmfTWLNEzHy1Q3hHb+CI0HCOaVY1W5QYrq8Ozve04ACK12iyyDDHyCLw/0Q1n2kujzWly/SzgZu1/kF65ueUmeL5dvozMqgzuvXbxUzp8SNPPNPPL+muKbakrreJ5ka9Hi3xZoiWNtNKWlWSpGS/mGaI6iBSJWsD1AvUSkSLQ3GlsWJ3FOEwfs0b4hWaxRGzPCu1oj5cU7j2o+gaBRxqkIu2ZWo+auKCPuFeSXgLvy/Zqqmfm7foA5g5PqIxr5s6bdt7jbkzKS9uUwdPRNWnm3+TGinLPDtVbZ+lzp6QknQZ0UVWuhfcbKgf9h9+5E3daAgOtRzTF8I/UwoMLw=="
+    },
+    {
+     "text": "滝",
+     "advance": 19.0,
+     "offset": [
+      -2,
+      4
+     ],
+     "size": [
+      23,
+      22
+     ],
+     "pixels": "eNpjYCAVTMxjA9MGv+chiaq8+H/Dct7+/fvP/H8BJPd3Q8V5+/7Om77735tt27ad/P9yWwtcgzMPA8OZb4IMDM3/M5CNt09I2Pi/PyHh1bfUhARRsFBxDDPDyv9IwAIkqvj5/xVLUQUkwA5WLT7n3xKG/P1w4AYz2UuYYcr/HRt3/X+wceOZ/7FIdk75L84g+38GA0MEQpg5jXHK/zev3vz/9urVR4Rw8P/CKf/zEor+709ImI4QPv1Xbcr/QIew/5scHJrgwp7/NwLNhgOoMOOp/zZAYRcjz/9rjIyMXLohvgz9fwDoeHUWBpn/s4Bck/+BYOEJ/50g2ji+fj64f/+DX5IQrgvMasfpixcvnutNcjwCAGqukzM="
+    },
+    {
+     "text": "砂利道",
+     "advance": 57.0,
+     "offset": [
+      -2,
+      4
+     ],
+     "size": [
+      61,
+      22
+     ],
+     "pixels": "eNrNlE1IVFEUx8/MaH5NI5TlRBZjZVEZEWWUUggpyTR9TLbIyWjCvoY+LDQEExLJlQlGtIiUTCyxHEHBBp6LEUuKyJKiMsVFi7D8WMSzmsTx37nvvXkzWPv6L+4999zz45173rmX6P9Q1bsk3TZuuSapq4ymPUTmAgObMW0NPCaP3taCUj6pymO7HlbhMqQ6KjongbEzSkQ+LhM9gtfMdjXsRHVwarDV34sJv9+/M3GegE2riBYFgG/o2GYiar6lwRYfnqdIUh8+StJ0QJKkOBVPhZLFzelUhjvkRCJ71oJclAvn6BsNpuj24En+hr8f42Lya7ADZ8X09ouBYRc8ivMPmOJ2KxuHcSmyTFexlccVuCfSTpjqo1iHw1GBJofDHgkLNcnyL/yQZbk+5OlGdWWlu4pLIQrmnbUuhabAXPghTrtZZWjWHOafIm5gcsSkwB644nl/CG1u91EdtlSyzAznZbMKdbgQ40lJw8P9x9VftfpcMjvTZnAj8sxKMskMzyjS4Wf4SjTojzYSNcJa9FQUgB5wbI0pDEenpz9W4ASxmxaCnVBhrkYQUzF9weXs3DHbi8/oNEeeuUWBmxtZ7SF449QrDc5quL59F7pEGYYm8nGlDr6/wHdZXj3tDa0azEocDmZwe7bCw//ZcCefPjyZA69cwsrUYWqVS0rGFNjSgxqeXOg1iiYxUri3ibqQxrCmMCxWAs4aRHsUz/Gvl4U6TIfn3wde2tZna1qrwxM2m80a5/QhWBuleGL19iSLJeEUSmndCAbKgwFv6ZGD+/buP+QqurhGhd3VIv490JMZ7tkQXCbSOkCLv/sslPMCumYWRnZ4Tu2myOXm7gL1yvV0t5zgdyDXpFx++zHPheLi854i5z99tX4DcRWG1g=="
+    },
+    {
+     "text": "路地",
+     "advance": 38.0,
+     "offset": [
+      -2,
+      4
+     ],
+     "size": [
+      42,
+      22
+     ],
+     "pixels": "eNpjYKAJkHIAAVsGBqbrK+CCW6ZBaKF/cxEq0/+DwFcGBq//KxUUlHnAgm+OAAkNZQah//OQVeZ6eZ0GqjwE1vKGC67yzVl0lYYMDNu+MoT8P5GV1f1/BwO6SqMVjigqpV/+f87HMOe/OwODfEHBl3sFSRCVJ/f+/98LU7l33boXP8//X/RnruXfA4wMDO5gZzwAqhSt////197/PRCVUffvf/tz/3rhWqa+/++/aoI87ODw8bKDBcObr9///z8spfu/G+7UnY+BBCOD7I//axgZYO4MOfb//5lcoDv1/ndABO3amcEqGUzu/X/2f60YTOXcv38vgH1k8L8ZorLsP+vOr/Pna/T8+pEitPf/h3oJiEp5RajfTf5XI1T++/z5+//Pxa6uHrv+f9MHq2R3hoWS2/88hEqg7Sm7/0NAGNj2Ny9+cEJULvv03wVFJUPL/0hg/G/9L8fA4r3h7/8nRewQlaFTQhmQVCpGqrf8VwLy5gBVev//fzOFHRxH7AnWDAxardJQlWWPgZamIFSyrA9kAsm8PgcxK+B/BIhy/vn//9/zEwMFWv7P7evruwxUCQM3PoeAEqTL3v/qIK7ysU4fQQawOyEAobIUKvJ/I2qKjt0MCsiUJcIIId3wWCCIcWKmTR5iAABrZB3d"
+    },
+    {
+     "text": "階段",
+     "advance": 38.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      41,
+      22
+     ],
+     "pixels": "eNpjYKA+EFBQUFBhMt9vz8BgsN8TLqwxab8EuwMImEBFGv4DwWHP/yEMDA7/ExnClYFiubVn//+/FioFkvp/Dq6wvf3/es//WydOdP8/cef/Y0wMDE/+nm42ZmCQ+r89MvINQqGw+/8Yz/+v7t/3/v//bj4nUOzJRbCU9P8JDAyPkBT2/+CHWt3AxMgEUngd6HB5Bv3/TWCFMw2gCm+tZwAqZFTzBbqR97wVUCHIbV8Zqv4HMzA8vMDwrBKi0Px/rmD5/0uv/1f+X5pQ+z8AqPBVT09Pm82XZ0B3HP/7BKQepFBk16PY/79PdjWaPgQa9IAX6kbGRT9cgZRm18RMZqjVxv+LXHkYGB+95JJVkGcDufFJDhCorGkEgzpFmGcYnq5lqGvo+3+xAQhA4Qt243/3/1AQBVd4/ijDb5hoOkjhXVCU8Pp/aFBQ0Hz/jguq0NT/61aG3xvAvAiIQkg4sj99xMPQ9L8RFo5p//+EMPy+kA4CcyAK7wRXLTo1mSHl/yL3P/e4YQqVPOQYkK32f/QPxHjayMC46//vb2aImAFRSFbbv/j1IsNWCMjjnf3//xkZNIU3QF5uWIPkRqXG1/9vnvz/baIeikIUX4MUBv7//76Wi63m8//vYJUJ+/hA1OoKsDbTmXZAcvFUUMzMSOUBCQkWJDHQAgAAkwUpWQ=="
+    },
+    {
+     "text": "雪だるま",
+     "advance": 76.0,
+     "offset": [
+      -1,
+      4
+     ],
+     "size": [
+      77,
+      22
+     ],
+     "pixels": "eNrVVFlMU0EUHXasKGCVApYlYDB+KMEUwQ1N+EJEIIogREUSwo8Qo0ElGANCNIoEjBrUoAajRikggksRsAIKgmVVI4Fig1ECsSHQsrR2uU5nXvtem/jhn56PufeeuXPmzZ07D6F/GOsSuQj56/X+gfZscA64OG3eQv7OiThL43t4xBEGBa1dHx4Vk7bbWuwbOLGBR6AJBZBFrDvDboNBYi8M+UwXE6/SvJ8ugsnhk2T5IrLjhyUQplhKMAqfqFNCEw/BHeGuPISCNdnHx11NTI64sqzoVLnRWOLCiB0D1aisc9EwqQWYIUy9tsaEAegiVt+E0KXG6roRMADM4vnSG86u7DG2/JxPsgRR95pkIwrdr1fiioLDVEzpm5ycHJ0DibHYei1gsTpymq+S8lTbYqcs/hDZcuNK1q9XRisUihos1obtZpOYmzAgWDvniJAzf7WfN8+SanfW2CfkyLhaxBwDtpO0lJNeuO4+WEyIrSD/ID0BtCCUSQt+wrz2ISxUN7+8ssMsdnFe0dsu1ejHlLgkAZR7ihd0Y7ExbJ8zeUWQj9DeVvH9KrE0jVLeXQBqWYcCoHE5ZY50j0xMzxiMwz2SqvPLmN4QCAR8UV7ISmw9GbFeCLcpTeg4yPaYOmrDW3jGnfiot+NEgxzUUyrQOGlvrZWgNhY6UJcnh02cmR7gcaK7LHRfKJULtxCKjHe35NhLDBnIZX9+xioclMBRygoK20aG5yDJmRXz9LdggREbhBiEnoAfm8SLRR4DoAZVHELXIItwwVPQ3/BaBTB5xs2cV8Z5mlRMBNN4sz6r70coDzLRxkmVl/sEhBKiAg7gsRbEs/A9jklas9MCDRW7DTfx2AGX+biF/EOZvHLYh1A2lHZDAyUew1bcfB9AJHgAQB+nXzoLLRHz1UCkqeZ6/KBmDdDMiIm0upYqKf78N8ydp4D60dV2mFqCn3I/7eA4sD1m9FA/mQm7/l4uH2zNNZ8z4sU8lpekWi46/bMRoJc0EXMHLgIWnbWUc/vDj9BhxXJrws3PE/0H+A0zHaEQ"
+    }
+   ]
+  },
+  "weapon": {
+   "font": "NotoSansJP-Bold.otf",
+   "font_sha256": "1b0edfb500b73a4fa8a4fcaae1bbbd403994e08e73e3e0da37e70d3853f42c5f",
+   "size_px": 13.3,
+   "tracking_px": 1.7,
+   "words": [
+    {
+     "text": "アウトロー",
+     "advance": 74.99,
+     "offset": [
+      -1,
+      2
+     ],
+     "size": [
+      75,
+      17
+     ],
+     "pixels": "eNpjYBgywLDclSx9Pm31ENDYyg0VivzfhqTgyX8BIo2q/w8HFUCugrGhYfn/WYaGDsJQBVf+MyHs/fgeClZhMUpSTQEMQv/d4QJyq+EGP2eBKLj8D8kL/+/tB4Gj/9fjcFndeQvlxz8tQMzK/50JINDw/xxU8vJ/DzaEUdVgWgKnURP/x7/4F80AMcoJTMf+nw436v+7WbaM2IyqnjpxAhhMnMUFVT3rv0lSDIRZ/d8ZTK/87w83asW3//+vOmAx6hginPmhqvf+F4M50CBGCkSp/XrBzgAPK4Gc6/+NsBgVkpIAAYlZUNUSP+6g+Vjw7P8CBgakYGd0JCqsWDeDkwESsLrxfwczilHwYD83HwRWYDdK78j/0+xIfM6yo///b+CG868ipSs/eNhsxGZU1u/dQigCvf9vxzIip3ZBONv5bL4ICGienYjVgyqMqHwmUyZkrpQ0M8PQBQD1GsKP"
+    },
+    {
+     "text": "アレス",
+     "advance": 45.0,
+     "offset": [
+      -1,
+      3
+     ],
+     "size": [
+      45,
+      16
+     ],
+     "pixels": "eNpjYKAd8Gmrh4DGVm4Q33R+FrK0trkxEJi4S4J59f/hoALEd/o/HVnxIqjcLSYQT1JNAQxC/93hAvFt/k9CVhzb2gAEl/63wEXqzlsoP/5pwYBFMRjwvf0kCudM/B//4l80A4piZmeE4kn/qxCcWf9NkmIYUBSzLvqqCJP2+3eZHaF4738xOBuiWOHI/0NcUBHHL/9fGcHlJX7cYUBRzFX+6f8amNq4H98X/H8HU826GRJoMMXrW178f5/GCOGKLf7/3omh8f9rTTBX78j/00hO8gQG6sdOESiv+uP/KxpAeub/BwIgftbv3UJIwcS/60AyL5zn+K6VE2z7gRqIgAojSqCi8mB2sjHQEgAAsJJ3rQ=="
+    },
+    {
+     "text": "ウォーデン",
+     "advance": 74.99,
+     "offset": [
+      -1,
+      2
+     ],
+     "size": [
+      76,
+      17
+     ],
+     "pixels": "eNpjYBgEgJUVh4RhuStpJskFbq/GIRX5v41IQ7xaGoCgaeaP9IdsQK5wLIqsgrGhYfn/WYaGDsJEmNXwHwy21JhxAHmM+/8v5UKSrf4PA89Z4ILTD+Iwi0dECAiEBaFcnbv/T4uBGLZgbuX/zgQQaPh/DqFl+VOsJjGpyEhDgSI7WET0xN9AIGXyTRVilhNYNPb/dDCd9+j+/fuf/9x/AA7C6qkTJ4DBxFlAz3D/RwB1qEN9gITgzf9+ED86gwVX/vcH0/6LFyy4+P/3goVxIN4xhGZ+Bga2NmDAT/h/G0g2iyKcy3v4/xIwwyBGCkSp/XrBDk8i7/5/gzJDUhIgIDELJm35fwGqzxXP/T+MHAOCZ/8XwOP9w8vNv3FHZcX/XGQuW+7H/7t4kQSsbvzfwQxhCkz591in9z8jLqMEnv6WhXMYdeoe/f/dgkgAnGVH///fwA3lbf9/QJKh5z8bDqPEjv6fDOfov/n//992A2T53v+3Y+HuEE9mir778S8Os4Tu/F/PjuAuu9iujZZsTJlQ+AYz5yXi8qJSOhPDEAMAuSG2vg=="
+    },
+    {
+     "text": "オペレーター",
+     "advance": 89.99,
+     "offset": [
+      -1,
+      2
+     ],
+     "size": [
+      90,
+      17
+     ],
+     "pixels": "eNpjYBi6QN+GlUydYaVyeOW3/edCFTCq0ADTpvOz8Gpku/3HAK+Cpf8RbmaUYWCQvFN4lwfEcfo/Ha/Guv+f9+8/dC4Ui1TF4/tA8Pn/g/uvhMECrFv+L2a12Mp0SgnEs/k/CZ/BDr9eHTly5OH/dVjkUg7t37//zv//h/cf4QcLTP3///96jtXPZjAQNtn0/VcjILX5vycOBWJ3//8XhbIz/5+VOvx/BTOUCzOZ2RlEVk+dOAEMJs4CxUvE5x+eNZ4M2n9vMmGRBQLJS79P/ZeCsL1/f1ZlELzyfwYjismsi74qAqlj/+EA6EGOje+cjb79X3jgfzhYLaosEFg8+hvX/V8ezLb/+T8eSMk9/9+CbLLCkf+HQM4ISUmAgMQsdlBcizMwaJz9//8oxBlostxtv7+HMXT+VwFLcuxZDqbNv//Pg5vMVf7p/xouXGFd8v//n1os4pw3/98xYWBo/68J4fMIQuiY/38jICavb3nx/30aIw5z+eb8f1PzoweblEc3N0N598X/emjiPZ/NQJQnMNA+dorgMFe09MX/G5oMBsy4PLTy///nAmhiLMZgin/XgWRenKmu/N/3Lm586Z1LSo4dlxwj3izoIskwjAAALBjXMA=="
+    },
+    {
+     "text": "オーディン",
+     "advance": 74.99,
+     "offset": [
+      -1,
+      2
+     ],
+     "size": [
+      76,
+      17
+     ],
+     "pixels": "eNpjYBgIwMpKrEp9G/xK5QK3VxNr1rb/XNglvFoagKBp5o/0h2yYssKxWLQs/Y/DXQ3/wWBLjRkHpiTj/v9Lkd1Q8fg+EHz+/+D+K2EsZvGICAGBsCCKoMRuRQhD5+7/02Ighi2Ym3Jo//79d/7/P7z/CD+GSUwqMtJQoMgOF1W79b8FyhQ98TcQSJl8U4VJit39/18UwqyeOnECGEycBXQ9938EUId5LObDn2pGuLt9gITgzf9+UL7kpd+n/ktB2McQmoHOZGsDBvyE/7eBZDPEMiafY/8/OKC6nvfw/yVQpsWjv3Hd/+UhnJCUBAhIzIJ5yvL/Apgune5H/z/+u4JqlOK5/4chMcDd9vt7GEPnfxWc6aXify6MafL/dqnATxSz2HI//t/FC2Zy3vx/x4SBof2/Ji6jBJ7+loVzdIABhWQWo07do/+/W1igXI9uboby7ov/9XAYJXb0/2RUEYRZ+m/+//+33QBFduX//88FsBsldOf/enZUod9X4cxlF9u10TRwScmx4/KiUjoTqgDz1nkMQwoAAIpAr10="
+    },
+    {
+     "text": "ガーディアン",
+     "advance": 89.99,
+     "offset": [
+      -1,
+      2
+     ],
+     "size": [
+      91,
+      17
+     ],
+     "pixels": "eNpjYBgEgJWVHF0sClIMDOyK68VxK5EL3F5NjtFi/w8yMExdu2EOFjmvlgYgaJr5I/0hG4akT1s9BDS2coP4wrHoKgT+b2VgkLlvrobF6Ib/YLClxowDU7L+PxxUALmM+/8v5UKSnrJ7x97/L3bs2LtMGpuPeESEgEBYEEVQYrcimJZUUwCD0H93wEbq3P1/WgzEsAVLr314//n/9/fvv/9vi2kwk4qMNBQossNF1W79b4Fz6s5bKD/+aQHhiJ74GwikTL6pQmXD/mcxMDT+NwSxq6dOnAAGE2cBHcKN8PF/dahqxpgPf6oZ4UZP/B//4l803JM+QELw5n8/KH/yf1MGhp7/yiD2MYRZ/AwMbG3AOJzw/zaQbBaF+MPn2P8PDkgem/XfJCkGxau8h/8vgTLZn79kZmCY/18AxAlJSYCAxCxYCFj+XwDTpdP96P/Hf1eQDdr7Xww1EBXP/T8Mi8yS/91Acvc3XGmz4n8ujGny/3apwE9koyV+3EFRzJb78f8uXijH7sc7YF5henkFh8kCT3/Lwjk6wEBGNpp1MzjZwaJBp+7R/98tLFBewtd/wQzFCzb/X4QjPx39PxlVBMlovSP/TyNSjv6b////bTeAZ/JpvxIZGFr///9ogtVkoTv/17OjCv2+Cmdm/d4thCSz7GK7NrJKkG+ZhWU5cYSHUjoTqgDz1nkIjgojw/ACAJy73iA="
+    },
+    {
+     "text": "クラシック",
+     "advance": 74.99,
+     "offset": [
+      -1,
+      2
+     ],
+     "size": [
+      75,
+      17
+     ],
+     "pixels": "eNpjYBi8wDaEC7ckE0l6D/0Ph7PZD+4Ggw1QvttlO7xGIetlYIj4/7mhoXmSCpjD8eQ+CDw4D5Vs/PtvBituk1D0Mii//Q8GB7EpZWSwvr4exZ+clkjSqHrl7vyPBVKL/6eC5WpLIaDJCMT1PmHCwCEIZEjNByt2KWNY+0ucwe+oFxa99s/+lwMpoS9fBEBcp/8wcA3Enfj/Tz/IPawH/oONXv9PLeB/EUPL/yBMvYyTfmWCRPv/94Lt4VFTAIP2/zVgvuvdFSCTVv4/wALievzvYn9cx3D1Gy8WvQwSIMLxzyth5CDiffRdAsLiFmJgEN71/5IQmMd8JIeBGWjgfJx6rT/880c2iX3z/wYEL+jJ/yPIFgne/qGKQy9L0Y9/+cgmGZz6v4UFpi/x5P+/fWxIstKn/xdi1yucdfP/52iESu74rf/+L2CHcBTP/vn//yhy9HPkvP3fiUOv6+d/axWRM8qa/xd84bydL2cjG8Qg9uj/pySceg10UFMlpwkyhxEtzdr3SuLRO+gAAMmEwVE="
+    },
+    {
+     "text": "ゴースト",
+     "advance": 60.0,
+     "offset": [
+      -1,
+      2
+     ],
+     "size": [
+      60,
+      17
+     ],
+     "pixels": "eNpjYKAOYCdXI1uL/Xt1cjVvWra8A4uwtrkxEJi4S8IEnvwXgEsqtTeAwdJzWtiMXPQfAm4xQQWu/GeCS1r/hwFbbHpjW0EGX/rfAhO4/A8hKWBrYQ4C6//b4PQP39tPonC9/z3Y0OVnQvRWT504AQwmzuKCy036X8WA0Pv/3SxbRmx6j8G98J8fJuX37zI7kt4V3/7/v+qARW9ISgIEJGbB1Dt++f/KiAHJvwI51/8bYdGLCeJ+fF/w/50RSlgxOoLZwmoKYLAMu16xxf/fOzE0/n+tiSWcU+D+w6a3+uP/KxpgVz2AJomrSPHrsmTeXBC49d8Ri17Hd62cIJr1QA08XQliqDL0F8eXQeBxKiXNzDCwAAAX3JJd"
+    },
+    {
+     "text": "シェリフ",
+     "advance": 60.0,
+     "offset": [
+      -1,
+      3
+     ],
+     "size": [
+      60,
+      15
+     ],
+     "pixels": "eNpjYKAQMJGv1e2yHW5J1y0RQNL2fDuYx6+tAAaKKlDpxr//ZrDi0hv9vxxIOv5fADHpPxT8awLzGRmsr6/H6XSIXof/88E8nTnTweDc/y4Q1/uECQOHIJAhBZF2W78WBNZNxKYXBjb89wBRE///6QfZyHrgvxGIH/nw/vP/7+/f346s1+n/PGStfF8/ckD8cHcFSOvK/wdYoFKO/2vQ3Oz3fxKy3qr/M6AsbiEGBuFd/y8JMWDRm/AdpLfifwGSVoNvP1UQvKAn/48IM2DTCwZct//rInjGL/5XwtiCiSf//+1jY8CpV3j7/01wjkDjj/8zGSFsxbN//v8/agmT4jm+f/+F//f27z/kDxVRan/z/4IITHrpl/8/Shlhqne+nG2JFIT3bkDArXCoCP/Zz62ccPnMn0vUEKo5GQmkWQE+ZB4vAzUAAOE+j5U="
+    },
+    {
+     "text": "ショーティー",
+     "advance": 89.99,
+     "offset": [
+      -1,
+      3
+     ],
+     "size": [
+      90,
+      16
+     ],
+     "pixels": "eNpjYKApYKKVwW6X7YhW67h9IwhsWk6U6sa//2awEmmy7+P7IPDgDDGKGRmsr69HBAoTC0yYaCCxWxGbsPcJEwYOQSBDaj6Yr/3/Dxi0YlNsZ2MNBfaScEG1W/9bsCme+P9PP8i1rAf+G4Ed0NoABBOgiqunTpwABhNncQG59/7DQTDMyzEf/lQzYlPM4Hp3Bcjglf8PsCDsU4SafAxhFD+QG5UABL/eAIkkJUjY+Rz7/8EBqglNMQMDtxADg/Cu/5eEIPJ7HgCj6DHU5JCUBAhIzGKH6hf+fxxmv073o/8f/12BcbEoZgh68v+IMJTdvnDBggVrsQcdCET9nwBjmvy/XSrw8wrOqBVMPPn/bx8bipgiTpO5r/03g3N0gAGM02TFs3/+/z9qCedrNyHHIAaQOvJ/CaoIbjfvfDnbEokbAI0D7Caz7Pi/jgNV6PdVXCZzouYJNl5uIJCb4oddNasHWhZi3jqPYbgAAI7ju6g="
+    },
+    {
+     "text": "ジャッジ",
+     "advance": 60.0,
+     "offset": [
+      -1,
+      2
+     ],
+     "size": [
+      61,
+      17
+     ],
+     "pixels": "eNpjYBgEgMOQHMWpyyUZGOQnBH9XJ0IXuuKd/z8kMXA9LFvfSIRmdMVMGR/7GRgiilkhXNODSajqOS2ROKiKs2aJMMhyARmGRRBp0b/LGZjUo7pkwTyXMoa1v8QZ/I56YVHMdPz/m2gQg//aB14QzWv2+OPhT////68Ca17/Ty3gfxFDy/8gbIpZSr52ASnu/f+XgLjyQG3/TzRHPL/LBdbs8b+L/XEdw9Vv2BQDgQonA4PMqf8HOMG8pqjo//WMC/86QCSZj+QwMAONmI9VMQgwxrz5v5UbxmP7cszpewNykAne/qGKQzFv/Pn/fxqZEWq3/REUZ0TSK336fyF2xbaHf/7/f8QE2aKi/6HIiSnn7f9OHIq5n7yZY4kasXr/5yE4Yo/+f0rCqViMGT0VMe4pR+LZ90riUzwgAABa2o+b"
+    },
+    {
+     "text": "スティンガー",
+     "advance": 89.99,
+     "offset": [
+      -1,
+      2
+     ],
+     "size": [
+      90,
+      17
+     ],
+     "pixels": "eNpjYBiBgEVBioGBXXG9OBY5bXNjIDBxl4RwHbdvBIFNy7EaJByLJiD2/yADw9S1G+ZgUbzoPwTcYgJzfR/fB4EHZ7AZzLj//1IuFBGB/1sZGGTum6thUR3b2gAEl/634PGzxG5FCEPn7v/TYiCGLYiYsnvH3v8vduzYu0wap1a+t59EwQw7G2sosJeEy6rdgtsreuJvIJAy+aYKJNc+vP/8//v799//t8Vp8qT/VRDGvf9wEAwLgpgPf6oZYSp5fICE4M3/fhBu2P8sBobG/4YgdvXUiRPAYOIseJD5/bvMDmFFJQDBrzdAIkkJLMDkc+z/BwdUd/Ae/r8Eypz835SBoee/Moh9DOEqfqi045f/r4yQEsD/4zCmTvej/x//XUE1WPHc/8NQR7E/f8nMwDD/vwCIE5KSAAGJWVB3xv34vuD/O4TRUf8nwJgm/2+XCvxEMZkt9+P/XbxQTsn/biC5+xvWIBZb/P+9EzCoXmtCBbiv/TeDy+oAAxjJZEadukf/f7ewQLl2P94BswjTyyvYDK7++P+KBpCe+f8B2EsMUkfggQgFCJP13/z//2+7AcyahK//ghmKF2z+vwibyY7vWjlBNOuBGkh23fF/HQeqkt9X4cxlF9u1ETl72q9EBobW//8/mmANDXZY+EFpVg9GVAXMW+fhSqyyIGlhWc5hUggCAPtb3jg="
+    },
+    {
+     "text": "スペクター",
+     "advance": 74.99,
+     "offset": [
+      -1,
+      2
+     ],
+     "size": [
+      75,
+      17
+     ],
+     "pixels": "eNpjYBiqwDaEC5kbViqHS6W2uTEQmLhLoogaVWjAmIf+hyNJsN3+Y4DLqEX/IeAWE1SAUYaBQfJO4V0eCDfi/+eGhuZJKlDZuv+f9+8/dC4Um1GxrQ1AcOl/C5TPuuX/YlaLrUynlMBc5bcQmw5CZB1+vTpy5MjD/+twhgff20+iUOZUoL71HKufzQDz5O78jwVSi/+ngrmm778aAanN/z1xGjXpfxWUlfn/rNTh/yuYITz7Z//LgZTQly8CYM9+/uFZ48mg/fcmODSqp06cAAYTZ8Fjxu/fZXYIy/v3Z1UGwSv/ZzCCg23Sr0wQ3f+/F0RxbHznbPTt/8ID0Ig49h8O+KEmOX75/8oI4oqf/+NB3noOCzoJsPyfV8KQGBFnYNA4+///UbBFDCEpCRCQmAV1SdyP7wv+vwObxbFnOVjI/Pv/PLjvrT/880cKjJL////UYg0mscX/3zsxNP5/rQni8QhCRGP+/42AsFiKfvzLR4qgOf/f1PzowWZS9cf/V0Cpceb/BwLI4j2fzUCUcNbN/5+j4aKipS/+39BkMGDGZpTju1ZOcHI6UIMizmIMplw//1uriBAt//e9ixtnOmCH5Qjs0gY6KFwXyaFVgAAA49zFOg=="
+    },
+    {
+     "text": "バッキー",
+     "advance": 60.0,
+     "offset": [
+      -2,
+      2
+     ],
+     "size": [
+      61,
+      17
+     ],
+     "pixels": "eNpjYBgMgKdXBas4t4UmQb3ZR2ZuwSrh+n8SHm3a07wZwvdbPfV2xyrN9++wVerEiTg0x/7vZkj6v5QdLsBpCWd6V8w6+Pc/EDzCoXnS/2AGtqe/5SA8lzKGtb/EGfyOeoF48///f/Hyf7ObLBMOzVf/iTEw1P7vgPDW/1ML+F/E0PI/CMQzdhBiKPvvD2SJgLjVUydOAIOJs7jAqlX/nwaSUn9esYG5Hv+72B/XMVz9xgsz3P//+q5tz16AmMf+wwE/WK7tfzWI2gE2n4GB+UgOAzPQiPlgXsyMfU9BSj+dXASyKiQlAQISs8BBxPfmD9i3yf+XI3wiePuHKpgx+f+HozPfvJVhxO7jVqgm8X+fOGBi0qf/F0JY8gpAbVv/i2PXq/fjtwaEde6/N4TBkfP2fyeq+d7YNQuVlENZqdmiYFrs0f9PSShqYv63Ep3I7Xsl0SxQYGQYVAAA3C+MAA=="
+    },
+    {
+     "text": "バンディット",
+     "advance": 89.99,
+     "offset": [
+      -2,
+      2
+     ],
+     "size": [
+      91,
+      17
+     ],
+     "pixels": "eNpjYBgMgJWVfL08vSq4JeUCt1eTbXL2kZlbQLRwLIqwV0sDEDTN/JH+kI0IU578F0Dmak/zZgjfb/XU2x3IYdz/fykXkmTDfzDYUmPGQYwDr/xnQubG/u9mSPq/lB3C07n7/7QYiGELCSYRISAQFkQxQGK3IpzNaYksc/kfisJJ/4MZ2J7+loNyRU/8DQRSJt9UGRiYVGSkoUCRHa5B7db/FgjLpYxh7S9xBr+jXjCj/3sgh9vVf0BX1v7vgMenD5AQvPnfj4GB+z8CqEOlGWM+/KlmhLDX/1ML+F/E0PI/CG70/3ezbKGyDKr/TwNJqT+vkK3jPfx/CZBiawPG4YT/t4FksyhYgsnn2P8PDjBlHv+72B/XMVz9xgs3esW3//+vQhW0/Qcnqx3//REmK577fxgemZb/F8CYOt2P/n/8dwWujvlIDgMz0IL5SGEtkHP9vxGYw/fmDziUk/8vh8mz5X78v4sXrr/ify6MafL/dqnAzyuoqULw9g9VlGhkdIRwWqFGiv/7BE5ejDp1j/7/bmGB6xR4+lsWztEBBiOa0dKn/xdiTSF6P35rQFjn/nsDSf03////226AUCB29P9kVFeiGM2R8/Z/J1KSQErXQiXlUFZqNjiill1s10bSKnTn/3p2VKN/X0Wy+NH/T0kouVGQ+AJAKZ0JVYB56zwknn2vJLKklDQzw1AGABfAzgk="
+    },
+    {
+     "text": "ファントム",
+     "advance": 74.99,
+     "offset": [
+      -1,
+      3
+     ],
+     "size": [
+      76,
+      16
+     ],
+     "pixels": "eNpjYBhMgAmJza+tAAaKKliVCseiCTz5L4DCP3taG852/Q8F/5qwGMW4//9SLhSRK/+RXcIg+OcNG5yjM2c6GJz73wXm80CVckKl7/4/LQZi2ELVX/6HYnT4/zmYLtjw3wNMn4K5swQiLnribyCQMvmmCjXrvwcbkrYl/z0xjOL7+pEDzCjtaAeBZ/8DoDI8PiCv3PzvBzPr/7tZtoxQSdb3H4AmS6GaVfV/BpyddcooCdXpvIf/L4H58f+Kb///X3WA8Nz/L2ZgmPTXClmxwbefiHis+5//5ygHkqziuf+HuRDhJZBz/b8RhDcb5Fyb/ycZEYqNX/yvRPCm/pfyF0Rw2XI//t/Fy4Ac9oyOUKm3H9iBSWzv/2CYtEDjj/8zESYz336K4DDq1D36/7uFhYEBMx75Ejr/P1x28N7P//8vQ2KfZ+mX/z9KkXT3/K+Hc/TfABPedgMk/15FpC/uf6D4/n7nwJLbsJjJ/LlEDSmhb/+PHFbLLrZro6V7hPcrUr30RUCuiL/lC4slFMWZM7nx5T8paWZMQVYmhsELAJxzr9Q="
+    },
+    {
+     "text": "フレンジー",
+     "advance": 74.99,
+     "offset": [
+      -1,
+      2
+     ],
+     "size": [
+      75,
+      17
+     ],
+     "pixels": "eNpjYBhOgMMQiyC/tgIYKKpA+Kbzs5ClhWNRlacul2RgkJ8Q/F0d0yjX/1DwrwnMd/o/HUmWcf//pVzIynf+/5DEwPWwbH0jplE6c6aDwbn/XWC+zf9JKNJ3/58WAzFsIXymjI/9DAwRxax4fL/hvwc2oxhET/wNBFIm31SBZNYsEQZZkCsNi3CbxPf1IweKUczOUBkeHyAhePO/H9BJx/+/iQYH8LUPvECqeurECWAwcRZSKFT9n8GAbBTroq+KCFnew/+XgGiWkq+gYODeD+Ee+w8H/HC1Bt9+qiAbpXDk/yGERYrn/h+G8lQ4GRhkTv0/wAnihKQkQEBiFjtMrfGL/5UMCKO4yj/9XwM3iS334/9dvIhIjXnzfys3jnASaPzxfyYj3Kj1LS/+v0+D8hl16h79/93CAvdq/Pn/fxqZsRvEs/TL/x+lMJMYPIEe/9gpAuXpvwEmuO0GMEnbwz///z9igjPyMn8uUUNK/bsOJCN8w7DsYrs2gsf95M0cS3wZiheFx4hPqRjzECssADI9pUk="
+    },
+    {
+     "text": "ブルドッグ",
+     "advance": 74.99,
+     "offset": [
+      -1,
+      2
+     ],
+     "size": [
+      76,
+      17
+     ],
+     "pixels": "eNpjYKAN4GAkXy8LCq/V53YMHsVsuCQ0mBgYVO0v+4PYPFAjW24UHgIzpi5m0F2dDVfrfKWHgUFT44U9dqNEv93lYQh/UXoExJn7HwreGDGDZS+/YTD9PwWu2P7/TAbGg4t6L2MPgen/1zk4eB9RB7u7bOd2MPj23wIie/klg8n/yXDFtv+nMjAYvVJTgglwWiIZ5fkP7I6/wcjmc/38CPXszcdoZq3hRASXSxnD2l/iDH5HvcBcow/fwxwd3X7+kUQ2K+j/Sijr0U00s/5/XuoFi6f1/9QC/hcxtPwPAvG8PvwJAVIB/3ei+Pvwfx8Ig/HbcYhZYsxQsx5//P//ST07mOfxv4v9cR3D1W+8QI721++hQIrpzH9PZKPS/19mgrCUgA4EmcV7qhwWXpwxh//fggQ985EcBmagifPBPANjEJn/fz+yUaG/fltDmVX/C0FmKZz5344IewYTHyTVgrd/qCJ4Ab8/IfGEJv37mwJlS737LgE06/bn/92MSGYhA+nTQOtggKnw929fOM94wef/H0NhSe/M/yYGBqv//z/FQ0Xs/k9DzWk5b/93wk3yOvn/kx+Sq679WiAD44gs2wyMMqnLK+VgIl7/lyAbJfbo/6ckGId55///+1WRpSUlkHngKGBFknU1RHGXfS9SWhKe48Ew6AEAjPzLDw=="
+    },
+    {
+     "text": "マーシャル",
+     "advance": 74.99,
+     "offset": [
+      -1,
+      3
+     ],
+     "size": [
+      76,
+      16
+     ],
+     "pixels": "eNpjYKArYKKeUW6X7fDITl3MoLs6G8Y79Og+BDy5rIJNdePffzNYcZp1+Q2D6f8pMN7qk8fA4Pr//8FYFDMyWF9fj+RV04NJKGa9ZDD5Pxldz+b/y7AY5X3ChIFDEMiQmg8REP27nIFJPapLFsK9+RjVLCZeIFH6/zY/iFM9deIEMJg4iwvInfj/Tz/IRawH/huBpHnNHn88/On///9VEL2PbqKYxbPhtiZD3N/3WmDesf9wADbb9e4KkFEr/x9gAdLyIPETzRHP73JBfPPtOMQsMWYwn6Xv//tJfz/bQEwOSUmAgMQsdrAAtxADg/Cu/5eEwLymqOj/9YwL/zpAVCv9Xwk2i/dUOdRleX//v7PEE/FBT/4fEYZx2L4cc/reAOVU/S8EmaVw5n87TD7l3w9XXAYJJp78/7ePDSGw7Y+gOCOEKfXuuwTQrNuf/3czwuVL/n8xxmqS4tk///8fRXF00f9QKEv0zP8mBgar//8/xSMrmPwjCruzdr6cjeZ9vf/zoCyRZZuBESJ1eaUcigIWfRxe5GTESL17ylHzKivD4AYAt920Wg=="
+    },
+    {
+     "text": "ヴァンダル",
+     "advance": 74.99,
+     "offset": [
+      -1,
+      2
+     ],
+     "size": [
+      76,
+      17
+     ],
+     "pixels": "eNpjYKANYCFFMTsuCWN3UYYw++e6RJliycvAoOpwLQiH9Mr/1gzdBycvwCIlHIsmIPj5DT9D1POy42De1MUMuquzYXJsjAwMS/6bMohMFcLiScb9/5dyoYhM+r8/JSXnhR4nmHf5DYPp/ykwuVP/oeBvPZjPwwQRh6hl0Ln7/7QYiGEL4bv9haguhHAvv2Qw+T8ZZtaxXxPB4Pj/PlSzSyDyoif+BgIpk2+qIJ7+u8+2CgqKL//KQmRvPkYx6zOEXvA/HEyXdrSDwLP/AVAFPD6gULr53w9IOb797WPFyODzfwtU8tFNZLOOQ8xievxHDCaUdcoo6f8c5EDiPfx/CSi+f30PKP2/W/XSP0tocH47DjFLjBnELe4Giwb93w7XWfc//89RDiSjFM/9PwyOAW9TBtF1///8XwyVUPq/EmwW76lyhGqpR//t4Jyp/6X8BRFybLkf/+/iRfDX/v+/jh/CrALGAdAshTP/2+HSVvf/T4VzmG8/ZUQkCp26R/9/tyCSC3Pzv3cP/xdBXPDuuwTQrNuf/3dDdYjFbPv3fwFcNWPP/3q4Tv03////226AMNr1zP+nhuLN4IQjeuZ/E9Ad//9/iofJyz79/ygGkdC3/0cOq2UX27URPM4jQP+Jw3giyzYDXSB1eaUcQoW+HytSQGfO5MadGdWX2CNzwc5jZRjcAABIMNhA"
+    },
+    {
+     "text": "近接武器",
+     "advance": 60.0,
+     "offset": [
+      -2,
+      2
+     ],
+     "size": [
+      62,
+      17
+     ],
+     "pixels": "eNrFk+1LFFEUxg+rLrWJIlm+lKBliYYFQa4ElolpiIEVGKxF+ylCtKTU3AqaCinRsDZhhQKlxqQ1NC2HguzqfrBMLQXxbaldgzQlbXXRZFz3dObOSn+Cz4c7PHPP7955zp0LsK7KiQLwA03CBekc9/3VNIROXlVnw46RkrI/J5m2KfaAkaTJpOEEn97h/rUfnn5bQHTWblJeTNbrLJZ67LdYspW1kdRxFvMc3yPJVq04XajtWHIujqqr6102EN0lx7dzF5c715XB3FOsD4eN5HXRpPDTeDi2d49C/4BbRLeD1UdDcgiI0xGKNgMU01aNYP0CBoyluSOMawgHWKdJoZeZk+hZNjP6P/tz5HoPEBw9/fKk0CULPX+EfIAUiasbByXpChVmCIIwNlhGYwEH0+rqCkGaMBbgK2Ommjvfbv+7arfbJXJ+Wu1UMSTgRV6cKopigyw30EPkbTWMyc3gaINQFHiPc+Zd7/SHFrv1en0i+RuylpY9iBWczmLsN86wYXQzVql+tqM5EcvW6MeI41Y1Bw76aMRLc01qbdQT78hO2PAarXG+0I6WVk/MGp2cNV0fGO9qiy7C3EgffSdAYxuDQHIlMmIvC2m0raL3TYBSHzD5ockMa7SSGwpxpLjP6Q8+WtgYe88bcZn+oi0S1kgY5ui5vzDEmxT/Cb01e/1Bdz1Vt9VH7yv9iGhTTkxb6RFw3vM1GU3VveRPYdAZosthopZvZfJeq/QiyssriAwgscdTYxCHcfzhgpwHUEqhf7aXZ0PnyqKZ03NuopdmV1U6OAdgd8HdB4/M1RXpdEJv62KOttxM0UBYVRDArqK0UF4W/uyF0ob0gfO3KbfZ2FG2vrcT/gHffk8/"
+    }
+   ]
+  }
+ }
+}

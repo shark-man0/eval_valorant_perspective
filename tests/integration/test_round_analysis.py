@@ -7,6 +7,7 @@ import pytest
 
 from valorant_ai_coach.application import MockCoachAdapter, RoundAnalyzer
 from valorant_ai_coach.facts import FactBuilder
+from valorant_ai_coach.models import RuleCandidate
 from valorant_ai_coach.resources import resource_path
 from valorant_ai_coach.rules import DeterministicRuleEngine, RuleSelector
 from valorant_ai_coach.schema_validation import ContractValidationError, SchemaValidator
@@ -88,3 +89,51 @@ def test_round_boundary_rejects_coach_that_overrides_deterministic_label() -> No
     )
     with pytest.raises(ContractValidationError, match="決定論的判定と一致"):
         value.analyze(load_case("TC-006"))
+
+
+def test_a_round_may_have_every_rule_and_every_scene_of_a_match_rule() -> None:
+    """Several coach calls are joined into one output, with up to four AIM-01 scenes."""
+    rules = json.loads(
+        resource_path("config/valorant_evaluation_rules_v4.json").read_text(encoding="utf-8")
+    )["rules"]
+
+    class EveryRule(RuleSelector):
+        def select(self, round_package: dict[str, object]) -> list[RuleCandidate]:
+            return [RuleCandidate(rule["id"], "important", "round", "llm") for rule in rules]
+
+    class NoDecision(DeterministicRuleEngine):
+        def evaluate(self, *args: object, **kwargs: object) -> None:
+            return None
+
+    class ThoroughCoach:
+        calls = 0
+
+        def evaluate(self, package: dict[str, object], rule_ids: list[str],
+                     **kwargs: object) -> dict[str, object]:
+            self.calls += 1
+            names = [name for rule_id in rule_ids
+                     for name in [rule_id] * (4 if rule_id == "AIM-01" else 1)]
+            return {
+                "schema_version": "3.0", "analysis_id": f"a-{self.calls}",
+                "match_id": package["match_id"], "round_no": package["round_no"],
+                "evaluations": [{
+                    "evaluation_id": f"e-{self.calls}-{number}", "clip_id": None,
+                    "primary_rule_id": name, "related_rule_ids": [], "label": "unscored",
+                    "decision_source": "llm", "fact_refs": [], "concept_tags": ["tag"],
+                    "title": "題", "situation": "場面", "reason": "理由", "improvement": None,
+                    "confidence": 0.5, "evidence": [], "evidence_range": None,
+                    "display_clip": None, "missing_information": ["不足"],
+                    "unscored_reason_code": "other",
+                } for number, name in enumerate(names)],
+            }
+
+    coach = ThoroughCoach()
+    result = RoundAnalyzer(
+        fact_builder=FactBuilder(),
+        selector=EveryRule(resource_path("config/rule_trigger_registry_v2.json")),
+        rule_engine=NoDecision(),
+        coach=coach,  # type: ignore[arg-type]
+        validator=SchemaValidator(),
+    ).analyze(load_case("TC-006"))
+    assert coach.calls == 3
+    assert len(result.output["evaluations"]) == len(rules) + 3

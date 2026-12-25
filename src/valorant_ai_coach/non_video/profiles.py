@@ -16,6 +16,11 @@ from valorant_ai_coach.settings import AppSettings, SettingsStore
 
 PROFILE_FIELDS = frozenset(AppSettings.__dataclass_fields__) - {"data_dir"}
 PROFILE_VERSION = 1
+# A file may come from someone else. It must not choose a program to start or switch on
+# sending to the AI, so these fields keep the values that are in use on this computer.
+IMPORT_IGNORED_FIELDS = frozenset({
+    "ffmpeg_path", "ffprobe_path", "mock_ai", "visual_semantic_enabled",
+})
 
 
 class ProfileStore:
@@ -137,5 +142,5 @@ class ProfileStore:
         profiles = self._load()
         if name in profiles:
             raise ValueError("同名のプロファイルが存在します")
-        profiles[name] = new
+        profiles[name] = {k: v for k, v in new.items() if k not in IMPORT_IGNORED_FIELDS}
         self._write(profiles)
