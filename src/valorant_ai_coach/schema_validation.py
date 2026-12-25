@@ -236,6 +236,11 @@ class SchemaValidator:
                 raise ContractValidationError(
                     f"state_snapshots[{index}].time_sec がラウンド範囲外です"
                 )
+            for field in ("hp", "armor"):
+                if field in snapshot.get("source_confidence", {}) and snapshot[field] is None:
+                    raise ContractValidationError(
+                        f"state_snapshots[{index}] は{field}の値がないのに信頼度を持っています"
+                    )
         fact_ids: set[str] = set()
         for fact in value["deterministic_facts"]:
             fact_id = str(fact["fact_id"])

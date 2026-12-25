@@ -46,13 +46,14 @@ FORMAL_QUALIFICATION = "promoted_from_shared_timeline"
 EVENT_ID_PREFIX = "tl-"
 _OBSERVED = "OBSERVED"
 _ROUND_BREAKS = frozenset({"ENDED", "INTERMISSION"})
-# Snapshot fields that carry a per-field source confidence in round_package_schema_v2
-# (hp/armor have no such slot; their reading confidence is kept on the Event).
-_SOURCE_CONFIDENCE_FIELDS = frozenset({
+# Snapshot fields whose source confidence makes the package-level hud_confidence.
+_QUALITY_FIELDS = frozenset({
     "ally_alive", "enemy_alive", "weapon", "spike_state", "round_time_remaining_sec",
     "utility_available_count", "player_location", "spatial_context",
     "score_ally", "score_enemy",
 })
+# Snapshot fields that carry a per-field source confidence in round_package_schema_v2.
+_SOURCE_CONFIDENCE_FIELDS = _QUALITY_FIELDS | {"hp", "armor"}
 _EVENT_PRODUCERS: Mapping[str, Producer] = {
     "round_start": "hud_analyzer",
     "round_end": "hud_analyzer",
@@ -1314,9 +1315,9 @@ def observation_quality(view: TimelineView, window: tuple[int, int],
 
     ``timeline_completeness`` is the share of seconds in the window with any native
     observation. ``hud_confidence`` is the median source confidence of the promoted
-    snapshot fields times the share of seconds with a promoted snapshot opportunity
-    (an observed SELF/ALIVE second); with no promoted HUD value it is 0. There is no
-    visual producer, so ``visual_confidence`` stays 0.
+    snapshot fields (``_QUALITY_FIELDS``) times the share of seconds with a promoted
+    snapshot opportunity (an observed SELF/ALIVE second); with no promoted HUD value it
+    is 0. There is no visual producer, so ``visual_confidence`` stays 0.
     """
     rows = view.seconds[window[0]:window[1]]
     duration = max(1, len(rows))
@@ -1327,7 +1328,8 @@ def observation_quality(view: TimelineView, window: tuple[int, int],
         and (row.life_value, row.life_status) == ("ALIVE", _OBSERVED)
     )
     confidences = [
-        float(v) for s in snapshots for v in s.get("source_confidence", {}).values()
+        float(v) for s in snapshots for k, v in s.get("source_confidence", {}).items()
+        if k in _QUALITY_FIELDS
     ]
     hud = round(median(confidences) * readable / duration, 4) if confidences else 0.0
     return {

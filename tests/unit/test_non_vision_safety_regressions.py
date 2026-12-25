@@ -1057,26 +1057,69 @@ def test_the_snapshot_gate_is_the_rule_engines_gate() -> None:
     assert DeterministicRuleEngine.minimum_confidence == CONFIDENT_READING
 
 
-def test_known_limitation_hp_fact_uses_its_own_value_score_and_snapshot_hp_has_no_source(
+def owned_values(hud: float, hp_value: float | None) -> dict[str, Any]:
+    observation = hud_observation(1.0, hud, timer=hud)
+    if hp_value is not None:
+        observation["quality"]["roi_confidence"]["hp_value"] = hp_value
+    return observation
+
+
+def test_snapshot_hp_and_armor_carry_the_confidence_of_their_own_readings(
     tmp_path: Path,
 ) -> None:
-    """Characterisation of the HP / armor provenance split.
+    """L-3: HP has the value score of its Fact, armor the bound every other HUD field has."""
+    result = build(tmp_path, [owned_values(0.65, 0.95)])
+    source = result["state_snapshots"][0]["source_confidence"]
+    assert (source["hp"], source["armor"]) == (0.95, 0.65)
+    facts = FactBuilder().enrich(result)["deterministic_facts"]
+    assert [f["confidence"] for f in facts if f["key"] == "hp"] == [source["hp"]]
+    assert not [f for f in facts if f["key"] == "armor"]  # no rule asks for it
 
-    * the HP *fact* takes ``roi_confidence.hp_value`` (kept only if >= 0.90), so it can be
-      higher than the observation's ``hud_confidence``;
-    * the snapshot's ``hp`` / ``armor`` carry no ``source_confidence`` entry and armor has
-      no fact at all.
-    """
-    observation = hud_observation(1.0, 0.65, timer=0.65)
-    observation["quality"]["roi_confidence"]["hp_value"] = 0.95
-    result = build(tmp_path, [observation])
-    hp_facts = [f for f in result["deterministic_facts"] if f["key"] == "hp"]
-    assert [f["confidence"] for f in hp_facts] == [0.95]
-    assert result["state_snapshots"][0]["source_confidence"].keys().isdisjoint({"hp", "armor"})
-    assert not [f for f in result["deterministic_facts"] if f["key"] == "armor"]
-    below_gate = hud_observation(1.0, 0.99, timer=0.99)
-    below_gate["quality"]["roi_confidence"]["hp_value"] = 0.89
-    assert not [f for f in build(tmp_path, [below_gate])["deterministic_facts"] if f["key"] == "hp"]
+
+@pytest.mark.parametrize("hp_value", [None, 0.0])
+def test_hp_without_an_accepted_value_score_has_no_confidence(
+    tmp_path: Path, hp_value: float | None
+) -> None:
+    result = build(tmp_path, [owned_values(0.99, hp_value)])
+    assert result["state_snapshots"][0]["hp"] == 100
+    assert "hp" not in result["state_snapshots"][0]["source_confidence"]
+
+
+def test_a_weak_hp_reading_keeps_its_confidence_but_makes_no_fact(tmp_path: Path) -> None:
+    result = build(tmp_path, [owned_values(0.80, 0.89)])
+    assert result["state_snapshots"][0]["source_confidence"]["hp"] == 0.89
+    assert not [
+        f for f in FactBuilder().enrich(result)["deterministic_facts"] if f["key"] == "hp"
+    ]
+
+
+@pytest.mark.parametrize("case", ["owner_not_stated", "not_first_person", "values_missing"])
+def test_hp_and_armor_of_an_unconfirmed_owner_have_no_confidence(
+    tmp_path: Path, case: str
+) -> None:
+    observation = owned_values(0.99, 0.99)
+    if case == "owner_not_stated":
+        del observation["values"]["player_specific_hud_valid"]
+    elif case == "not_first_person":
+        observation["primary_state"] = "unknown"
+        observation["view_context"]["is_player_world_view_trustworthy"] = False
+    else:
+        observation["values"].update(hp=None, armor=None)
+    snapshot = build(tmp_path, [observation])["state_snapshots"][0]
+    assert snapshot["source_confidence"].keys().isdisjoint({"hp", "armor"})
+
+
+def test_package_with_a_confidence_for_a_missing_hp_or_armor_is_rejected(tmp_path: Path) -> None:
+    package = build(tmp_path, [owned_values(0.99, 0.99)])
+    VALIDATOR.validate_round_package(package)
+    for field in ("hp", "armor"):
+        broken = copy.deepcopy(package)
+        broken["state_snapshots"][0][field] = None
+        with pytest.raises(ContractValidationError, match=field):
+            VALIDATOR.validate_round_package(broken)
+        old = copy.deepcopy(package)
+        del old["state_snapshots"][0]["source_confidence"][field]
+        VALIDATOR.validate_round_package(old)  # as stored before L-3 was changed
 
 
 def zone_package(tmp_path: Path) -> dict[str, Any]:
