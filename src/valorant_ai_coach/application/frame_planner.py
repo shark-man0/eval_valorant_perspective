@@ -32,6 +32,10 @@ _FIGHT_SHOWN_SEC = 0.6
 # first shot of a fight; an image this close to that moment shows it.
 _BEFORE_CONTACT_SEC = 1.0
 _CONTACT_SHOWN_SEC = 0.5
+# The enemy comes into view 0.4 s (median) to 0.9 s before that shot: where the crosshair
+# is then shows whether it waited in the right place. Only a known frame is that exact.
+_ENEMY_APPEARS_SEC = 0.6
+_APPEARS_SHOWN_SEC = 0.2
 # A shot this long after the last one opens another fight.
 _FIGHT_PAUSE_SEC = 3.0
 
@@ -49,8 +53,9 @@ class FramePlanner:
     purchase or of a spent smoke charge), images are placed there first, at most
     ``max_key`` of the dense budget and shared by all such moments. Next come the
     seconds of the player's fights that no image shows yet (a fight goes on after its
-    first shot), then the moment before each fight, however many shots it has; both may
-    replace the least telling images of a first shot. The other Event seconds follow.
+    first shot), then the moment before each fight, however many shots it has, and the
+    moment its enemy comes into view; all may replace the least telling images of a first
+    shot. The other Event seconds follow.
     Sparse images cover the time the player could act in.
     """
 
@@ -108,11 +113,14 @@ class FramePlanner:
                     )
         key = self._key_times(events, candidates, start, played_to)
         contacts = self._before_contacts(events, candidates, played_from, played_to)
+        appearing = self._enemy_appears(events, candidates, played_from, played_to)
 
         def fight_images(limit: int) -> list[float]:
             seen = self._unseen(fight_centers, key, limit, _FIGHT_SHOWN_SEC)
-            return seen + self._unseen(
+            seen += self._unseen(
                 contacts, key + seen, limit - len(seen), _CONTACT_SHOWN_SEC)
+            return seen + self._unseen(
+                appearing, key + seen, limit - len(seen), _APPEARS_SHOWN_SEC)
 
         # Later images of a first shot make room for a fight nothing else shows.
         details = self._first_shot_details(events)
@@ -185,6 +193,21 @@ class FramePlanner:
             round(_shot_time(event) - _BEFORE_CONTACT_SEC, 3)
             for event in cls._opening_shots(events)
             if not (event.get("attributes") or {}).get("time_uncertain_sec")
+        ]
+        return [moment for moment in moments if start <= moment <= end]
+
+    @classmethod
+    def _enemy_appears(
+        cls, events: Iterable[Mapping[str, Any]], candidates: Iterable[RuleCandidate],
+        start: float, end: float,
+    ) -> list[float]:
+        """About when the enemy of every fight whose first shot's frame is known shows."""
+        if not any("shot" in candidate.matched_event_types for candidate in candidates):
+            return []
+        moments = [
+            round(_shot_time(event) - _ENEMY_APPEARS_SEC, 3)
+            for event in cls._opening_shots(events)
+            if (event.get("attributes") or {}).get("first_shot_frame_sec") is not None
         ]
         return [moment for moment in moments if start <= moment <= end]
 
