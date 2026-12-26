@@ -136,9 +136,13 @@ _ENTRY_DRAWN_SEC = 0.1
 # The recorder's frame in the same row within this time belongs to one entry, which
 # single reads lost in between.
 _SAME_FRAME_SEC = 4.5
+# So many reads of an ally entry without the recorder's frame name a teammate.
+_UNFRAMED_READS = 2
 # The feed may be unread for seconds after an elimination: a frame that fits no drop
 # within the feed delay may belong to an enemy drop this long before it.
 _LATE_FRAME_SEC = 6.0
+# No kill by the recorder's own ability comes this long after their death.
+_AFTERMATH_SEC = 8
 # How long before its entry's first read a kill without a top-bar drop may lie.
 _FRAME_ONLY_KILL_SEC = 4
 # The recorder's reading just before a second whose keyframe already shows another HUD.
@@ -154,6 +158,8 @@ class _FeedEntry:
     drawn: bool = False  # the weapon icon was already there in that read
     own_killer: int = 0  # the reads that showed the local player's frame
     own_victim: bool = False
+    unframed: int = 0  # the reads that looked for the frame and found none
+    armed: bool = False  # a read showed the weapon icon
 
     def age(self, sec: float) -> float:
         """The least time the entry has been shown at ``sec``."""
@@ -192,6 +198,8 @@ def _follow_entries(series: Sequence[Observation], team: str, entry_sec: float,
             continue
         for entry, row in zip(reversed(shown), reversed(rows), strict=False):
             kill = obs.feed[row]
+            entry.unframed += kill.frame_read and not kill.recorder_killer
+            entry.armed |= kill.weapon_px is not None
             if kill.recorder_killer != kill.recorder_victim:
                 entry.own_killer += kill.recorder_killer
                 # No teammate's kill has the recorder as its victim.
@@ -210,37 +218,16 @@ def feed_arrivals(
     killer's team only (the highlight fixes the recorder's side to ``ally``). An entry
     is the recorder's when any read of it carries the highlight, and its highlight
     arrival is dated where the entry first appears: the frame may be read seconds later.
-    ``unframed`` compares an entry's first two reads, at most ``repeat_sec`` apart.
+    ``unframed`` says that no read of an ally entry showed the frame, and at least
+    ``_UNFRAMED_READS`` looked for it. An entry whose weapon icon is never read says
+    nothing: it may be a kill by an ability, whose frame is missed more often, or a
+    player's own revival.
     """
 
     followed = [(team, entry) for team in sorted(_OTHER_TEAM)
                 for entry in _follow_entries(series, team, entry_sec)]
     reads = [obs for obs in series if obs.feed is not None]
     index = {obs.sec: i for i, obs in enumerate(reads)}
-    ally_arrivals = {entry.sec for team, entry in followed if team == "ally"}
-
-    def ally_rows(obs: Observation) -> list[int]:
-        return [row for row, kill in enumerate(obs.feed or ()) if _killer_team(kill) == "ally"]
-
-    def unframed(sec: float, team: str, row: int) -> bool:
-        """The new ally entry and the same entry in the next read (within
-        ``repeat_sec``) carry no local-player frame. The same entry is found by its
-        rank from the bottom among the ally entries, so the next read must add no
-        ally entry and lose none."""
-        if team != "ally":
-            return False
-        i = index[sec]
-        if i + 1 >= len(reads) or reads[i + 1].sec - sec > repeat_sec:
-            return False
-        now, after = reads[i], reads[i + 1]
-        now_rows, after_rows = ally_rows(now), ally_rows(after)
-        if after.sec in ally_arrivals or len(after_rows) != len(now_rows):
-            return False
-        rank = len(now_rows) - 1 - now_rows.index(row)
-        same = after_rows[len(after_rows) - 1 - rank]
-        assert now.feed is not None and after.feed is not None
-        return all(kill.frame_read and not kill.recorder_killer
-                   for kill in (now.feed[row], after.feed[same]))
 
     def weapon(sec: float, row: int) -> int | None:
         feed = reads[index[sec]].feed
@@ -262,7 +249,9 @@ def feed_arrivals(
         own = own_killer or entry.own_victim
         out.append(FeedArrival(
             entry.sec, "elimination", team, _OTHER_TEAM[team],
-            unframed=not own and unframed(entry.sec, team, entry.row), row=entry.row,
+            unframed=team == "ally" and not own and entry.armed
+            and entry.unframed >= _UNFRAMED_READS,
+            row=entry.row,
             weapon_px=weapon(entry.sec, entry.row)))
         if own_killer != entry.own_victim:
             out.append(FeedArrival(
@@ -1308,7 +1297,7 @@ class SecondFeaturePromoter:
             ambiguous = ambiguous or beside_frame_only(low, high, arrival)
             entry = None if arrival is None else feed_new[arrival]
             mark = highlighted.get(unit)
-            actor = "enemy" if team == "ally" else "unknown"
+            actor, attribution = "enemy" if team == "ally" else "unknown", ""
             if (
                 team == "enemy" and mark is not None and feed_new[mark].recorder_killer
                 and self._recorder_live(view, low, high)
@@ -1318,15 +1307,22 @@ class SecondFeaturePromoter:
                 team == "enemy" and mark is None and entry is not None and entry.unframed
                 and not any(
                     a.kind == "highlight" and a.recorder_killer
+                    and i not in highlighted.values()
                     and low - self.policy.feed_match_window_sec <= a.sec
                     <= high + self.policy.feed_match_window_sec
-                    for a in feed_new
+                    for i, a in enumerate(feed_new)
                 )
             ):
                 # The feed names a teammate: an ally killer end read twice without the
-                # local player's frame, and no framed killer entry near the drop.
-                actor = "ally"
-                report.counts["kills_by_teammate"] += 1
+                # local player's frame, and no framed killer entry near the drop that
+                # belongs to no elimination yet.
+                actor, attribution = "ally", "teammate_unframed"
+            elif (
+                team == "enemy" and mark is None
+                and self._spectating_since_death(view, deaths, low, high)
+                and not self._own_doing(by_second, low, high)
+            ):
+                actor, attribution = "ally", "recorder_dead"
             attributes: dict[str, Any] = {
                 "victim_team": team,
                 "drop_bracket_sec": [low, high],
@@ -1340,7 +1336,8 @@ class SecondFeaturePromoter:
                 attributes["feed_row"] = entry.row
                 attributes["kill_feed_killer_team"] = entry.killer_team
             if actor == "ally":
-                attributes["kill_feed_attribution"] = "teammate_unframed"
+                attributes["kill_feed_attribution"] = attribution
+                report.counts["kills_by_teammate"] += 1
             feed_ref = None if arrival is None else self._feed_refs.get(arrival)
             refs = tuple(dict.fromkeys(
                 ref for ref in (self._refs.get(high), feed_ref) if ref
@@ -1511,6 +1508,34 @@ class SecondFeaturePromoter:
         report.counts["feed_phantom"] += len(phantom)
         report.counts["eliminations_without_feed"] += len(units) - len(assigned)
         return assigned, highlighted
+
+    @staticmethod
+    def _spectating_since_death(
+        view: TimelineView, deaths: Sequence[Mapping[str, Any]], low: int, high: int
+    ) -> bool:
+        """The recorder died ``_AFTERMATH_SEC`` or longer before and only spectates: not
+        even an ability left behind can still be theirs."""
+        return any(death["time_sec"] + _AFTERMATH_SEC <= low for death in deaths) and all(
+            row is not None
+            and (row.camera_value, row.camera_status) == ("SPECTATOR", _OBSERVED)
+            for row in (view.row(second) for second in range(low, high + 1))
+        )
+
+    @staticmethod
+    def _own_doing(by_second: Mapping[int, Observation], low: int, high: int) -> bool:
+        """The feed shows an enemy who died by their own doing: an entry with an enemy at
+        both ends and no weapon appears near the drop, in two reads. Next to a weapon the
+        same colors are a misread killer end."""
+        reads = [
+            [kill.weapon_px for kill in obs.feed
+             if kill.killer_team == kill.victim_team == "enemy"]
+            for second in range(low - 2, high + 4)
+            if (obs := by_second.get(second)) is not None and obs.feed is not None
+        ]
+        return not any(px is not None for read in reads for px in read) and any(
+            len(before) < min(len(first), len(second))
+            for before, first, second in zip(reads, reads[1:], reads[2:], strict=False)
+        )
 
     def _recorder_live(self, view: TimelineView, low: int, high: int) -> bool:
         return any(self._own_live(view.row(s)) for s in range(max(0, low - 3), high + 1))

@@ -181,7 +181,14 @@ python -m valorant_ai_coach.application.timeline_evaluation evaluate \
 
 ### 味方のキル（`actor="ally"`）
 
-敵の減少に割り当てたキルフィード項目のキラー側が味方で、その項目が出た読み取りと次の読み取り（2秒以内）の両方で、その項目に枠がない場合は、本人以外の味方のキルとして `actor="ally"`（`kill_feed_attribution="teammate_unframed"`）にする。次の読み取りでの同じ項目は、味方キラーの項目の中で下から何番目かで特定する。そのため、次の読み取りで味方キラーの項目が増えたり減ったりした場合は付けない。前に出た本人の項目が枠付きで残っていても、新しい項目の判定には影響しない。減少区間の前後3秒以内に本人強調（キラー側）の出現がある場合は付けない。FactBuilder は、撃破の一覧が完全なRoundで最初の撃破が `ally` のキルなら `first_kill_by_player=false` を導出する。
+敵の減少のうち、次のどちらかに当てはまるものを、本人以外の味方のキルとして `actor="ally"` にする。
+
+- キルフィードに枠がない（`kill_feed_attribution="teammate_unframed"`）。割り当てたキルフィード項目のキラー側が味方で、その項目が表示されている間の読み取りを追い、枠が一度も読めず、枠を探した読み取りが2回以上ある場合。あとから別の項目が増えても、項目ごとに追うので判定できる。武器のアイコンが一度も読めない項目には付けない。アビリティでのキルは本人の枠を読み落としやすく、自己蘇生の表示も同じ形になるためである。減少区間の前後3秒以内に、どの撃破にも割り当てられていない本人強調（キラー側）がある場合も付けない。
+- 本人が倒れてから8秒以上たち、減少区間のすべての秒で観戦が観測されている（`kill_feed_attribution="recorder_dead"`）。開発用30試合で、死亡のあとの本人のキル30件はすべて死亡と同じ秒だった。減少の近くで、両側が敵で武器のアイコンがない項目（自己蘇生の失敗、スパイクの爆発、落下）が続けて2回読めた場合は付けない。敵が自滅した撃破だからである。
+
+どちらにも当てはまらず、本人の枠もない場合は `unknown` のままにする。
+
+FactBuilder は、撃破の一覧が完全なRoundで最初の撃破が `ally` のキルなら `first_kill_by_player=false` を導出する。
 
 ### 撃破の順序が分からない場合
 
@@ -359,9 +366,9 @@ FactBuilder は、最初の撃破かどうかを次の順序で決める。
 
 ここで使う信頼度は、開発用録画で整合性の条件を通った読み取りに付ける運用値である。レポートには `independent_qualification: not_met_development_only` と記録し、独立資格付けの結果としては扱わない。評価レポートの `result_tiers` に3段階それぞれの件数を出す。`tl-` のEventがすべて `promoted_from_shared_timeline` の印を持つことも数えて確かめる。
 
-## スパイクの設置時刻と設置サイト（試験用、既定では動かない）
+## スパイクの設置時刻と設置サイト
 
-`facts/spike_plant_promotion.py` の `SpikePlantPromoter` は、`TimelinePromoter` が確定した Round に `spike_planted` Event を載せる。入力は `scripts/audio/spike_audio.py run` の Round 表（`spike_audio_rounds_PRIVATE.csv`）で、上部バーの設置（#209・#210）と音の検出器（#208）の値が1行にまとまっている。新しい認識処理は持たない。`timeline_evaluation evaluate` に `--spike-plant` と `--spike-plant-context`（同じ録画の `round_context_summary_PRIVATE.json`）を渡したときだけ動く。条件は `config/timeline_promotion_v1.json` の `spike_plant` にまとめた。
+`facts/spike_plant_promotion.py` の `SpikePlantPromoter` は、`TimelinePromoter` が確定した Round に `spike_planted` Event を載せる。入力は `scripts/audio/spike_audio.py run` の Round 表（`spike_audio_rounds_PRIVATE.csv`）で、上部バーの設置（#209・#210）と音の検出器（#208）の値が1行にまとまっている。新しい認識処理は持たない。この表を使うのは、`timeline_evaluation evaluate` に `--spike-plant` と `--spike-plant-context`（同じ録画の `round_context_summary_PRIVATE.json`）を渡したときだけである。表を渡さず、1秒ごとの特徴量があるときは、下の「表がないときの設置時刻」の方法で時刻だけを決める。条件は `config/timeline_promotion_v1.json` の `spike_plant` にまとめた。
 
 ### 設置時刻
 
@@ -369,6 +376,16 @@ FactBuilder は、最初の撃破かどうかを次の順序で決める。
 - 同じ Round で電子音が聞こえていること（`plant_check = both`）を裏付けにする。#210 の前は上部バーだけで 514 件中 17 件の誤検出があったため。上部バーだけの設置（36試合で6件）は `no_beeps_heard` として見送る。
 - 音だけの設置は昇格しない（`audio_only_plant`）。
 - 確定した Round 窓の中にあり、Round 開始より後であること。窓に設置が2件以上あれば見送る。
+
+### 表がないときの設置時刻
+
+1秒ごとの特徴量（`extract_second_features.py`）にある上部バーの赤いスパイクの印だけから、設置の秒を決める（`augment_from_screen`）。アプリの経路には音の表がないので、この方法を使う。
+
+- 確定した Round の戦闘中に、赤い印が3秒以上続くこと（`screen_min_run_sec`）。
+- 印は残り時間の表示と入れ替わる。印が出ている間に、その Round の残り時間が読めれば、赤い画面効果などの読み違いとして見送る（`round_clock_still_read`）。
+- 印の途中が光などで隠れて切れたときは、間に残り時間が読めなければ、先に出た印の時刻を使う。
+- サイトは `UNKNOWN` のままにし、`plant_check = screen` と記録する。
+- 開発用30試合の確定655 Round では390件を記録した。音と上部バーの表と比べて余分な設置はなく、表にある設置のうち12件が抜けた。12件はすべて、Round が終わる前の4秒以内に置かれたものである。
 
 ### 設置サイト
 
@@ -400,9 +417,9 @@ python scripts/audio/plant_promotion_dry_run.py 36試合の表.csv full_match_7�
 
 ### 設置後の目的状態とルール成立
 
-明示的に設置昇格を指定し、既存の設置条件を満たした確定Roundでは、
+設置を記録した確定Roundでは、
 同じ秒に `spike_planted` と `objective_state` を1件ずつ作る。
-目的状態は `spike_planted` とし、元録画SHA-256・Round表の行・設置時刻区間、
+目的状態は `spike_planted` とし、元録画SHA-256・Round表の行（表がないときは画面のフレーム）・設置時刻区間、
 設置Eventを証拠参照に持つ。これにより FactBuilder の既存の導出から
 `objective_state_observed=true` が得られ、POS-04・OBJ-03・DEC-05の
 必須Factがそろう。設置を見送ったRoundには目的状態も追加しない。

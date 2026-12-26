@@ -27,6 +27,8 @@ from valorant_ai_coach.facts.timeline_promotion import (
     PromotionError,
     TimelinePromoter,
 )
+from valorant_ai_coach.rules.development_readiness import Observation
+from valorant_ai_coach.rules.second_series import SecondRecord
 from valorant_ai_coach.schema_validation import SchemaValidator
 
 SHA = "a" * 64  # the synthetic timeline's source
@@ -284,3 +286,77 @@ def test_audio_cue_is_opt_in_and_withheld_during_spectating():
     with pytest.raises(ValueError):
         evaluate_timeline(two_rounds(), match_id="DEV-invalid", source_video=SOURCE_VIDEO,
                           promoter=TimelinePromoter(), spike_audio_cues=True)
+
+
+# ------------------------------------------------------------ top bar alone
+
+
+def icon(*seconds: int, last: int = 140) -> list[Observation]:
+    """One reading a second; the red spike icon stands at ``seconds``."""
+    return [
+        Observation(second + 0.5, True, "ソーヴァ", 0.9, (1, 1, 1, 0), 5, 5,
+                    spike_planted=second in seconds)
+        for second in range(last)
+    ]
+
+
+def from_screen(readings: list[Observation], clock: range = range(0)):
+    """Round 1 of ``two_rounds`` fights during [20, 60); ``clock`` seconds show its timer."""
+    bundle = two_rounds()
+    for second in clock:
+        minute, rest = divmod(119 - second, 60)
+        bundle["seconds"][second]["hud_observations"]["timer"] = {
+            "status": "CANDIDATE", "candidates": [
+                {"value": f"{minute}:{rest:02d}", "confidence": 0.97, "evidence_ref": "t"}]}
+    result = promote(bundle)
+    report = SpikePlantPromoter().augment_from_screen(
+        result.view(bundle), result, readings, source_sha256=SHA,
+        frame_refs={o.sec: f"frame-{o.sec}" for o in readings})
+    return result.rounds, report
+
+
+def planted(rounds: Any) -> list[tuple[int, float]]:
+    return [(r.round_no, e["time_sec"]) for r in rounds for e in r.events
+            if e["type"] == "spike_planted"]
+
+
+def test_the_icon_that_replaces_the_round_clock_is_a_plant_without_a_site():
+    rounds, report = from_screen(icon(*range(41, 60)), clock=range(20, 41))
+    assert planted(rounds) == [(1, 41)]
+    event = next(e for e in rounds[0].events if e["type"] == "spike_planted")
+    assert "site" not in event["attributes"]
+    assert event["attributes"]["qualification"] == FORMAL_QUALIFICATION
+    assert "frame-41.5" in event["attributes"]["evidence_provenance"]["evidence_refs"]
+    assert report.counts["screen_icon_runs"] == 1
+
+
+def test_a_red_screen_over_a_running_clock_or_for_a_moment_is_not_a_plant():
+    rounds, report = from_screen(icon(*range(41, 52)), clock=range(20, 60))
+    assert planted(rounds) == [] and report.abstentions["round_clock_still_read"] == 1
+    rounds, _ = from_screen(icon(41, 42, 43))
+    assert planted(rounds) == []
+
+
+def test_a_flash_over_the_icon_does_not_move_the_plant():
+    seconds = [41, 42, *range(46, 60)]
+    assert planted(from_screen(icon(*seconds))[0]) == [(1, 41)]
+    # The clock is back in between: the first two readings were something else.
+    assert planted(from_screen(icon(*seconds), clock=range(43, 46))[0]) == [(1, 46)]
+
+
+def test_the_icon_outside_the_confirmed_combat_is_not_a_plant():
+    assert planted(from_screen(icon(*range(5, 15), *range(60, 66)))[0]) == []
+
+
+def test_the_app_path_uses_the_screen_and_the_audio_table_comes_first():
+    records = [SecondRecord(o, None, None, 0) for o in icon(*range(43, 60))]
+
+    def times(**options: Any) -> list[float]:
+        evaluation = evaluate_timeline(
+            two_rounds(), match_id="DEV-screen", source_video=SOURCE_VIDEO,
+            promoter=TimelinePromoter(), second_features=(records, SHA), **options)
+        return [e["time_sec"] for e in evaluation.packages[0]["events"]
+                if e["type"] == "spike_planted"]
+
+    assert times() == [43]
+    assert times(spike_plants=([row()], SHA)) == [41]
