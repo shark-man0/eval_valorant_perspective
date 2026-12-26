@@ -564,3 +564,18 @@ def test_green_name_with_its_letters_run_together_is_hidden() -> None:
     after = hide_names([before])[0]
 
     assert is_plain(after, (702, 606, 780, 624))
+
+
+def test_notification_is_hidden_when_compression_spreads_its_colour() -> None:
+    scene = np.full((1080, 1920, 3), (20, 30, 34), np.uint8)
+    before = scene.copy()
+    cv2.rectangle(before, (10, 10), (309, 76), (53, 48, 47), -1)
+    cv2.putText(before, "somebody", (76, 38), 0, 0.6, (240, 240, 240), 1, cv2.LINE_AA)
+    noise = np.random.default_rng(5).integers(-5, 6, (1080, 1920, 3))
+    before = np.clip(before + noise, 0, 255).astype(np.uint8)
+    after = hide_names([before])[0]
+    assert is_plain(after, (12, 12, 308, 75))
+
+    # A dark wall of the same colour has no edges there.
+    wall = np.clip(np.full_like(before, (53, 48, 47)) + noise, 0, 255).astype(np.uint8)
+    assert is_same(wall, hide_names([wall])[0], (60, 12, 440, 48))

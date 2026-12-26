@@ -82,6 +82,7 @@ _AGENT_PAGE_PLAIN: tuple[Box, ...] = ((480, 4, 780, 125), (1140, 4, 1440, 125))
 _AGENT_PAGE_TITLE = (780, 25, 1140, 90)
 _AGENT_PAGE_NAME = (700, 92, 1220, 128)
 _TOAST_BGR = (53, 48, 47)
+_TOAST_BOX = (10, 10, 310, 77)  # with a message of one line
 
 _LOWER_LEFT = (0, 660, 520, 1050)
 _CHAT_TOP = 885
@@ -226,7 +227,7 @@ def _hide(image: Image, view: Image, voice: Sequence[Box]) -> Image:
     buy_menu = _is_buy_menu(view)
     for label in voice:
         _hide_voice_label(result, view, label, whole=buy_menu)
-    if np.all(np.abs(_part(view, _TOAST).astype(int) - _TOAST_BGR) <= 2, axis=2).mean() > 0.3:
+    if _is_toast(view):
         _fill(result, _TOAST)
     if buy_menu:
         for top in _BUY_CARD_TOPS:
@@ -1025,6 +1026,23 @@ def _killer_portrait_end(view: Image, top: int, kept: int, reach: int = _FEED_NA
 
 
 # --- panels ---------------------------------------------------------------------------
+
+
+def _is_toast(view: Image) -> bool:
+    """A message of the voice chat program: a box of one colour at a fixed place."""
+    distance = np.abs(_part(view, _TOAST).astype(np.int16) - _TOAST_BGR).max(axis=2)
+    if (distance <= 2).mean() > 0.3:
+        return True
+    # Compression spreads the colour. Then the box counts with its margins and edges.
+    x0, y0, x1, y1 = _TOAST_BOX
+    box = view.astype(np.int16)[: y1 + 8, : x1 + 8]
+    plain = np.abs(box - _TOAST_BGR).max(axis=2) <= 12
+    margins = (plain[y0 + 2 : y0 + 9, x0 + 6 : x1 - 6], plain[y1 - 9 : y1 - 2, x0 + 6 : x1 - 6])
+    if min(margin.mean() for margin in margins) < 0.85:
+        return False
+    below = np.abs(box[y1 - 4, x0 + 6 : x1 - 6] - box[y1 + 4, x0 + 6 : x1 - 6]).max(axis=1)
+    beside = np.abs(box[y0 + 6 : y1 - 6, x1 - 4] - box[y0 + 6 : y1 - 6, x1 + 4]).max(axis=1)
+    return bool((below > 8).mean() > 0.8 and (beside > 8).mean() > 0.8)
 
 
 def _is_buy_menu(view: Image) -> bool:
