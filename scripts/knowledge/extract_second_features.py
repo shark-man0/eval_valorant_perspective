@@ -19,7 +19,7 @@ the shared one-second timeline, and the readings of our development readers:
 counts with the same native sample identity, to add the reserve to rows written
 before it was read (``rules.second_series.load_second_records`` merges them).
 ``--feed-only`` likewise writes just the kill feed, read at full resolution by the
-current kill-feed reader (``kill_feed_v3``: the local player's frame, all rows), so rows
+current kill-feed reader (``kill_feed_v4``: the local player's frame, all rows), so rows
 written by an older reader get the newer feed without a full re-extraction. The
 reference assets are optional there: without them entries carry no portrait
 identities. ``--labels-only`` writes the names the game prints (the region above the
