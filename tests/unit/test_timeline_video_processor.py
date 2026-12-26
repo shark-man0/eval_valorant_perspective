@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -15,6 +16,7 @@ import pytest
 
 from tests.unit.test_bootstrap_backend import make_store
 from tests.unit.test_timeline_formal_promotion import two_rounds
+from valorant_ai_coach.ai import OpenAICoach
 from valorant_ai_coach.application import AnalysisCancelled, timeline_worker
 from valorant_ai_coach.application.hud_video_processor import HudVideoProcessingError
 from valorant_ai_coach.application.timeline_evaluation import (
@@ -26,6 +28,7 @@ from valorant_ai_coach.application.timeline_video_processor import (
     EXPERIMENTAL_NOTICE,
     FILES,
     TIMELINE_WORK,
+    WITHOUT_AI_NOTICE,
     TimelineAssets,
 )
 from valorant_ai_coach.facts.timeline_promotion import PromotionPolicy, TimelinePromoter
@@ -103,7 +106,8 @@ def test_the_pipeline_stores_the_rounds_of_the_timeline_without_ai_scores(app, v
     assert any("読み取っています（50%）" in text for _, text in steps)
 
     view = app.backend.get_match_result(result.match_id)
-    assert view.experimental and view.diagnostics[0] == EXPERIMENTAL_NOTICE
+    assert view.experimental
+    assert view.diagnostics[:2] == (EXPERIMENTAL_NOTICE, WITHOUT_AI_NOTICE)
     assert view.good_count == view.improve_count == 0 and view.unscored_count > 0
     assert {item.start_status for item in view.round_partitions} == {"confirmed"}
     # The same rules and labels as the development command stores for this timeline.
@@ -119,6 +123,37 @@ def test_the_pipeline_stores_the_rounds_of_the_timeline_without_ai_scores(app, v
     assert not (app.work / result.match_id).exists()
     # Unconfirmed results stay out of the statistics.
     assert app.backend.get_statistics()["match_count"] == 0
+
+
+def test_with_mock_ai_off_the_rounds_of_the_timeline_go_to_the_ai(app, video):
+    """The confirmed Rounds and their pictures reach the coach, and its answer is stored."""
+    app.store.set_api_key("test-key")
+    app.store.save(replace(app.store.load(), mock_ai=False))
+    backend = BackendFacade(app.store)
+    pipeline = backend.services.pipeline
+    pipeline.timeline_processor._worker = fake_worker
+    coach = pipeline.round_analyzer.coach
+    assert isinstance(coach, OpenAICoach)
+    sent = []
+
+    def respond(**request):
+        content = request["input"][0]["content"]
+        payload = json.loads(content[0]["text"])
+        package, rules = payload["round_package"], payload["candidate_rules"]
+        sent.append((package["round_no"], sum(p["type"] == "input_image" for p in content)))
+        return SimpleNamespace(status="completed", usage=None, output_text=json.dumps({
+            "schema_version": "3.0", "analysis_id": f"A-{package['round_no']}",
+            "match_id": package["match_id"], "round_no": package["round_no"], "evaluations": [],
+            "not_evaluated": [{"rule_id": rule["id"], "reason_code": "no_scene",
+                               "detail": "場面がない"} for rule in rules]}))
+
+    coach._client = SimpleNamespace(responses=SimpleNamespace(create=respond))
+    result = pipeline.analyze_video(video)
+    assert result.status == "completed", result.errors
+    assert [number for number, _ in sent] == [1, 2] and all(images for _, images in sent)
+    view = backend.get_match_result(result.match_id)
+    assert view.experimental and view.diagnostics[0] == EXPERIMENTAL_NOTICE
+    assert WITHOUT_AI_NOTICE not in view.diagnostics
 
 
 def test_a_recording_with_no_frame_on_the_whole_second_loses_no_round(app, tmp_path):
@@ -246,8 +281,11 @@ def test_a_recording_kept_for_evaluation_is_refused_before_the_timeline(tmp_path
 
 
 def test_the_worker_builds_packages_resumes_and_removes_large_files(tmp_path, monkeypatch):
-    from valorant_ai_coach.knowledge import second_features
+    from valorant_ai_coach.knowledge import enemy_frames, magazine_frames, second_features
+    from valorant_ai_coach.rules.enemy_in_view import EnemyFrame
+    from valorant_ai_coach.rules.engagement_motion import MotionFrame
     from valorant_ai_coach.temporal import screen_cues
+    from valorant_ai_coach.visual import enemy_outline
 
     video = tmp_path / "match.mp4"
     video.write_bytes(b"match" * 10)
@@ -275,11 +313,28 @@ def test_the_worker_builds_packages_resumes_and_removes_large_files(tmp_path, mo
             "sec": s + 0.4, "alive": [5, 5], "score": [None, None], "timer": None,
             "planted": False, "hud": {"present": True, "agent": "Sova", "agent_score": 0.9,
                                       "charges": [1.0, 1.0, 0.0, 0.0]},
-            "feed": [], "spike_score": 0.0, "spike_carried": False, "magazine": None,
-            "reserve": None, "motion": []}) + "\n" for s in range(140)), encoding="utf-8")
+            "feed": [], "spike_score": 0.0, "spike_carried": False,
+            "magazine": 25 if s < 30 else 24, "reserve": 50, "motion": [],
+        }) + "\n" for s in range(140)), encoding="utf-8")
+
+    def magazine(_video, windows, **_kwargs):
+        calls.append("magazine")
+        assert len(windows) == 2  # the first shot and the death
+        return [MotionFrame(start + i / 60, 0, 0, None, None, None, None,
+                            25 if start + i / 60 < 29.5 else 24)
+                for start, end in windows for i in range(int((end - start) * 60))]
+
+    def enemies(_video, shots, **kwargs):
+        calls.append("enemies")
+        assert kwargs["reader"] == "outline"
+        shot, = shots
+        return [EnemyFrame(shot - 0.05 * i, 2.0 if i < 8 else -9.0) for i in range(30, -1, -1)]
 
     monkeypatch.setattr(timeline_worker, "_check_stream", lambda *_: None)
+    monkeypatch.setattr(enemy_frames, "read_enemy_frames", enemies)
+    monkeypatch.setattr(enemy_outline.EnemyOutlineReader, "load", lambda _cache: "outline")
     monkeypatch.setattr(independent_evaluation, "build_timeline", build)
+    monkeypatch.setattr(magazine_frames, "read_magazine_frames", magazine)
     monkeypatch.setattr(second_features, "Readers", lambda _cache: None)
     monkeypatch.setattr(second_features, "extract", extract)
     monkeypatch.setattr(screen_cues, "ScreenCueObserver",
@@ -297,10 +352,15 @@ def test_the_worker_builds_packages_resumes_and_removes_large_files(tmp_path, mo
     with pytest.raises(RuntimeError, match="interrupted"):
         timeline_worker.run_request(request, lambda *_: None)
     timeline_worker.run_request(request, lambda *_: None)
-    assert calls == ["timeline", "features", "features"]
+    assert calls == ["timeline", "features", "features", "magazine", "enemies"]
     result = json.loads((work / timeline_worker.RESULT_NAME).read_text(encoding="utf-8"))
     assert result["rounds_confirmed"] == 2 and result["source_sha256"] == sha
     assert {package["match_id"] for package in result["packages"]} == {"M-9"}
+    # The only shot is placed on the frame, half a second before the reading that shows it.
+    shot, = (event for package in result["packages"] for event in package["events"]
+             if event["type"] == "engagement_start")
+    assert shot["attributes"]["start_sec"] == pytest.approx(29.5, abs=0.02)
+    assert shot["attributes"]["enemy_in_view_from_sec"] == pytest.approx(29.15, abs=0.02)
     assert not (work / "timeline_run").exists() and not list(work.glob("features*"))
     assert (work / "timeline_1s_PRIVATE.csv").exists()
     monkeypatch.setattr(screen_cues, "ScreenCueObserver",

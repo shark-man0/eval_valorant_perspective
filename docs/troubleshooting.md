@@ -76,6 +76,16 @@ PATHを整えるか、設定画面の **参照…** から各実行ファイル�
 別playerでファイル自体を確認し、FFprobe設定を見直してください。
 アプリが表示するsanitized error messageとlogを確認します。
 
+## Codex CLIを使えない
+
+**Codex CLIを使えません** と表示されたら、ターミナルで次を確かめます。
+
+- `codex --version` が動くか。動くのにアプリから見つからない場合は、設定の「Codex CLI」に場所を
+  指定します。
+- `codex login status` に ChatGPT と出るか。出なければ `codex login` でログインし直します。
+
+「枠を使い切りました」と出たRoundは、枠が戻ってから履歴の **選択した解析を再開** で採点します。
+
 ## API keyが認識されない
 
 実AIでkeyが取得できないと **APIキーが必要です** /

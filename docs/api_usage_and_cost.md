@@ -6,7 +6,7 @@ OpenAI Coachの実際に受け取った`response.usage.input_tokens/output_token
 
 ## 保存モデル
 
-SQLite`api_usage_events`。記録時刻、機能名、モデル、応答状態、実usage token数（欠損はNULL）、cache hit、repair attempt、retry attempt。送信内容・APIキー・画像・モデル出力全文は保存しない。cache hitは利用した応答キャッシュであり新規請求を意味しない。通信失敗でusageが取得できないときは費用不明であり、0円と断言しない。
+SQLite`api_usage_events`。記録時刻、機能名、モデル、応答状態、実usage token数（欠損はNULL）、cache hit、repair attempt、retry attempt。送信内容・APIキー・画像・モデル出力全文は保存しない。Codex CLIでの採点は、モデル名に`codex-cli`を付けて記録する（APIの料金はかからないので、単価と一致させない）。cache hitは利用した応答キャッシュであり新規請求を意味しない。通信失敗でusageが取得できないときは費用不明であり、0円と断言しない。
 
 ## GUIと価格設定
 

@@ -56,7 +56,8 @@ def test_formal_count_is_the_official_number() -> None:
     assert {"POS-01", "MOV-03", "ADV-07"} <= set(info["evaluable_rules"])
     options = {row.rule_id: row.options for row in rows if row.readiness == "option"}
     assert set(options) == set(info["option_rules"])
-    assert options["OBJ-03"] == ("--spike-plant",)
+    # Spike plants come from the top bar without an option.
+    assert {"OBJ-03", "POS-04", "DEC-05"} <= set(info["evaluable_rules"]) - set(options)
     assert options["INFO-02"] == ("--spike-plant --spike-audio-cues",)
     assert options["ECO-02"] == ("--save-economy-context",)
     assert options["POS-01"] == ("--formal-map-positions",)
@@ -106,7 +107,7 @@ def test_measured_evaluable_reads_both_summary_shapes() -> None:
 def test_option_inputs_need_an_option_name() -> None:
     status = load_producer_status()
     broken = json.loads(json.dumps(status))
-    broken["events"]["spike_planted"].pop("formal_option")
+    broken["events"]["audio_cue"].pop("formal_option")
     with pytest.raises(ValueError, match="formal_option"):
         validate_producer_status(broken)
     broken = json.loads(json.dumps(status))
@@ -231,7 +232,9 @@ def test_side_from_spike_carrier_and_half_structure() -> None:
     assert resolved.side(0) == ("attack", "half_structure")
     assert resolved.side(3) == ("attack", "spike_carried")
     assert resolved.side(12) == ("defense", "half_structure")
-    assert resolved.side(24) is None  # overtime side order is not in the knowledge base
+    # Overtime starts on the first-half side and switches every round.
+    assert resolved.side(24) == ("attack", "overtime_alternation")
+    assert resolved.side(25) == ("defense", "overtime_alternation")
     second = infer_sides([15], rounds_per_half=12)
     assert second.first_half_side == "defense" and second.side(0) == ("defense", "half_structure")
     conflict = infer_sides([2, 14], rounds_per_half=12)
@@ -287,7 +290,7 @@ def test_side_facts_and_round_start_events() -> None:
     assert samples[0].facts["side"] == "attack" and samples[0].facts["spike_carried_by_player"]
     assert samples[3].facts["side"] == "defense"
     assert samples[3].facts["spike_carried_by_player"] is False
-    assert "side" not in samples[5].facts  # overtime ordinal, not observed
+    assert samples[5].facts["side"] == "attack"  # overtime starts on the first-half side
     assert "spike_carried_by_player" not in samples[1].facts  # attack, not seen carrying
 
 

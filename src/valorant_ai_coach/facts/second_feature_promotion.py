@@ -43,15 +43,25 @@ import json
 import math
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from valorant_ai_coach.events.source_contract import EventSourceContract
 from valorant_ai_coach.knowledge import GameKnowledge, load_game_knowledge
+from valorant_ai_coach.knowledge.label_reader import printed_regions
 from valorant_ai_coach.resources import resource_path
 from valorant_ai_coach.rules.development_readiness import FEED_REPEAT_SEC, FeedKill, Observation
-from valorant_ai_coach.rules.engagement_motion import MotionFrame, first_shot_frame
+from valorant_ai_coach.rules.enemy_in_view import EnemyFrame, enemy_in_view
+from valorant_ai_coach.rules.engagement_motion import (
+    AFTER_DEATH_SEC,
+    BEFORE_DEATH_SEC,
+    MagazineDrop,
+    MotionFrame,
+    between,
+    first_shot_frame,
+    magazine_drops,
+)
 from valorant_ai_coach.rules.second_series import (
     MAX_READ_GAP_SEC,
     AmmoEvent,
@@ -60,7 +70,7 @@ from valorant_ai_coach.rules.second_series import (
     ammo_events,
     load_second_records,
 )
-from valorant_ai_coach.rules.side import ATTACK, SideObservation, infer_sides
+from valorant_ai_coach.rules.side import ATTACK, DEFENSE, SideObservation, infer_sides
 
 from .enemy_economy import EcoEstimate, RoundHistory, estimate_half, weapon_evidence
 from .timeline_promotion import (
@@ -119,6 +129,10 @@ class FeedArrival:
     framed_before: bool = False
 
 
+# The region above the minimap that names a team's own spawn (super region, region).
+_SPAWN_SIDES = {("Attacker Side", "Spawn"): ATTACK, ("Defender Side", "Spawn"): DEFENSE}
+SPAWN_NAME_LOOKBACK_SEC = 45  # the longest purchase phase
+MIN_SPAWN_NAME_READINGS = 2
 _OTHER_TEAM = {"ally": "enemy", "enemy": "ally"}
 
 
@@ -131,9 +145,15 @@ _ENTRY_DRAWN_SEC = 0.1
 # The recorder's frame in the same row within this time belongs to one entry, which
 # single reads lost in between.
 _SAME_FRAME_SEC = 4.5
+# So many reads with one team at both ends make an entry a revival or an own doing.
+_ONE_TEAM_READS = 2
+# So many reads of an ally entry without the recorder's frame name a teammate.
+_UNFRAMED_READS = 2
 # The feed may be unread for seconds after an elimination: a frame that fits no drop
 # within the feed delay may belong to an enemy drop this long before it.
 _LATE_FRAME_SEC = 6.0
+# No kill by the recorder's own ability comes this long after their death.
+_AFTERMATH_SEC = 8
 # How long before its entry's first read a kill without a top-bar drop may lie.
 _FRAME_ONLY_KILL_SEC = 4
 # The recorder's reading just before a second whose keyframe already shows another HUD.
@@ -149,6 +169,10 @@ class _FeedEntry:
     drawn: bool = False  # the weapon icon was already there in that read
     own_killer: int = 0  # the reads that showed the local player's frame
     own_victim: bool = False
+    one_team: int = 0  # the reads with one team at both ends and no weapon icon
+    two_teams: int = 0  # the other reads
+    unframed: int = 0  # the reads that looked for the frame and found none
+    armed: bool = False  # a read showed the weapon icon
 
     def age(self, sec: float) -> float:
         """The least time the entry has been shown at ``sec``."""
@@ -157,6 +181,12 @@ class _FeedEntry:
 
 def _killer_team(kill: FeedKill) -> str:
     return "ally" if kill.recorder_killer else kill.killer_team
+
+
+def _one_team(kill: FeedKill) -> bool:
+    """A revival, or a player's own doing: it has no weapon icon. (With one, the
+    victim's colour was misread.)"""
+    return kill.killer_team == kill.victim_team and kill.weapon_px is None
 
 
 def _follow_entries(series: Sequence[Observation], team: str, entry_sec: float,
@@ -187,6 +217,12 @@ def _follow_entries(series: Sequence[Observation], team: str, entry_sec: float,
             continue
         for entry, row in zip(reversed(shown), reversed(rows), strict=False):
             kill = obs.feed[row]
+            entry.one_team += _one_team(kill)
+            entry.two_teams += not _one_team(kill)
+            if entry.one_team >= _ONE_TEAM_READS and not entry.two_teams:
+                entry.drawn = True  # no weapon icon was still to come
+            entry.unframed += kill.frame_read and not kill.recorder_killer
+            entry.armed |= kill.weapon_px is not None
             if kill.recorder_killer != kill.recorder_victim:
                 entry.own_killer += kill.recorder_killer
                 # No teammate's kill has the recorder as its victim.
@@ -205,37 +241,16 @@ def feed_arrivals(
     killer's team only (the highlight fixes the recorder's side to ``ally``). An entry
     is the recorder's when any read of it carries the highlight, and its highlight
     arrival is dated where the entry first appears: the frame may be read seconds later.
-    ``unframed`` compares an entry's first two reads, at most ``repeat_sec`` apart.
+    ``unframed`` says that no read of an ally entry showed the frame, and at least
+    ``_UNFRAMED_READS`` looked for it. An entry whose weapon icon is never read says
+    nothing: it may be a kill by an ability, whose frame is missed more often, or a
+    player's own revival.
     """
 
     followed = [(team, entry) for team in sorted(_OTHER_TEAM)
                 for entry in _follow_entries(series, team, entry_sec)]
     reads = [obs for obs in series if obs.feed is not None]
     index = {obs.sec: i for i, obs in enumerate(reads)}
-    ally_arrivals = {entry.sec for team, entry in followed if team == "ally"}
-
-    def ally_rows(obs: Observation) -> list[int]:
-        return [row for row, kill in enumerate(obs.feed or ()) if _killer_team(kill) == "ally"]
-
-    def unframed(sec: float, team: str, row: int) -> bool:
-        """The new ally entry and the same entry in the next read (within
-        ``repeat_sec``) carry no local-player frame. The same entry is found by its
-        rank from the bottom among the ally entries, so the next read must add no
-        ally entry and lose none."""
-        if team != "ally":
-            return False
-        i = index[sec]
-        if i + 1 >= len(reads) or reads[i + 1].sec - sec > repeat_sec:
-            return False
-        now, after = reads[i], reads[i + 1]
-        now_rows, after_rows = ally_rows(now), ally_rows(after)
-        if after.sec in ally_arrivals or len(after_rows) != len(now_rows):
-            return False
-        rank = len(now_rows) - 1 - now_rows.index(row)
-        same = after_rows[len(after_rows) - 1 - rank]
-        assert now.feed is not None and after.feed is not None
-        return all(kill.frame_read and not kill.recorder_killer
-                   for kill in (now.feed[row], after.feed[same]))
 
     def weapon(sec: float, row: int) -> int | None:
         feed = reads[index[sec]].feed
@@ -253,11 +268,15 @@ def feed_arrivals(
 
     out = []
     for team, entry in followed:
+        if entry.one_team >= _ONE_TEAM_READS and entry.one_team > entry.two_teams:
+            continue  # nobody was eliminated by the other team
         own_killer = entry.own_killer > 0
         own = own_killer or entry.own_victim
         out.append(FeedArrival(
             entry.sec, "elimination", team, _OTHER_TEAM[team],
-            unframed=not own and unframed(entry.sec, team, entry.row), row=entry.row,
+            unframed=team == "ally" and not own and entry.armed
+            and entry.unframed >= _UNFRAMED_READS,
+            row=entry.row,
             weapon_px=weapon(entry.sec, entry.row)))
         if own_killer != entry.own_victim:
             out.append(FeedArrival(
@@ -396,10 +415,12 @@ class SecondFeatureReport:
 
 def load_records(
     path: Path, ammo_path: Path | None = None, feed_path: Path | None = None,
+    labels_path: Path | None = None,
 ) -> list[SecondRecord]:
     """Read ``extract_second_features.py`` output (.jsonl or .jsonl.gz); ``ammo_path``
     (#169 ``--ammo-only`` rows) adds the reserve count and ``feed_path``
-    (``--feed-only`` rows) replaces the kill feed, by native sample identity."""
+    (``--feed-only`` rows) replaces the kill feed and ``labels_path``
+    (``--labels-only`` rows) the printed region name, by native sample identity."""
     if path.suffix == ".gz":
         import gzip
         import tempfile
@@ -409,8 +430,8 @@ def load_records(
         with tempfile.TemporaryDirectory() as directory:
             plain = Path(directory) / "features.jsonl"
             plain.write_text(text, encoding="utf-8")
-            return load_second_records(plain, ammo_path, feed_path)
-    return load_second_records(path, ammo_path, feed_path)
+            return load_second_records(plain, ammo_path, feed_path, labels_path)
+    return load_second_records(path, ammo_path, feed_path, labels_path)
 
 
 def load_frame_refs(path: Path) -> dict[float, str]:
@@ -454,6 +475,7 @@ class SecondFeaturePromoter:
     ) -> None:
         self.policy = policy or SecondFeaturePolicy.load()
         self.knowledge = knowledge or load_game_knowledge()
+        self._regions = printed_regions(self.knowledge)
         self.contract = EventSourceContract.load(
             resource_path("config/event_source_contract_v1.json")
         )
@@ -469,6 +491,7 @@ class SecondFeaturePromoter:
         records_sha256: str | None,
         frame_refs: Mapping[float, str] | None = None,
         motion_frames: Sequence[MotionFrame] | None = None,
+        enemy_frames: Sequence[EnemyFrame] | None = None,
     ) -> SecondFeatureReport:
         report = SecondFeatureReport()
         self._refs: dict[int, str] = {}
@@ -476,9 +499,10 @@ class SecondFeaturePromoter:
         source = (bundle.get("source") or {}).get("source_sha256")
         if not source or records_sha256 != source:
             raise PromotionError("特徴量と共通タイムラインの元動画（SHA-256）が一致しません")
-        view = TimelineView(bundle)
+        view = result.view(bundle)
         by_second: dict[int, Observation] = {}
         self._ammo_by_second: dict[int, tuple[int, int | None]] = {}
+        self._spawn_by_second: dict[int, str] = {}
         used_frames: set[str] = set()
         for record in sorted(records, key=lambda r: r.observation.sec):
             # Timeline second s covers [s, s + 1); keyframes fall anywhere inside it.
@@ -494,6 +518,8 @@ class SecondFeaturePromoter:
                 report.counts["second_duplicate_readings"] += 1
                 continue
             by_second[second] = record.observation
+            if (spawn := self._spawn_side(record)) is not None:
+                self._spawn_by_second[second] = spawn
             if record.magazine is not None:
                 self._ammo_by_second[second] = (int(record.magazine), record.reserve)
             if ref:
@@ -504,6 +530,7 @@ class SecondFeaturePromoter:
             (float(r.observation.sec), int(r.magazine)) for r in records if r.magazine is not None
         )
         self._motion = sorted(motion_frames or (), key=lambda f: f.sec)
+        self._enemies = sorted(enemy_frames or (), key=lambda f: f.sec)
         agent = self._recorder_agent(view, by_second, report)
         role = "unknown"
         if agent is not None:
@@ -716,8 +743,10 @@ class SecondFeaturePromoter:
         self, view: TimelineView, by_second: Mapping[int, Observation],
         result: PromotionResult, agent: str | None, report: SecondFeatureReport,
     ) -> dict[int, tuple[str, str]]:
-        """Attack rounds from the spike header in the recorder's own live view (only
-        attackers carry the spike), extended by the half structure (#155 side.py)."""
+        """The recorder's side in each Round, from two things only their own live view
+        shows: the spike header (only attackers carry the spike) and the spawn's name
+        above the minimap before the combat phase (a team buys in its own spawn). The
+        half structure (#155 side.py) extends them to the other regulation Rounds."""
         sightings: dict[int, list[float]] = {}
         for item in result.rounds:
             if not item.confirmed:
@@ -735,6 +764,7 @@ class SecondFeaturePromoter:
             for ordinal, scores in sightings.items()
             if len(scores) >= 2 or max(scores) >= self.policy.spike_clear_score
         ]
+        observations += self._spawn_observations(view, by_second, result, agent, report)
         rules_per_half = int(self.knowledge.rule("regulation_rounds_per_half"))
         inference = infer_sides(observations, rounds_per_half=rules_per_half)
         report.side_status = inference.status
@@ -749,6 +779,41 @@ class SecondFeaturePromoter:
             if side is not None:
                 out[item.round_no] = side
         return out
+
+    def _spawn_side(self, record: SecondRecord) -> str | None:
+        """The side whose spawn the region name above the minimap states, or None."""
+        if not record.location:
+            return None
+        sides = {
+            _SPAWN_SIDES.get(self._regions.get(text, {}).get(name, ("", "")))
+            for name, text in record.location.items()
+        }
+        return sides.pop() if len(sides) == 1 else None
+
+    def _spawn_observations(
+        self, view: TimelineView, by_second: Mapping[int, Observation],
+        result: PromotionResult, agent: str | None, report: SecondFeatureReport,
+    ) -> list[SideObservation]:
+        """Rounds whose purchase phase names one spawn, at least twice. Defenders may
+        already have left theirs, and in the combat phase either team can walk into the
+        other's, so nothing else is concluded from the place."""
+        found = []
+        for item in result.rounds:
+            if not item.confirmed:
+                continue
+            assert item.start is not None and item.window is not None
+            low = max(item.window[0], item.start.time_sec - SPAWN_NAME_LOOKBACK_SEC)
+            seen = [
+                self._spawn_by_second[second] for second in range(low, item.start.time_sec)
+                if second in self._spawn_by_second and self._own_live(view.row(second))
+                and self._own_hud(by_second.get(second), agent)
+            ]
+            if len(seen) >= MIN_SPAWN_NAME_READINGS and len(set(seen)) == 1:
+                found.append(SideObservation(item.round_no - 1, seen[0], "spawn_name"))
+            elif len(set(seen)) > 1:
+                report.rejected["side_spawn_names_disagree"] += 1
+        report.counts["rounds_with_spawn_name"] = len(found)
+        return found
 
     # -- alive counts and utility ----------------------------------------------------------
 
@@ -1259,7 +1324,7 @@ class SecondFeaturePromoter:
             ambiguous = ambiguous or beside_frame_only(low, high, arrival)
             entry = None if arrival is None else feed_new[arrival]
             mark = highlighted.get(unit)
-            actor = "enemy" if team == "ally" else "unknown"
+            actor, attribution = "enemy" if team == "ally" else "unknown", ""
             if (
                 team == "enemy" and mark is not None and feed_new[mark].recorder_killer
                 and self._recorder_live(view, low, high)
@@ -1269,15 +1334,22 @@ class SecondFeaturePromoter:
                 team == "enemy" and mark is None and entry is not None and entry.unframed
                 and not any(
                     a.kind == "highlight" and a.recorder_killer
+                    and i not in highlighted.values()
                     and low - self.policy.feed_match_window_sec <= a.sec
                     <= high + self.policy.feed_match_window_sec
-                    for a in feed_new
+                    for i, a in enumerate(feed_new)
                 )
             ):
                 # The feed names a teammate: an ally killer end read twice without the
-                # local player's frame, and no framed killer entry near the drop.
-                actor = "ally"
-                report.counts["kills_by_teammate"] += 1
+                # local player's frame, and no framed killer entry near the drop that
+                # belongs to no elimination yet.
+                actor, attribution = "ally", "teammate_unframed"
+            elif (
+                team == "enemy" and mark is None
+                and self._spectating_since_death(view, deaths, low, high)
+                and not self._own_doing(by_second, low, high)
+            ):
+                actor, attribution = "ally", "recorder_dead"
             attributes: dict[str, Any] = {
                 "victim_team": team,
                 "drop_bracket_sec": [low, high],
@@ -1291,7 +1363,8 @@ class SecondFeaturePromoter:
                 attributes["feed_row"] = entry.row
                 attributes["kill_feed_killer_team"] = entry.killer_team
             if actor == "ally":
-                attributes["kill_feed_attribution"] = "teammate_unframed"
+                attributes["kill_feed_attribution"] = attribution
+                report.counts["kills_by_teammate"] += 1
             feed_ref = None if arrival is None else self._feed_refs.get(arrival)
             refs = tuple(dict.fromkeys(
                 ref for ref in (self._refs.get(high), feed_ref) if ref
@@ -1462,6 +1535,34 @@ class SecondFeaturePromoter:
         report.counts["feed_phantom"] += len(phantom)
         report.counts["eliminations_without_feed"] += len(units) - len(assigned)
         return assigned, highlighted
+
+    @staticmethod
+    def _spectating_since_death(
+        view: TimelineView, deaths: Sequence[Mapping[str, Any]], low: int, high: int
+    ) -> bool:
+        """The recorder died ``_AFTERMATH_SEC`` or longer before and only spectates: not
+        even an ability left behind can still be theirs."""
+        return any(death["time_sec"] + _AFTERMATH_SEC <= low for death in deaths) and all(
+            row is not None
+            and (row.camera_value, row.camera_status) == ("SPECTATOR", _OBSERVED)
+            for row in (view.row(second) for second in range(low, high + 1))
+        )
+
+    @staticmethod
+    def _own_doing(by_second: Mapping[int, Observation], low: int, high: int) -> bool:
+        """The feed shows an enemy who died by their own doing: an entry with an enemy at
+        both ends and no weapon appears near the drop, in two reads. Next to a weapon the
+        same colors are a misread killer end."""
+        reads = [
+            [kill.weapon_px for kill in obs.feed
+             if kill.killer_team == kill.victim_team == "enemy"]
+            for second in range(low - 2, high + 4)
+            if (obs := by_second.get(second)) is not None and obs.feed is not None
+        ]
+        return not any(px is not None for read in reads for px in read) and any(
+            len(before) < min(len(first), len(second))
+            for before, first, second in zip(reads, reads[1:], reads[2:], strict=False)
+        )
 
     def _recorder_live(self, view: TimelineView, low: int, high: int) -> bool:
         return any(self._own_live(view.row(s)) for s in range(max(0, low - 3), high + 1))
@@ -1640,6 +1741,7 @@ class SecondFeaturePromoter:
             own = self._own_live(row) and not (
                 obs is not None and obs.hud_present and obs.viewed_agent is not None
                 and agent is not None and obs.viewed_agent != agent
+                and obs.viewed_score >= self.policy.agent_min_score  # else read from no icon
             )
             if not own and self._own_inferred(row) and self._own_hud(obs, agent):
                 # The timeline only inferred this second from its neighbours; the
@@ -1798,35 +1900,117 @@ class SecondFeaturePromoter:
             shots += 1
             report.counts["shot_events"] += 1
             report.counts["first_shots"] += int(first)
+        own_seconds = {start + index for index, own in enumerate(owned) if own}
+        shots += self._shots_before_deaths(view, item, own_seconds, limits, report)
         stats["shot_events"] = shots
+
+    def _shots_before_deaths(
+        self, view: TimelineView, item: RoundPromotion, own_seconds: set[int],
+        limits: WeaponLimits, report: SecondFeatureReport,
+    ) -> int:
+        """Shots fired just before the recorder died, from the count on every frame.
+
+        The recorder's HUD goes with the death, so a count that fell after the last
+        reading of its second is never seen lower. ``magazine_drops`` reads it on the
+        frames around the death; rounds that a shot Event already holds are left out.
+        """
+        added = 0
+        for death in [e for e in item.events if e["type"] == "player_death"]:
+            died = float(death["time_sec"])
+            shots = [e for e in item.events if e["type"] == "shot"]
+            by_second: dict[int, list[MagazineDrop]] = {}
+            for drop in magazine_drops(
+                between(self._motion, died - BEFORE_DEATH_SEC, died + AFTER_DEATH_SEC),
+                own_seconds.__contains__, limits.max_fire_rate,
+            ):
+                missed = _missed_rounds(drop, shots)
+                if missed is not None and int(missed.sec) <= died:
+                    by_second.setdefault(int(missed.sec), []).append(missed)
+            for second, drops in sorted(by_second.items()):
+                fired = sum(d.before - d.after for d in drops)
+                report.counts["rounds_found_before_death"] += fired
+                same = next((e for e in shots if int(e["time_sec"]) == second), None)
+                if same is not None:
+                    attributes = same["attributes"]
+                    attributes["rounds_fired"] += fired
+                    attributes["magazine"] = [attributes["magazine"][0], drops[-1].after]
+                    attributes["rounds_before_death"] = fired
+                else:
+                    earlier = [float(e["time_sec"]) for e in item.events
+                               if e["type"] == "shot" and e["time_sec"] < second]
+                    first = not earlier or second - max(earlier) > self.policy.shot_pause_sec
+                    attributes = {
+                        "first_shot": first,
+                        "rounds_fired": fired,
+                        "magazine": [drops[0].before, drops[-1].after],
+                        "reading_interval_sec": [drops[0].previous_sec, drops[-1].sec],
+                        "producer": PRODUCER,
+                        "promotion_rule": "magazine_drop_on_frames_before_death",
+                        "ammo_sources": ["frames", "frames"],
+                        "feature_ammo_check": "frame_sourced",
+                        "evidence_provenance": {"ammo_source": "magazine_read_on_every_frame"},
+                    }
+                    if first:
+                        attributes["first_shot_frame_sec"] = round(drops[0].sec, 4)
+                    weapon = self._weapon_at(view.row(second)) \
+                        or self._weapon_at(view.row(second - 1))
+                    if weapon is not None:
+                        attributes["weapon"] = weapon
+                    item.events.append(TimelinePromoter._event(
+                        "shot", item.round_no, second, actor="player",
+                        confidence=self.policy.shot_confidence, attributes=attributes,
+                        evidence_refs=self._timeline_refs.get(second, ()),
+                    ))
+                    added += 1
+                    report.counts["shot_events"] += 1
+                    report.counts["shots_before_death"] += 1
+                    report.counts["first_shots"] += int(first)
+                    for later in shots:  # the fight started here, not at a later shot
+                        if later["attributes"]["first_shot"] and \
+                                0 < later["time_sec"] - second <= self.policy.shot_pause_sec:
+                            later["attributes"]["first_shot"] = False
+                            later["attributes"].pop("first_shot_frame_sec", None)
+                            report.counts["first_shots"] -= 1
+                if second == died:
+                    attributes["last_own_view_second"] = True
+        return added
 
     def _engagements(self, item: RoundPromotion, report: SecondFeatureReport) -> None:
         """An ``engagement_start`` at each promoted first shot (the first shot of the
         Round or after a pause), placed at the 60 fps frame when it was located.
 
-        It carries only what the first shot shows: the recorder started firing.
-        Peeks, pre-aim and who was seen are not known from the HUD."""
+        It carries what the first shot shows, that the recorder started firing, and since
+        when an enemy in view at that frame had been on the screen, where one was found.
+        Peeks, pre-aim and who was seen are not known. Without the attribute an enemy may
+        still have been in view: small and half-hidden ones are missed."""
         for shot in [e for e in item.events if e["type"] == "shot"]:
             attributes = shot["attributes"]
             if not attributes.get("first_shot"):
                 continue
             when = float(attributes.get("first_shot_frame_sec", shot["time_sec"]))
-            unsure = {
+            found = {
                 key: attributes[key] for key in ("time_uncertain_sec",) if key in attributes
             }
+            not_inferred = ["enemy_visible", "peek", "preaim", "engagement_end", "opponent"]
+            enemy = None
+            if attributes.get("first_shot_frame_sec") is not None:
+                enemy = enemy_in_view(self._enemies, when)
+            if enemy is not None:
+                not_inferred.remove("enemy_visible")
+                found["enemy_in_view_from_sec"] = round(enemy.since_sec, 4)
+                if enemy.from_first_frame:
+                    found["enemy_in_view_earlier_too"] = True
+                report.counts["engagement_starts_with_enemy_in_view"] += 1
             event = TimelinePromoter._event(
                 "engagement_start", item.round_no, int(shot["time_sec"]), actor="player",
                 confidence=float(shot["confidence"]),
                 attributes={
                     "basis": "recorder_first_shot",
-                    # Only that the recorder started firing; nothing about the enemy.
                     "observed": "recorder_started_firing",
-                    "not_inferred": [
-                        "enemy_visible", "peek", "preaim", "engagement_end", "opponent",
-                    ],
+                    "not_inferred": not_inferred,
                     "first_shot_event_id": shot["event_id"],
                     "start_sec": when,
-                    **unsure,
+                    **found,
                     "producer": PRODUCER,
                     "promotion_rule": "first_shot_in_own_live_view",
                     "evidence_provenance": {"derived_from": [shot["event_id"]]},
@@ -2416,6 +2600,21 @@ class SecondFeaturePromoter:
             1 for e in item.events
             if e["type"] == "player_death" and "revived_at_sec" in e["attributes"]
         )
+
+
+def _missed_rounds(
+    drop: MagazineDrop, shots: Sequence[Mapping[str, Any]],
+) -> MagazineDrop | None:
+    """The part of a drop that no shot Event holds. The one-per-second readings of a shot
+    were taken up to a second after the seconds they are filed under."""
+    before = drop.before
+    for shot in shots:
+        attributes = shot["attributes"]
+        start, end = attributes["reading_interval_sec"]
+        high, low = attributes["magazine"]
+        if start <= drop.sec <= end + 1.0 and high >= before > low:
+            before = low
+    return replace(drop, before=before) if before > drop.after else None
 
 
 def _event_order(event: Mapping[str, Any]) -> tuple[float, float, int, int]:

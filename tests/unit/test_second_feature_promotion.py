@@ -62,10 +62,10 @@ def recorder_dies_first(second: int) -> tuple[int, int]:
 
 
 def augment(bundle: dict[str, Any], feature_records: list[SecondRecord], sha: str = SHA,
-            frame_refs: dict[float, str] | None = None):
+            frame_refs: dict[float, str] | None = None, **frames: Any):
     result = promote(bundle)
     report = SecondFeaturePromoter().augment(bundle, result, feature_records,
-                                             records_sha256=sha, frame_refs=frame_refs)
+                                             records_sha256=sha, frame_refs=frame_refs, **frames)
     return result, report
 
 
@@ -114,6 +114,35 @@ def test_alive_counts_utility_role_and_elimination_order_are_promoted():
     assert facts["first_death_by_player"] == [True]
     assert facts["numbers_state"] and facts["utility_available_count"]
     assert first.round_meta["player_role"] == "initiator"
+
+
+ATTACK_SPAWN = dict.fromkeys(("Ascent", "Bind"), "アタック側 スポーン")
+DEFENSE_SPAWN = dict.fromkeys(("Ascent", "Bind"), "ディフェンス側 スポーン")
+
+
+def _located(places: dict[int, dict[str, str]]) -> list[SecondRecord]:
+    rows = records(140, recorder_dies_first)
+    return [replace(row, location=places.get(second)) for second, row in enumerate(rows)]
+
+
+def test_the_spawn_named_in_the_purchase_phase_gives_the_side_of_every_round():
+    result, report = augment(two_rounds_bundle(), _located(
+        {s: DEFENSE_SPAWN for s in range(5, 9)} | {12: {"Bind": "A ショート"}}))
+    assert [r.round_meta["side"] for r in result.rounds] == ["defense", "defense"]
+    assert report.counts["rounds_with_spawn_name"] == 1
+    assert report.side_status == "half_structure"
+
+
+@pytest.mark.parametrize("places", [
+    {5: ATTACK_SPAWN},  # a single reading
+    {5: ATTACK_SPAWN, 6: ATTACK_SPAWN, 7: DEFENSE_SPAWN},  # both spawns
+    {s: ATTACK_SPAWN for s in range(25, 40)},  # walked there in the combat phase
+    {s: {"Bind": "A ショート"} for s in range(5, 15)},
+])
+def test_other_places_do_not_give_a_side(places):
+    result, report = augment(two_rounds_bundle(), _located(places))
+    assert all("side" not in r.round_meta for r in result.rounds)
+    assert report.counts["rounds_with_spawn_name"] == 0
 
 
 def _late_spectator_bundle() -> dict[str, Any]:
@@ -526,7 +555,7 @@ def test_an_own_entry_that_replaces_another_is_new():
 
 
 def test_a_frame_read_late_belongs_to_the_entry_it_is_on():
-    plain = FeedKill("ally", "enemy", "Jett", False, False)
+    plain = FeedKill("ally", "enemy", "Jett", False, False, weapon_px=76)
     own = FeedKill("ally", "enemy", "Jett", True, False)
     # The upper entry is the recorder's; its frame is first read under a newer entry.
     series = [_obs(10, plain), _obs(11, plain), _obs(12, plain, plain),
@@ -551,9 +580,25 @@ def test_a_drawn_entry_is_gone_five_seconds_later():
     assert [a.sec for a in feed_arrivals(fresh, 2.0)] == [10]
 
 
+def test_a_revival_is_no_elimination_and_is_gone_five_seconds_later():
+    # A Clove revives herself: one team at both ends, no weapon icon.
+    revival = FeedKill("ally", "ally", None, False, False)
+    own = FeedKill("ally", "enemy", None, True, False, frame_read=True, weapon_px=60)
+    series = [*(_obs(s, revival) for s in range(10, 15)), _obs(15, own), _obs(16, own)]
+    arrivals = feed_arrivals(series, 2.0)
+    assert [(a.sec, a.kind, a.recorder_killer) for a in arrivals] == [
+        (15, "elimination", False), (15, "highlight", True)]
+    # A kill first read before its victim's half and its weapon were drawn may still be
+    # shown five seconds later: the entry below it is the new one.
+    kill = replace(own, recorder_killer=False)
+    series = [_obs(10, revival), *(_obs(s, kill) for s in range(11, 15)), _obs(15, kill, own)]
+    assert [(a.sec, a.kind) for a in feed_arrivals(series, 2.0)] == [
+        (10, "elimination"), (15, "elimination"), (15, "highlight")]
+
+
 def test_a_victim_frame_on_a_teammates_kill_is_ignored():
     odd = FeedKill("ally", "ally", None, False, True)
-    plain = FeedKill("ally", "enemy", "Jett", False, False)
+    plain = FeedKill("ally", "enemy", "Jett", False, False, weapon_px=76)
     arrivals = feed_arrivals([_obs(10, plain), _obs(11, plain), _obs(12, odd)], 2.0)
     assert [(a.kind, a.unframed) for a in arrivals] == [("elimination", True)]
 
@@ -657,7 +702,7 @@ def test_an_ally_entry_read_twice_without_the_frame_names_a_teammate():
             return (5, 4)
         return (4, 4) if second < 66 else (5, 5)
 
-    teammate = (FeedKill("ally", "enemy", "Jett", False, False),)
+    teammate = (FeedKill("ally", "enemy", "Jett", False, False, weapon_px=76),)
     feature_records = records(140, bar)
     feature_records[30] = observation(30, bar=(5, 4), feed=teammate)
     feature_records[31] = observation(31, bar=(5, 4), feed=teammate)
@@ -679,12 +724,51 @@ def test_an_ally_entry_read_twice_without_the_frame_names_a_teammate():
     not_looked_for = records(140, bar)
     not_looked_for[30] = observation(30, bar=(5, 4), feed=unread)
     not_looked_for[31] = observation(31, bar=(5, 4), feed=unread)
-    for feature_records in (once, framed_later, not_looked_for):
+    # Without a weapon icon it may be an ability's kill, whose frame is easily missed.
+    unarmed = records(140, bar)
+    for second in (30, 31, 32):
+        unarmed[second] = observation(second, bar=(5, 4), feed=(
+            FeedKill("ally", "enemy", "Jett", False, False),))
+    for feature_records in (once, framed_later, not_looked_for, unarmed):
         result, report = augment(two_rounds_bundle(), feature_records)
         kill = next(e for e in result.rounds[0].events if e["type"] == "kill")
         assert kill["actor"] != "ally" and report.counts["kills_by_teammate"] == 0
         assert "first_kill_by_player" not in facts_of(result, 1) or facts_of(
             result, 1)["first_kill_by_player"] == [True]
+
+
+def test_a_teammates_kill_is_named_beside_the_recorders_own_and_a_newer_entry():
+    def bar(second: int) -> tuple[int, int]:
+        if second < 30:
+            return (5, 5)
+        return (5, 3) if second < 66 else (5, 5)
+
+    own = FeedKill("ally", "enemy", "Jett", True, False, weapon_px=76)
+    mate = FeedKill("ally", "enemy", "Sova", False, False, weapon_px=76)
+    newer = FeedKill("ally", "enemy", "Sage", False, False, weapon_px=76)
+    feature_records = records(140, bar)
+    feature_records[30] = observation(30, bar=(5, 3), feed=(own, mate))
+    feature_records[31] = observation(31, bar=(5, 3), feed=(own, mate, newer))
+    feature_records[32] = observation(32, bar=(5, 3), feed=(own, mate, newer))
+    result, _ = augment(two_rounds_bundle(), feature_records)
+    kills = [e for e in result.rounds[0].events if e["type"] == "kill"]
+    assert sorted(k["actor"] for k in kills) == ["ally", "player"]
+
+
+def test_an_enemy_who_falls_long_after_the_recorders_death_is_a_teammates():
+    def bar(second: int, enemy_falls: int) -> tuple[int, int]:
+        if second < 46:
+            return (5, 5)
+        return (4, 5) if second < enemy_falls else (4, 4) if second < 66 else (5, 5)
+
+    def actor(enemy_falls: int) -> str:
+        result, _ = augment(two_rounds_bundle(), records(140, lambda s: bar(s, enemy_falls)))
+        return next(e["actor"] for e in result.rounds[0].events
+                    if e["type"] == "kill" and e["attributes"]["victim_team"] == "enemy")
+
+    assert actor(56) == "ally"
+    # An ability left behind can still kill shortly after.
+    assert actor(50) == "unknown"
 
 
 def test_feed_entries_without_a_top_bar_drop_are_phantom_and_name_nobody():
@@ -950,6 +1034,79 @@ def test_a_first_shot_frame_is_not_placed_past_the_last_own_live_sample():
     start = next(e for e in next(r for r in result.rounds if r.round_no == 2).events
                  if e["type"] == "engagement_start")
     assert start["attributes"]["start_sec"] == 92.0
+
+
+def _frames(*parts):
+    from valorant_ai_coach.rules.engagement_motion import MotionFrame
+
+    return [MotionFrame(start + k / 60, 0, 0, None, None, None, None, magazine, 50)
+            for start, count, magazine in parts for k in range(count)]
+
+
+def _death_shots(readings, frames):
+    """The shots of R1, whose recorder dies in second 45 or 46, and the Round's events."""
+    bundle = _ammo_bundle(readings)
+    result = promote(bundle)
+    report = SecondFeaturePromoter().augment(
+        bundle, result, records(140, recorder_dies_first), records_sha256=SHA,
+        motion_frames=frames)
+    return _shots(result, 1), next(r for r in result.rounds if r.round_no == 1).events, report
+
+
+def test_rounds_fired_just_before_the_death_are_read_on_the_frames():
+    frames = _frames((41.5, 165, 25), (44.25, 6, 24), (44.4, 12, 22))
+    (shot,), events, report = _death_shots({43: (25, 50), 44: (25, 50)}, frames)
+    attributes = shot["attributes"]
+    assert (shot["time_sec"], attributes["magazine"], attributes["rounds_fired"]) == (
+        44.0, [25, 22], 3)
+    assert attributes["first_shot"] is True
+    assert attributes["first_shot_frame_sec"] == pytest.approx(44.25)
+    assert attributes["promotion_rule"] == "magazine_drop_on_frames_before_death"
+    assert report.counts["shots_before_death"] == 1
+    kinds = [e["type"] for e in events]
+    assert kinds.index("shot") < kinds.index("engagement_start") < kinds.index("player_death")
+    # Without the frames nothing shows the shot.
+    assert _death_shots({43: (25, 50), 44: (25, 50)}, [])[0] == []
+
+
+def test_rounds_before_the_death_that_a_shot_holds_are_not_counted_again():
+    readings = {42: (25, 50), 43: (23, 50), 44: (23, 50)}
+    known = _frames((41.5, 80, 25), (42.9, 80, 23))
+    (shot,), _, report = _death_shots(readings, known)
+    assert shot["attributes"]["rounds_fired"] == 2
+    assert report.counts["rounds_found_before_death"] == 0
+    # One more round in the second of the known shot belongs to it; one in the next
+    # second is a shot of its own, not the first of a fight.
+    (shot,), _, _ = _death_shots(readings, _frames((41.5, 80, 25), (42.9, 54, 23), (43.8, 9, 22)))
+    assert (shot["attributes"]["magazine"], shot["attributes"]["rounds_fired"]) == ([25, 22], 3)
+    shots, _, _ = _death_shots(readings, [*known, *_frames((44.25, 9, 22))])
+    assert [(s["time_sec"], s["attributes"]["first_shot"], s["attributes"]["rounds_fired"])
+            for s in shots] == [(43.0, True, 2), (44.0, False, 1)]
+
+
+def test_a_shot_found_earlier_in_the_fight_becomes_its_first():
+    # Second 43 was not read, so the fall to 24 was hidden; the frames show it at 43.5.
+    readings = {42: (25, 50), 44: (24, 50), 45: (20, 50)}
+    frames = _frames((42.6, 54, 26), (43.5, 60, 25), (44.6, 9, 24))
+    shots, events, report = _death_shots(readings, frames)
+    assert [(s["time_sec"], s["attributes"]["first_shot"]) for s in shots] == [
+        (43.0, True), (44.0, False)]
+    assert report.counts["first_shots"] == 1
+    assert len([e for e in events if e["type"] == "engagement_start"]) == 1
+
+
+def test_an_unrecognised_agent_does_not_make_the_hud_a_teammates():
+    # The ability icons matched no agent well; the best guess says nothing.
+    def shots(score: float) -> list[dict[str, Any]]:
+        features = records(140, lambda s: (5, 5))
+        for second in (90, 91):
+            seen = features[second].observation
+            features[second] = replace(features[second], observation=replace(
+                seen, viewed_agent="Jett", viewed_score=score))
+        return _shots(augment(_ammo_bundle({90: (25, 50), 91: (23, 50)}), features)[0])
+
+    assert [s["time_sec"] for s in shots(0.35)] == [91.0]
+    assert shots(0.9) == []
 
 
 def test_keyframe_ammo_fills_unread_timeline_seconds_in_the_recorders_hud_only():
@@ -1343,6 +1500,34 @@ def test_each_first_shot_starts_an_engagement():
                 "enemy_spotted_count"} & keys
 
 
+def test_an_engagement_tells_since_when_its_enemy_was_in_view():
+    from valorant_ai_coach.rules.enemy_in_view import EnemyFrame
+    from valorant_ai_coach.rules.engagement_motion import MotionFrame
+
+    motion = [MotionFrame(89.0 + k / 60, 0, 0, None, None, None, None, 25 if k < 90 else 24)
+              for k in range(180)]
+    bundle = _ammo_bundle({90: (25, 50), 91: (24, 50)})
+
+    def start(shown_from: float) -> tuple[dict[str, Any], Any]:
+        enemies = [EnemyFrame(round(89.0 + 0.05 * k, 4),
+                              2.0 if 89.0 + 0.05 * k >= shown_from else -9.0)
+                   for k in range(31)]
+        result, report = augment(bundle, records(140, lambda s: (5, 5)),
+                                 motion_frames=motion, enemy_frames=enemies)
+        event, = (e for e in result.rounds[1].events if e["type"] == "engagement_start")
+        return event["attributes"], report
+
+    seen, report = start(90.099)
+    assert seen["start_sec"] == 90.5 and seen["enemy_in_view_from_sec"] == 90.1
+    assert "enemy_visible" not in seen["not_inferred"] and "peek" in seen["not_inferred"]
+    assert "enemy_in_view_earlier_too" not in seen
+    assert report.counts["engagement_starts_with_enemy_in_view"] == 1
+    assert start(80.0)[0]["enemy_in_view_earlier_too"] is True
+    # None found: nothing is said, a small or half-hidden enemy may be there.
+    missed, report = start(200.0)
+    assert "enemy_in_view_from_sec" not in missed and "enemy_visible" in missed["not_inferred"]
+    assert report.counts["engagement_starts_with_enemy_in_view"] == 0
+
 
 def test_a_utility_hold_is_traced_and_gaps_or_view_changes_reject_it():
     spent = _utility_records({s: 0.0 for s in range(100, 140)})
@@ -1391,7 +1576,7 @@ def test_new_entries_of_one_read_are_ordered_by_row_and_judged_one_by_one():
     from valorant_ai_coach.facts.second_feature_promotion import feed_arrivals
 
     mine_old = FeedKill("ally", "enemy", "Jett", True, False)  # the recorder's earlier kill
-    mate = FeedKill("ally", "enemy", "Sova", False, False)
+    mate = FeedKill("ally", "enemy", "Sova", False, False, weapon_px=76)
     enemy = FeedKill("enemy", "ally", "Fade", False, False)
     series = [
         observation(10, feed=(mine_old,)).observation,
@@ -1499,3 +1684,26 @@ def test_a_feed_read_without_the_local_players_frame_stops_the_evaluation(tmp_pa
     reread = tmp_path / "feed.jsonl"
     reread.write_text(json.dumps({**row, "feed_reader": "kill_feed_v3"}), encoding="utf-8")
     run(output=tmp_path / "out", feed_path=reread, **arguments)
+
+
+@pytest.mark.parametrize(
+    ("entry", "actor"),
+    [("none", "ally"), ("itself", "unknown"), ("one read", "ally"), ("misread", "ally")],
+)
+def test_an_enemy_who_falls_by_their_own_doing_is_no_teammates_kill(entry, actor):
+    def bar(second: int) -> tuple[int, int]:
+        if second < 46:
+            return (5, 5)
+        return (4, 5) if second < 58 else (4, 4) if second < 66 else (5, 5)
+
+    # Both ends enemy without a weapon: a failed self-revive, the spike, a fall.
+    itself = FeedKill("enemy", "enemy", "Clove", False, False)
+    misread = FeedKill("enemy", "enemy", "Clove", False, False, weapon_px=95)
+    feeds = {"none": {}, "itself": {58: itself, 59: itself, 60: itself}, "one read": {58: itself},
+             "misread": {58: itself, 59: itself, 60: misread}}[entry]
+    feature_records = records(140, bar)
+    for second, kill in feeds.items():
+        feature_records[second] = observation(second, bar=(4, 4), feed=(kill,))
+    result, _ = augment(two_rounds_bundle(), feature_records)
+    [kill] = [e for e in result.rounds[0].events if e["type"] == "kill"]
+    assert (kill["time_sec"], kill["actor"]) == (58.0, actor)

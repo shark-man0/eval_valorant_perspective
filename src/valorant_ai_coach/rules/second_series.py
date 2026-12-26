@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -50,7 +50,7 @@ VICTIM_MIN_SCORE = 0.6
 # Kill-feed readers whose local-player mark is the frame around the player's half. A
 # row of another reader, or without ``feed_reader`` (the first one), took any yellow
 # near the killer end (an assist, a portrait) for the local player's entry.
-FRAME_READERS = frozenset({"kill_feed_v3"})
+FRAME_READERS = frozenset({"kill_feed_v3", "kill_feed_v4"})
 
 
 @dataclass(frozen=True)
@@ -60,6 +60,8 @@ class SecondRecord:
     residual_p90: float | None
     tracked: int
     reserve: int | None = None
+    # Map -> the region name printed above the minimap; None in rows without a read.
+    location: Mapping[str, str] | None = None
 
     @property
     def feed_frame_unread(self) -> bool:
@@ -123,14 +125,24 @@ def _feed(
         for e in entries)
 
 
+def _location(read: dict[str, Any] | None) -> dict[str, str] | None:
+    if read is None:
+        return None
+    if read.get("text"):
+        return dict.fromkeys(read["maps"], str(read["text"]))
+    return dict(read.get("by_map") or {})
+
+
 def load_second_records(
     path: Path, ammo_path: Path | None = None, feed_path: Path | None = None,
+    labels_path: Path | None = None,
 ) -> list[SecondRecord]:
     """Rows of ``extract_second_features.py``; ``ammo_path`` (``--ammo-only`` rows)
     adds the reserve count to rows written before it was read, and ``feed_path``
-    (``--feed-only`` rows) replaces the kill feed by a newer reader's read. Rows are
+    (``--feed-only`` rows) replaces the kill feed by a newer reader's read, and
+    ``labels_path`` (``--labels-only`` rows) the printed region name. Rows are
     matched by native sample identity (PTS tick and encoded-packet SHA-256).
-    A ``feed_path`` that does not exist is an error."""
+    A ``feed_path`` or ``labels_path`` that does not exist is an error."""
     rows = _rows(path)
     rows.sort(key=lambda r: r["sec"])
     reserve: dict[tuple[int, str], int | None] = {}
@@ -143,6 +155,8 @@ def load_second_records(
         for extra in _rows(feed_path):
             feeds[_sample_key(extra)] = extra.get("feed")
             readers[_sample_key(extra)] = extra.get("feed_reader")
+    labels = {} if labels_path is None else {
+        _sample_key(extra): extra.get("location") for extra in _rows(labels_path)}
     out = []
     for row in rows:
         hud = row.get("hud") or {}
@@ -159,7 +173,8 @@ def load_second_records(
             score=(score[0], score[1]), timer=row.get("timer"))
         residual, tracked = _motion(row)
         out.append(SecondRecord(observation, row.get("magazine"), residual, tracked,
-                                row.get("reserve", reserve.get(key))))
+                                row.get("reserve", reserve.get(key)),
+                                _location(labels.get(key, row.get("location")))))
     if unread := sum(record.feed_frame_unread for record in out):
         LOGGER.warning(
             "キルフィード%d行は、本人の枠を読まない古い読み取りです。本人のキルと被撃破の"

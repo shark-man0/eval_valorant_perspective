@@ -260,6 +260,7 @@ def test_an_imported_profile_cannot_choose_programs_or_switch_on_sending(tmp_pat
     path = tmp_path / "from-elsewhere.json"
     path.write_text(json.dumps({"version": 1, "settings": {
         "ffmpeg_path": "other-program", "ffprobe_path": "other-program", "mock_ai": False,
+        "ai_provider": "codex_cli", "codex_path": "other-program",
         "visual_semantic_enabled": True, "mock_case_id": "TC-030"}}), encoding="utf-8")
     profiles.import_file(path, "取込")
 
@@ -271,6 +272,7 @@ def test_an_imported_profile_cannot_choose_programs_or_switch_on_sending(tmp_pat
     active = store.load()
     assert (active.ffmpeg_path, active.ffprobe_path) == ("my-ffmpeg", "ffprobe")
     assert active.mock_ai and not active.visual_semantic_enabled
+    assert (active.ai_provider, active.codex_path) == ("openai_api", "codex")
     assert active.mock_case_id == "TC-030"
 
 

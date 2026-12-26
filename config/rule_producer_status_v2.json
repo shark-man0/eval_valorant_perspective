@@ -157,9 +157,8 @@
   "objective_state": {
    "development": "development",
    "producer": "spike plant transition on the centre indicator (this change)",
-   "formal": "option",
-   "formal_producer": "facts/spike_plant_promotion.py",
-   "formal_option": "--spike-plant"
+   "formal": "default",
+   "formal_producer": "facts/spike_plant_promotion.py"
   },
   "peek": {
    "development": "contract",
@@ -231,9 +230,8 @@
   "spike_planted": {
    "development": "development",
    "producer": "top-bar centre indicator turns into the red spike icon (this change)",
-   "formal": "option",
-   "formal_producer": "facts/spike_plant_promotion.py",
-   "formal_option": "--spike-plant"
+   "formal": "default",
+   "formal_producer": "facts/spike_plant_promotion.py (time from the per-second features; --spike-plant adds the site)"
   },
   "state_snapshot": {
    "development": "development",
@@ -369,9 +367,8 @@
   "objective_state_observed": {
    "development": "development",
    "producer": "top-bar centre indicator read (timer or spike) (this change)",
-   "formal": "option",
-   "formal_producer": "facts/builder.py (formal objective_state)",
-   "formal_option": "--spike-plant"
+   "formal": "default",
+   "formal_producer": "facts/builder.py (formal objective_state)"
   },
   "player_buy_class": {
    "development": "none",
@@ -415,7 +412,7 @@
   },
   "side": {
    "development": "development",
-   "producer": "spike header in the recorder's own weapon inventory (two sightings or one clear) and spike detonation wins mark rounds; the round ordinal comes from the shared timeline or the top-bar score, and the regulation half structure (game knowledge) gives the other regulation rounds (this change)",
+   "producer": "spike header in the recorder's own weapon inventory (two sightings or one clear) and spike detonation wins mark rounds; the round ordinal comes from the shared timeline or the top-bar score, and the regulation half structure (game knowledge) gives the other regulation rounds, and overtime alternates from the first-half side; the formal path also reads the own spawn's name in the purchase phase",
    "formal": "default",
    "formal_producer": "facts/builder.py (formal state_snapshot from facts/second_feature_promotion.py)"
   },
@@ -440,9 +437,8 @@
   "spike_planted": {
    "development": "development",
    "producer": "top-bar centre indicator (this change)",
-   "formal": "option",
-   "formal_producer": "facts/builder.py (formal spike_planted)",
-   "formal_option": "--spike-plant"
+   "formal": "default",
+   "formal_producer": "facts/builder.py (formal spike_planted)"
   },
   "team_buy_class": {
    "development": "none",
@@ -486,9 +482,8 @@
   "zone_id": {
    "development": "development",
    "producer": "Reviewed canonical Map positions; corroborated, confirmed own-live combat, exact native pixels; qualified=false review, independent qualification=0",
-   "formal": "option",
-   "formal_producer": "facts/formal_map_position.py",
-   "formal_option": "--formal-map-positions"
+   "formal": "default",
+   "formal_producer": "facts/location_label_promotion.py (region name printed above the minimap); facts/formal_map_position.py with --formal-map-positions"
   }
  }
 }

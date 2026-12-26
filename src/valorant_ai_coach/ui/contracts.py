@@ -29,6 +29,16 @@ class UiSettings:
     native_png_budget_mb: int = 8192
     hud_template_profile_path: str = ""
     timeline_assets_path: str = ""
+    ai_provider: str = "openai_api"
+    codex_path: str = "codex"
+    codex_model_id: str = ""
+
+    @property
+    def ai_label(self) -> str:
+        """Who judges when Mock AI is off."""
+        if self.ai_provider == "codex_cli":
+            return f"Codex CLI: {self.codex_model_id}"
+        return f"OpenAI: {self.model_id}"
 
 
 @dataclass(frozen=True, slots=True)

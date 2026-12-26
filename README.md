@@ -163,7 +163,8 @@ FFmpeg/FFprobeが `PATH` にない場合は、アプリの設定画面でそれ�
 ## 設定とデータ
 
 初回起動は `Mock AI` + `Mock HUD` なのでAPIキーなしで動作します。実AIを使う場合は
-設定画面でAPIキーを入力し、Mock AIを無効にします。モデルIDは設定値で、初期値は
+設定画面でAPIキーを入力し、Mock AIを無効にします。APIキーの代わりに、Codex CLIでChatGPTの
+契約の枠を使うこともできます。モデルIDは設定値で、初期値は
 `gpt-5.6-terra` です。
 
 標準データ保存先:
