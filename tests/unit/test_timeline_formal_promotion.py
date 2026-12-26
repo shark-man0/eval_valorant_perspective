@@ -285,6 +285,19 @@ def test_round_clock_confirms_a_round_whose_banners_were_not_read():
     assert counts["round_start"] == {"from_clock": 1}
 
 
+def test_the_purchase_clock_shows_a_buy_phase_whose_banner_was_not_read():
+    t = unread_banner_round()
+    event = next(e for e in promote(t.bundle()).rounds[0].events if e["type"] == "buy_phase")
+    assert event["time_sec"] == 0 and event["attributes"]["observed_buy_seconds"] == 19
+    assert event["attributes"]["promotion_rule"] == "purchase_clock_counts_down_to_round_start"
+    # A clock that runs out at another second is not this Round's purchase phase.
+    for row in t.rows[:20]:
+        row["hud_observations"].pop("timer", None)
+    countdown(t, 0, 14, 14)
+    item = promote(t.bundle()).rounds[0]
+    assert item.confirmed and not [e for e in item.events if e["type"] == "buy_phase"]
+
+
 def test_round_clock_start_needs_agreeing_and_uncontradicted_readings():
     few = unread_banner_round()
     for row in few.rows[24:60]:
