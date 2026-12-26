@@ -77,6 +77,7 @@ _BUY_NAME = (126, 5, 382, 36)  # relative to the card's top
 _VOICE_TOP, _VOICE_PITCH, _VOICE_ROWS = 82, 38, 9
 _VOICE_LABEL_X = 78
 _VOICE_LABEL_MAX_X = 262
+_VOICE_FAR_X = 292  # no faint label with its tag goes further
 _VOICE_BOX_MAX_X = 420  # of a speaking member, whose name and tag stand on a dark box
 _VOICE_TAG_GAP = 26  # between the name and the tag
 _VOICE_AVATAR = (30, 64)
@@ -230,8 +231,11 @@ def _full_size(image: Image) -> Image:
 def _hide(image: Image, view: Image, voice: Sequence[Box]) -> Image:
     result = image.copy()
     buy_menu = _is_buy_menu(view)
+    drawn = _map_pixels(view) if voice and not buy_menu else None
     for label in voice:
         _hide_voice_label(result, view, label, whole=buy_menu)
+        if drawn is not None:
+            _hide_voice_rest(result, label, drawn[0] | drawn[1])
     if _is_toast(view):
         _fill(result, _TOAST)
     if buy_menu:
@@ -314,7 +318,7 @@ def _hide(image: Image, view: Image, voice: Sequence[Box]) -> Image:
             for part in _beside(_grown(box, 5), report):
                 _fill(result, part)
     if buy_phase or scoreboard:
-        _clear_minimap(result, minimap, rows, *_map_pixels(view))
+        _clear_minimap(result, minimap, rows, *(drawn or _map_pixels(view)))
         _part(result, _scaled(_CROSSHAIR, result))[:] = crosshair
     # Last: it keeps the team colours of the entries.
     for box, colour in feed:
@@ -1265,6 +1269,7 @@ def _voice_rows(views: Sequence[Image]) -> list[Box]:
         + 8
     )
     ends: dict[int, int] = {}
+    follows: dict[int, bool] = {}
     for row in range(_VOICE_ROWS):
         y, x = _VOICE_TOP + row * _VOICE_PITCH, _VOICE_LABEL_X
 
@@ -1282,6 +1287,7 @@ def _voice_rows(views: Sequence[Image]) -> list[Box]:
             grays[:, y + 12 : y + 15, x + 3 : x + 34], grays[:, y + 7 : y + 9, x + 3 : x + 34]
         )
         seen = left & (top | below)
+        follows[row] = _follows(grays, y)
         spoken = np.array([_is_voice_text(view, y) for view in views])
         if seen.mean() < 0.3 and not spoken.any():
             continue
@@ -1301,7 +1307,7 @@ def _voice_rows(views: Sequence[Image]) -> list[Box]:
     last = 0 if 0 in ends else 1
     if last not in ends:
         return []
-    while last + 1 in ends:
+    while last + 1 in ends or follows.get(last + 1):
         last += 1
     return [
         (
@@ -1312,6 +1318,26 @@ def _voice_rows(views: Sequence[Image]) -> list[Box]:
         )
         for row in range(last + 1)
     ]
+
+
+def _follows(grays: NDArray[np.float32], y: int) -> bool:
+    """Whether another label can stand below the last one, though its left side is not clear.
+
+    The minimap has such edges too. That is harmless: over the map only the letters go.
+    """
+    x = _VOICE_LABEL_X
+
+    def ratio(outside: tuple[int, int, int, int], inside: tuple[int, int, int, int]) -> float:
+        out, own = (
+            grays[:, y + top : y + bottom, x + left : x + right].mean(axis=(1, 2))
+            for left, top, right, bottom in (outside, inside)
+        )
+        return float(np.median(out / own))
+
+    left = ratio((-6, -7, -2, 8), (1, -7, 5, 8))
+    top = ratio((3, -14, 34, -11), (3, -9, 34, -7))
+    below = ratio((3, 12, 34, 15), (3, 7, 34, 9))
+    return top > 1.38 or (top > 1.25 and (left > 1.1 or below > 1.2))
 
 
 def _is_voice_text(view: Image, y: int) -> bool:
@@ -1388,6 +1414,22 @@ def _hide_voice_label(result: Image, view: Image, label: Box, *, whole: bool) ->
     smooth = cv2.medianBlur(area, size)
     top, left = y0 - max(0, y0 - pad), x0 - max(0, x0 - pad)
     result[y0:y1, x0:x1] = smooth[top : top + y1 - y0, left : left + x1 - x0]
+
+
+def _hide_voice_rest(result: Image, label: Box, own: NDArray[np.bool_]) -> None:
+    """The letters where a label seems too short or missing, without the map and its markers.
+
+    A label darkens the floor below it, so that floor does not count as the map's own.
+    """
+    left, top, _, _ = _MINIMAP
+    x0, y0, _, y1 = label
+    box = _scaled((x0, y0, _VOICE_FAR_X, y1), result)
+    size = max(3, round(13 * result.shape[0] / _HEIGHT)) | 1
+    area = _part(result, box)
+    smooth = cv2.medianBlur(area, size)
+    kept: NDArray[Any] = own[y0 - top : y1 - top, x0 - left : _VOICE_FAR_X - left].astype(np.uint8)
+    kept = cv2.resize(kept, (area.shape[1], area.shape[0]), interpolation=cv2.INTER_NEAREST)
+    area[kept == 0] = smooth[kept == 0]
 
 
 # --- boxes ----------------------------------------------------------------------------
