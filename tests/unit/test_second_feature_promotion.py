@@ -555,7 +555,7 @@ def test_an_own_entry_that_replaces_another_is_new():
 
 
 def test_a_frame_read_late_belongs_to_the_entry_it_is_on():
-    plain = FeedKill("ally", "enemy", "Jett", False, False)
+    plain = FeedKill("ally", "enemy", "Jett", False, False, weapon_px=76)
     own = FeedKill("ally", "enemy", "Jett", True, False)
     # The upper entry is the recorder's; its frame is first read under a newer entry.
     series = [_obs(10, plain), _obs(11, plain), _obs(12, plain, plain),
@@ -582,7 +582,7 @@ def test_a_drawn_entry_is_gone_five_seconds_later():
 
 def test_a_victim_frame_on_a_teammates_kill_is_ignored():
     odd = FeedKill("ally", "ally", None, False, True)
-    plain = FeedKill("ally", "enemy", "Jett", False, False)
+    plain = FeedKill("ally", "enemy", "Jett", False, False, weapon_px=76)
     arrivals = feed_arrivals([_obs(10, plain), _obs(11, plain), _obs(12, odd)], 2.0)
     assert [(a.kind, a.unframed) for a in arrivals] == [("elimination", True)]
 
@@ -686,7 +686,7 @@ def test_an_ally_entry_read_twice_without_the_frame_names_a_teammate():
             return (5, 4)
         return (4, 4) if second < 66 else (5, 5)
 
-    teammate = (FeedKill("ally", "enemy", "Jett", False, False),)
+    teammate = (FeedKill("ally", "enemy", "Jett", False, False, weapon_px=76),)
     feature_records = records(140, bar)
     feature_records[30] = observation(30, bar=(5, 4), feed=teammate)
     feature_records[31] = observation(31, bar=(5, 4), feed=teammate)
@@ -708,12 +708,51 @@ def test_an_ally_entry_read_twice_without_the_frame_names_a_teammate():
     not_looked_for = records(140, bar)
     not_looked_for[30] = observation(30, bar=(5, 4), feed=unread)
     not_looked_for[31] = observation(31, bar=(5, 4), feed=unread)
-    for feature_records in (once, framed_later, not_looked_for):
+    # Without a weapon icon it may be an ability's kill, whose frame is easily missed.
+    unarmed = records(140, bar)
+    for second in (30, 31, 32):
+        unarmed[second] = observation(second, bar=(5, 4), feed=(
+            FeedKill("ally", "enemy", "Jett", False, False),))
+    for feature_records in (once, framed_later, not_looked_for, unarmed):
         result, report = augment(two_rounds_bundle(), feature_records)
         kill = next(e for e in result.rounds[0].events if e["type"] == "kill")
         assert kill["actor"] != "ally" and report.counts["kills_by_teammate"] == 0
         assert "first_kill_by_player" not in facts_of(result, 1) or facts_of(
             result, 1)["first_kill_by_player"] == [True]
+
+
+def test_a_teammates_kill_is_named_beside_the_recorders_own_and_a_newer_entry():
+    def bar(second: int) -> tuple[int, int]:
+        if second < 30:
+            return (5, 5)
+        return (5, 3) if second < 66 else (5, 5)
+
+    own = FeedKill("ally", "enemy", "Jett", True, False, weapon_px=76)
+    mate = FeedKill("ally", "enemy", "Sova", False, False, weapon_px=76)
+    newer = FeedKill("ally", "enemy", "Sage", False, False, weapon_px=76)
+    feature_records = records(140, bar)
+    feature_records[30] = observation(30, bar=(5, 3), feed=(own, mate))
+    feature_records[31] = observation(31, bar=(5, 3), feed=(own, mate, newer))
+    feature_records[32] = observation(32, bar=(5, 3), feed=(own, mate, newer))
+    result, _ = augment(two_rounds_bundle(), feature_records)
+    kills = [e for e in result.rounds[0].events if e["type"] == "kill"]
+    assert sorted(k["actor"] for k in kills) == ["ally", "player"]
+
+
+def test_an_enemy_who_falls_long_after_the_recorders_death_is_a_teammates():
+    def bar(second: int, enemy_falls: int) -> tuple[int, int]:
+        if second < 46:
+            return (5, 5)
+        return (4, 5) if second < enemy_falls else (4, 4) if second < 66 else (5, 5)
+
+    def actor(enemy_falls: int) -> str:
+        result, _ = augment(two_rounds_bundle(), records(140, lambda s: bar(s, enemy_falls)))
+        return next(e["actor"] for e in result.rounds[0].events
+                    if e["type"] == "kill" and e["attributes"]["victim_team"] == "enemy")
+
+    assert actor(56) == "ally"
+    # An ability left behind can still kill shortly after.
+    assert actor(50) == "unknown"
 
 
 def test_feed_entries_without_a_top_bar_drop_are_phantom_and_name_nobody():
@@ -1493,7 +1532,7 @@ def test_new_entries_of_one_read_are_ordered_by_row_and_judged_one_by_one():
     from valorant_ai_coach.facts.second_feature_promotion import feed_arrivals
 
     mine_old = FeedKill("ally", "enemy", "Jett", True, False)  # the recorder's earlier kill
-    mate = FeedKill("ally", "enemy", "Sova", False, False)
+    mate = FeedKill("ally", "enemy", "Sova", False, False, weapon_px=76)
     enemy = FeedKill("enemy", "ally", "Fade", False, False)
     series = [
         observation(10, feed=(mine_old,)).observation,
@@ -1601,3 +1640,26 @@ def test_a_feed_read_without_the_local_players_frame_stops_the_evaluation(tmp_pa
     reread = tmp_path / "feed.jsonl"
     reread.write_text(json.dumps({**row, "feed_reader": "kill_feed_v3"}), encoding="utf-8")
     run(output=tmp_path / "out", feed_path=reread, **arguments)
+
+
+@pytest.mark.parametrize(
+    ("entry", "actor"),
+    [("none", "ally"), ("itself", "unknown"), ("one read", "ally"), ("misread", "ally")],
+)
+def test_an_enemy_who_falls_by_their_own_doing_is_no_teammates_kill(entry, actor):
+    def bar(second: int) -> tuple[int, int]:
+        if second < 46:
+            return (5, 5)
+        return (4, 5) if second < 58 else (4, 4) if second < 66 else (5, 5)
+
+    # Both ends enemy without a weapon: a failed self-revive, the spike, a fall.
+    itself = FeedKill("enemy", "enemy", "Clove", False, False)
+    misread = FeedKill("enemy", "enemy", "Clove", False, False, weapon_px=95)
+    feeds = {"none": {}, "itself": {58: itself, 59: itself, 60: itself}, "one read": {58: itself},
+             "misread": {58: itself, 59: itself, 60: misread}}[entry]
+    feature_records = records(140, bar)
+    for second, kill in feeds.items():
+        feature_records[second] = observation(second, bar=(4, 4), feed=(kill,))
+    result, _ = augment(two_rounds_bundle(), feature_records)
+    [kill] = [e for e in result.rounds[0].events if e["type"] == "kill"]
+    assert (kill["time_sec"], kill["actor"]) == (58.0, actor)

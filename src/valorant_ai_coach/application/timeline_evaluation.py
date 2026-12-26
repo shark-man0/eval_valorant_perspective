@@ -847,15 +847,22 @@ def prepare_timeline(
             from valorant_ai_coach.facts.save_context_promotion import SaveContextPromoter
 
             save_report = SaveContextPromoter().augment(promotion)
-        if spike_plants is not None:
-            # After the second features: the plant's actor uses the Round's side.
-            from valorant_ai_coach.facts.spike_plant_promotion import (
-                SpikePlantPolicy,
-                SpikePlantPromoter,
-            )
+        # After the second features: the plant's actor uses the Round's side.
+        from valorant_ai_coach.facts.spike_plant_promotion import (
+            SpikePlantPolicy,
+            SpikePlantPromoter,
+        )
 
+        plant_promoter = SpikePlantPromoter(SpikePlantPolicy.load(spike_plant_policy))
+        if spike_plants is None:
+            if second_features is not None:
+                plant_report = plant_promoter.augment_from_screen(
+                    view, promotion, [record.observation for record in second_features[0]],
+                    source_sha256=str(second_features[1]), frame_refs=frame_refs,
+                ).to_dict()
+        else:
             plant_rows, plant_sha256 = spike_plants
-            plant_report = SpikePlantPromoter(SpikePlantPolicy.load(spike_plant_policy)).augment(
+            plant_report = plant_promoter.augment(
                 promotion, plant_rows,
                 timeline_sha256=(bundle.get("source") or {}).get("source_sha256"),
                 rows_sha256=plant_sha256,
