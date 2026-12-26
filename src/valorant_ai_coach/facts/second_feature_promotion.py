@@ -1872,6 +1872,12 @@ class SecondFeaturePromoter:
                     report.counts["shot_events"] += 1
                     report.counts["shots_before_death"] += 1
                     report.counts["first_shots"] += int(first)
+                    for later in shots:  # the fight started here, not at a later shot
+                        if later["attributes"]["first_shot"] and \
+                                0 < later["time_sec"] - second <= self.policy.shot_pause_sec:
+                            later["attributes"]["first_shot"] = False
+                            later["attributes"].pop("first_shot_frame_sec", None)
+                            report.counts["first_shots"] -= 1
                 if second == died:
                     attributes["last_own_view_second"] = True
         return added

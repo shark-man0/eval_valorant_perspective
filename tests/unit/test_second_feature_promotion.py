@@ -1000,6 +1000,17 @@ def test_rounds_before_the_death_that_a_shot_holds_are_not_counted_again():
             for s in shots] == [(43.0, True, 2), (44.0, False, 1)]
 
 
+def test_a_shot_found_earlier_in_the_fight_becomes_its_first():
+    # Second 43 was not read, so the fall to 24 was hidden; the frames show it at 43.5.
+    readings = {42: (25, 50), 44: (24, 50), 45: (20, 50)}
+    frames = _frames((42.6, 54, 26), (43.5, 60, 25), (44.6, 9, 24))
+    shots, events, report = _death_shots(readings, frames)
+    assert [(s["time_sec"], s["attributes"]["first_shot"]) for s in shots] == [
+        (43.0, True), (44.0, False)]
+    assert report.counts["first_shots"] == 1
+    assert len([e for e in events if e["type"] == "engagement_start"]) == 1
+
+
 def test_an_unrecognised_agent_does_not_make_the_hud_a_teammates():
     # The ability icons matched no agent well; the best guess says nothing.
     def shots(score: float) -> list[dict[str, Any]]:
