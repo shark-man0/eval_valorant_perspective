@@ -104,6 +104,8 @@ _SCOREBOARD_ROUNDS = (652, 512, 1345, 568)
 _SCOREBOARD_CELLS = ((838, 340, 1348, 510), (838, 569, 1348, 738))
 _SCOREBOARD_PORTRAITS = (530, 335, 650, 745)  # with the marks beside them
 _BIG_MAP = (530, 160, 1375, 860)
+_RING_LEAST = 10  # of 24 points: another marker or the map can hide more than half of a ring
+_RING_CLEAR = 12
 _BIG_MAP_GREY = 118
 
 # A teammate's card in the buy phase: a portrait, and beside it the row of the name over
@@ -236,7 +238,10 @@ def _hide(image: Image, view: Image, voice: Sequence[Box]) -> Image:
     for label in voice:
         _hide_voice_label(result, view, label, whole=buy_menu)
         if drawn is not None:
-            _hide_voice_rest(result, label, drawn[0] | drawn[1])
+            own, markers, players = drawn
+            _hide_voice_rest(result, label, own | markers)
+            if not _is_speaking(view, label):
+                _keep_players(result, image, label, players)
     if _is_toast(view):
         _fill(result, _TOAST)
     if buy_menu:
@@ -519,6 +524,7 @@ def _clear_minimap(
     rows: Sequence[Box],
     own: NDArray[np.bool_],
     markers: NDArray[np.bool_],
+    _: NDArray[np.bool_],
 ) -> None:
     """Takes away the names on cards behind the minimap and keeps the map.
 
@@ -566,11 +572,15 @@ def _clear_minimap(
     place[gone] = cv2.resize(smooth, size, interpolation=cv2.INTER_AREA)[gone]
 
 
-def _map_pixels(view: Image) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
-    """The pixels of the minimap itself, and those of the markers on it and around it."""
+def _map_pixels(view: Image) -> tuple[NDArray[np.bool_], NDArray[np.bool_], NDArray[np.bool_]]:
+    """The minimap itself, its markers with what is around them, and the clearest players."""
     area = _part(view, _MINIMAP)
-    markers = _near_markers(area)
-    return _minimap_pixels(area, markers), markers
+    near = _near_markers(area)
+    own = _minimap_pixels(area, near)
+    if own.mean() < 0.03:  # no minimap is shown, or nearly nothing of it
+        return own, near, np.zeros_like(own)
+    around, players = _round_markers(area, cv2.blur(own.astype(np.float32), (41, 41)) > 0.2)
+    return own | around, near | around, players
 
 
 def _tinted(area: Image) -> tuple[Image, NDArray[np.bool_]]:
@@ -681,6 +691,96 @@ def _near_markers(area: Image) -> NDArray[np.bool_]:
     round_shape = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (21, 21))
     markers = cv2.morphologyEx(marked.astype(np.uint8), cv2.MORPH_CLOSE, round_shape)
     return np.asarray(cv2.dilate(markers, round_shape) > 0, np.bool_)
+
+
+def _round_markers(
+    area: Image, floor_near: NDArray[np.bool_]
+) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
+    """The markers by their shape: a coloured ring of a player, a black disc of an ability.
+
+    The rings are often too pale to be known by their colour alone. The second result has only
+    the players whose ring is seen well, with nothing around them.
+    """
+    soft = cv2.blur(area, (3, 3)).astype(np.int16)
+    blue, green, red = cv2.split(soft)
+    high, low = cv2.max(cv2.max(blue, green), red), cv2.min(cv2.min(blue, green), red)
+    olive = np.minimum(green, red) - blue
+    # The floor, also below a label of the overlay, and the sites.
+    floor = (high - low < 14) & (low > 55) & (high < 235)
+    floor |= (olive > 18) & (olive < 75) & (np.abs(green - red) < 14) & (green > 75)
+    on_map = _on_circle(floor, 16) >= 8
+    seen = np.zeros(floor.shape, np.uint8)
+    for colour, least, possible in (
+        (2 * green - blue - red, 38, None),
+        (olive, 24, (np.abs(green - red) < 26) & (green > 70)),
+        (red - np.maximum(green, blue), 45, None),
+    ):
+        level = colour.astype(np.float32)
+        ring = (level > least) & (level > cv2.blur(level, (35, 35)) + 14)
+        if possible is not None:
+            ring &= possible
+        outside = _on_circle(ring, 14)
+        inside = cv2.blur(ring.astype(np.float32), (9, 9))
+        # A portrait can have the colour of its ring too, but is not full of it like a badge.
+        shape = on_map & ((inside < 0.5) | ((outside < 8) & (inside < 0.75))) & (outside < 14)
+        points = np.maximum(_on_circle(ring, 9), _on_circle(ring, 10))
+        seen = np.maximum(seen, np.where(shape, points, 0).astype(np.uint8))
+    sign = (
+        cv2.blur(
+            (cv2.min(cv2.min(*cv2.split(area)[:2]), area[:, :, 2]) > 150).astype(np.float32),
+            (13, 13),
+        )
+        > 0.06
+    )
+    dark = high < 70
+    disc = np.maximum(_on_circle(dark, 7), _on_circle(dark, 10)) >= 15
+    ability = sign & disc & (_on_circle(~dark, 14) >= 12)
+    around = _discs(seen >= _RING_LEAST, 18) | _discs(ability, 14)
+    # A dark box of the overlay in a colourful scene has such shapes too, but no floor.
+    clear = floor_near & (seen >= _RING_CLEAR)
+    # A teammate can cover most of the ring of an enemy, which is then dark red at best.
+    amount = cv2.blur((red - np.maximum(green, blue)).astype(np.float32), (3, 3))
+    covered = np.maximum(_on_circle(amount > 12, 9), _on_circle(amount > 12, 10)) >= 8
+    players = _discs(clear | (covered & _discs(clear, 20)), 13)
+    around |= players
+    # The crosses of the dead, also several on top of each other.
+    for colour, least in ((blue - red, 60), (red - np.maximum(green, blue), 45)):
+        level = colour.astype(np.float32)
+        cross = (level > least) & (level > cv2.blur(level, (45, 45)) + 25)
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(
+            cross.astype(np.uint8), connectivity=8
+        )
+        size = stats[:, 4]
+        small = (size >= 20) & (size <= 500) & (stats[:, 2:4].max(axis=1) <= 50)
+        # The red badge of a voice row is wide and low.
+        small &= stats[:, 2] <= 2.2 * stats[:, 3]
+        small[0] = False
+        beside_map = np.bincount(
+            np.asarray(labels.ravel(), np.int64), weights=on_map.ravel(), minlength=count
+        )
+        small &= beside_map >= 0.5 * size
+        crosses = small[labels].astype(np.uint8)
+        around |= cv2.dilate(crosses, np.ones((9, 9), np.uint8)) > 0
+        players |= floor_near & (cv2.dilate(crosses, np.ones((7, 7), np.uint8)) > 0)
+    return around, players
+
+
+def _on_circle(pixels: NDArray[np.bool_], radius: int) -> NDArray[np.uint8]:
+    """For every place, how many of 24 points on the circle around it are set."""
+    height, width = pixels.shape
+    padded = cv2.copyMakeBorder(
+        pixels.astype(np.uint8), radius, radius, radius, radius, cv2.BORDER_CONSTANT
+    )
+    count = np.zeros((height, width), np.uint8)
+    for angle in np.arange(24) * np.pi / 12:
+        y, x = (radius + round(radius * float(turn(angle))) for turn in (np.sin, np.cos))
+        cv2.add(count, padded[y : y + height, x : x + width], count)
+    return count
+
+
+def _discs(centres: NDArray[np.bool_], radius: int) -> NDArray[np.bool_]:
+    shape = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1, 2 * radius + 1))
+    return np.asarray(cv2.dilate(centres.astype(np.uint8), shape) > 0, np.bool_)
 
 
 def _light_green_lines(view: Image, ignored: NDArray[np.bool_]) -> list[Box]:
@@ -1435,6 +1535,18 @@ def _hide_voice_rest(result: Image, label: Box, own: NDArray[np.bool_]) -> None:
     kept: NDArray[Any] = own[y0 - top : y1 - top, x0 - left : _VOICE_FAR_X - left].astype(np.uint8)
     kept = cv2.resize(kept, (area.shape[1], area.shape[0]), interpolation=cv2.INTER_NEAREST)
     area[kept == 0] = smooth[kept == 0]
+
+
+def _keep_players(result: Image, image: Image, label: Box, players: NDArray[np.bool_]) -> None:
+    """A teammate's marker or the player's own is worth more than the letter beside it."""
+    left, top, _, _ = _MINIMAP
+    x0, y0, x1, y1 = label
+    x1 = max(x1, _VOICE_FAR_X)
+    box = _scaled((x0, y0, x1, y1), result)
+    area = _part(result, box)
+    kept: NDArray[Any] = players[y0 - top : y1 - top, x0 - left : x1 - left].astype(np.uint8)
+    kept = cv2.resize(kept, (area.shape[1], area.shape[0]), interpolation=cv2.INTER_NEAREST) > 0
+    area[kept] = _part(image, box)[kept]
 
 
 # --- boxes ----------------------------------------------------------------------------

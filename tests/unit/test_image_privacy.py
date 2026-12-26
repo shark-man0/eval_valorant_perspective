@@ -696,6 +696,71 @@ def test_voice_row_that_seems_too_short_is_hidden_to_its_end() -> None:
     assert steps(after, (84, 78, 274, 90)) < 8
 
 
+FLOOR = (116, 118, 117)
+
+
+def draw_player(image: np.ndarray, centre: tuple[int, int], ring: tuple[int, int, int]) -> None:
+    cv2.circle(image, centre, 9, (70, 80, 110), -1, cv2.LINE_AA)
+    cv2.circle(image, centre, 9, ring, 2, cv2.LINE_AA)
+
+
+def around(centre: tuple[int, int], radius: int = 11) -> Box:
+    x, y = centre
+    return (x - radius, y - radius, x + radius + 1, y + radius + 1)
+
+
+@pytest.mark.parametrize("ring", [(120, 175, 175), (150, 175, 135), (75, 75, 140)])
+def test_pale_ring_of_a_player_stays_when_a_card_is_behind_it(ring: tuple[int, int, int]) -> None:
+    before = buy_phase(np.full((1080, 1920, 3), (80, 82, 90), np.uint8))
+    draw_card(before, 60, 300)
+    cv2.rectangle(before, (120, 328), (420, 460), FLOOR, -1)
+    centre = (160, 318)
+    draw_player(before, centre, ring)
+    after = hide_names([before])[0]
+
+    assert is_same(before, after, around(centre))
+
+
+@pytest.mark.parametrize("ring", [(120, 200, 200), (170, 220, 90)])
+def test_player_on_the_minimap_stays_under_a_voice_row(ring: tuple[int, int, int]) -> None:
+    before = np.full((1080, 1920, 3), 150, np.uint8)
+    cv2.rectangle(before, (60, 100), (420, 460), FLOOR, -1)
+    draw_voice_label(before, 0)
+    name = draw_voice_label(before, 1)
+    centre = (180, 120)
+    draw_player(before, centre, ring)
+    after = hide_names([before])[0]
+
+    assert is_same(before, after, around(centre))
+    x0, y0, _, y1 = name
+    assert steps(before, (x0, y0, 150, y1)) > 12
+    assert steps(after, (x0, y0, 150, y1)) < 8
+
+
+def test_cross_of_a_dead_player_stays_under_a_voice_row() -> None:
+    before = np.full((1080, 1920, 3), 150, np.uint8)
+    cv2.rectangle(before, (60, 100), (420, 460), FLOOR, -1)
+    draw_voice_label(before, 0)
+    draw_voice_label(before, 1)
+    for a, b in (((174, 114), (186, 126)), ((174, 126), (186, 114))):
+        cv2.line(before, a, b, (220, 130, 30), 3, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_same(before, after, around((180, 120), 8))
+
+
+def test_wide_red_badge_does_not_bring_back_the_letters_beside_it() -> None:
+    before = np.full((1080, 1920, 3), 150, np.uint8)
+    cv2.rectangle(before, (60, 100), (420, 460), FLOOR, -1)
+    draw_voice_label(before, 0)
+    name = draw_voice_label(before, 1)
+    cv2.rectangle(before, (204, 111), (244, 129), (60, 30, 200), -1)
+    after = hide_names([before])[0]
+
+    assert steps(before, name) > 12
+    assert steps(after, (name[0], name[1], 190, name[3])) < 8
+
+
 def test_writing_of_the_scene_around_the_crosshair_is_not_a_card() -> None:
     before = buy_phase(np.full((1080, 1920, 3), (60, 60, 120), np.uint8))
     cv2.putText(before, "SAFELY", (960, 572), 0, 0.55, (120, 160, 130), 2, cv2.LINE_AA)
