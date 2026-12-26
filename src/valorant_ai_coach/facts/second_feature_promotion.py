@@ -478,7 +478,7 @@ class SecondFeaturePromoter:
         source = (bundle.get("source") or {}).get("source_sha256")
         if not source or records_sha256 != source:
             raise PromotionError("特徴量と共通タイムラインの元動画（SHA-256）が一致しません")
-        view = TimelineView(bundle)
+        view = result.view(bundle)
         by_second: dict[int, Observation] = {}
         self._ammo_by_second: dict[int, tuple[int, int | None]] = {}
         used_frames: set[str] = set()

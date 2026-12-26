@@ -30,7 +30,7 @@ import json
 import math
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
 from statistics import median
@@ -44,6 +44,8 @@ from valorant_ai_coach.resources import resource_path
 VERSION = "timeline_formal_promotion_v1"
 FORMAL_QUALIFICATION = "promoted_from_shared_timeline"
 EVENT_ID_PREFIX = "tl-"
+ROUND_CLOCK_BASIS = "round_clock_counts_down_from_combat_start"
+POST_ROUND_CLOCK_BASIS = "post_round_clock_counts_down_from_round_end"
 _OBSERVED = "OBSERVED"
 _ROUND_BREAKS = frozenset({"ENDED", "INTERMISSION"})
 # Snapshot fields whose source confidence makes the package-level hud_confidence.
@@ -65,6 +67,12 @@ _EVENT_PRODUCERS: Mapping[str, Producer] = {
 
 # How far before the Round window the last credits reading before a purchase may lie.
 CREDITS_LOOKBACK_SEC = 10
+# The purchase phase counts down from at most 45 s, so a longer reading on the Round
+# clock can only be the combat phase.
+PURCHASE_CLOCK_MAX_SEC = 45
+# A decided Round is followed by seven seconds of its own countdown: the first second
+# shows 6.
+POST_ROUND_CLOCK_SEC = 7
 
 
 class PromotionError(ValueError):
@@ -81,9 +89,14 @@ class PromotionPolicy:
     boundary_state_lookup_sec: int
     competing_candidate_merge_sec: float
     no_buy_after_start_sec: int
+    start_clock_min_readings: int
+    start_clock_max_disagreement_sec: int
     max_buy_lookback_sec: int
     max_end_search_after_segment_sec: int
     max_ended_tail_sec: int
+    end_clock_min_readings: int
+    end_clock_max_disagreement_sec: int
+    max_buy_after_end_sec: int
     boundary_confidence: float
     death_max_prior_self_gap_sec: int
     death_corroboration_window_sec: int
@@ -113,9 +126,14 @@ class PromotionPolicy:
             boundary_state_lookup_sec=int(boundary["boundary_state_lookup_sec"]),
             competing_candidate_merge_sec=float(boundary["competing_candidate_merge_sec"]),
             no_buy_after_start_sec=int(boundary["no_buy_after_start_sec"]),
+            start_clock_min_readings=int(boundary["start_clock_min_readings"]),
+            start_clock_max_disagreement_sec=int(boundary["start_clock_max_disagreement_sec"]),
             max_buy_lookback_sec=int(boundary["max_buy_lookback_sec"]),
             max_end_search_after_segment_sec=int(boundary["max_end_search_after_segment_sec"]),
             max_ended_tail_sec=int(boundary["max_ended_tail_sec"]),
+            end_clock_min_readings=int(boundary["end_clock_min_readings"]),
+            end_clock_max_disagreement_sec=int(boundary["end_clock_max_disagreement_sec"]),
+            max_buy_after_end_sec=int(boundary["max_buy_after_end_sec"]),
             boundary_confidence=float(boundary["confidence"]),
             death_max_prior_self_gap_sec=int(death["max_prior_self_gap_sec"]),
             death_corroboration_window_sec=int(death["corroboration_window_sec"]),
@@ -305,6 +323,12 @@ class TimelineView:
     def row(self, index: int) -> SecondView | None:
         return self.seconds[index] if 0 <= index < len(self.seconds) else None
 
+    def confirm_alive(self, seconds: Iterable[int]) -> None:
+        """Read these seconds as observed ALIVE (``RoundPromotion.returned_alive``)."""
+        for index in seconds:
+            self.seconds[index] = replace(
+                self.seconds[index], life_value="ALIVE", life_status=_OBSERVED)
+
 
 def timeline_view_from_replay(replay: Mapping[str, Any]) -> dict[str, Any]:
     """Project a replay export (``events_and_states``) into the bundle shape.
@@ -435,6 +459,8 @@ class RoundPromotion:
     round_meta: dict[str, Any] = field(default_factory=dict)
     abstentions: Counter[str] = field(default_factory=Counter)
     rejected: Counter[str] = field(default_factory=Counter)
+    # Own-view seconds the confirmed Round start shows to be alive.
+    returned_alive: tuple[int, ...] = ()
 
     @property
     def confirmed(self) -> bool:
@@ -445,6 +471,13 @@ class RoundPromotion:
 class PromotionResult:
     rounds: tuple[RoundPromotion, ...]
     policy: PromotionPolicy
+
+    def view(self, bundle: Mapping[str, Any]) -> TimelineView:
+        """The bundle's seconds as the promoted Rounds explain them."""
+        view = TimelineView(bundle)
+        for item in self.rounds:
+            view.confirm_alive(item.returned_alive)
+        return view
 
     def report(self) -> dict[str, Any]:
         kinds: Counter[str] = Counter()
@@ -474,6 +507,7 @@ class PromotionResult:
             ).items())),
             "abstentions": dict(sorted(abstentions.items())),
             "rejected_candidates": dict(sorted(rejected.items())),
+            "returned_alive_seconds": sum(len(r.returned_alive) for r in self.rounds),
             "rounds": [
                 {
                     "round_no": r.round_no,
@@ -561,6 +595,7 @@ class TimelinePromoter:
             if item.confirmed:
                 assert item.window is not None and item.start is not None and item.end is not None
                 previous_end = item.window[1]
+                self._confirm_return(view, item)
                 self._emit_boundaries(item)
                 self._promote_buy_phase(view, item)
                 self._promote_deaths(view, item)
@@ -638,6 +673,83 @@ class TimelinePromoter:
     def _promote_start(
         self, view: TimelineView, item: RoundPromotion, seg_end: int, previous_end: int,
     ) -> PromotedBoundary | None:
+        """The start from the observed phases, checked and completed by the Round clock.
+
+        The purchase banner often stays unread (Round 12, match point and overtime show
+        another one), so the phases alone leave whole Rounds unconfirmed although the
+        clock on the screen counts down from 1:40 the whole time.
+        """
+        by_phase = self._start_from_phases(view, item, seg_end, previous_end)
+        by_clock = self._start_from_clock(view, item, seg_end, previous_end)
+        if by_clock is not None and (
+            by_phase is None
+            or abs(by_phase.time_sec - by_clock.time_sec)
+            > self.policy.start_clock_max_disagreement_sec
+        ):
+            return by_clock
+        if by_phase is None:
+            item.abstentions["round_start_no_admitted_candidate"] += 1
+        return by_phase
+
+    def _start_from_clock(
+        self, view: TimelineView, item: RoundPromotion, seg_end: int, previous_end: int,
+    ) -> PromotedBoundary | None:
+        """The second from which the combat clock has been counting down from 1:40.
+
+        Every reading above the purchase maximum names the second of 1:40. Enough
+        readings must name the same one (integer display: one second either way), no
+        other second may be named as often, and no row may contradict it.
+        """
+        label = "round_start_clock"
+        limit = int(self.knowledge.rule("round_time_limit_sec"))
+        named: dict[int, list[SecondView]] = {}
+        for row in view.seconds[max(0, previous_end):max(0, seg_end)]:
+            reading = round_clock(row)
+            if reading is not None and PURCHASE_CLOCK_MAX_SEC < reading <= limit:
+                named.setdefault(row.index + reading - limit, []).append(row)
+
+        def support(second: int) -> list[SecondView]:
+            return [r for s in (second - 1, second, second + 1) for r in named.get(s, [])]
+
+        minimum = self.policy.start_clock_min_readings
+        strong = [s for s in named if len(support(s)) >= minimum]
+        if not strong:
+            return None
+        zero = max(strong, key=lambda s: (len(named[s]), len(support(s)), -s))
+        if any(abs(s - zero) > 2 for s in strong):
+            item.rejected[f"{label}_competing_readings"] += 1
+            return None
+        rows = support(zero)
+        if zero < previous_end or {r.round_no for r in rows} - {None, item.round_no}:
+            item.rejected[f"{label}_round_number_mismatch"] += 1
+            return None
+        last = max(r.index for r in rows)
+        lookup = self.policy.boundary_state_lookup_sec
+        if any(
+            row.round_status == _OBSERVED and (
+                row.round_value != "ACTIVE" if row.index > zero + 1
+                else row.round_value == "ACTIVE" and row.index < zero - 1
+            )
+            for row in view.seconds[max(previous_end, zero - lookup):last + 1]
+        ):
+            item.rejected[f"{label}_phase_contradicted"] += 1
+            return None
+        return PromotedBoundary(
+            kind="round_start",
+            # 1:40 is on screen during ``zero``; the first whole second of combat follows.
+            time_sec=zero + 1,
+            bracket=(float(max(0, zero - 1)), float(zero + 1)),
+            candidate_id=None,
+            basis=ROUND_CLOCK_BASIS,
+            evidence_refs=tuple(dict.fromkeys(
+                ref for row in sorted(rows, key=lambda r: r.index)[:minimum]
+                for ref in row.evidence_refs
+            )),
+        )
+
+    def _start_from_phases(
+        self, view: TimelineView, item: RoundPromotion, seg_end: int, previous_end: int,
+    ) -> PromotedBoundary | None:
         label = "round_start"
         candidates = self._transition_candidates(
             view, label, item.round_no, previous_end, seg_end - 1
@@ -696,8 +808,6 @@ class TimelinePromoter:
                 )
         chosen = self._select_candidate(admitted, item, label)
         if chosen is None:
-            if not admitted:
-                item.abstentions[f"{label}_no_admitted_candidate"] += 1
             return None
         return PromotedBoundary(
             kind=label,
@@ -709,6 +819,101 @@ class TimelinePromoter:
         )
 
     def _promote_end(
+        self, view: TimelineView, item: RoundPromotion, seg_start: int, seg_end: int,
+        next_start: int,
+    ) -> PromotedBoundary | None:
+        """The end from the observed phases, checked and completed by the post-Round clock."""
+        by_phase = self._end_from_phases(view, item, seg_start, seg_end, next_start)
+        by_clock = self._end_from_clock(view, item, next_start)
+        if by_clock is not None and (
+            by_phase is None
+            or abs(by_phase.time_sec - by_clock.time_sec)
+            > self.policy.end_clock_max_disagreement_sec
+        ):
+            return by_clock
+        if by_phase is None:
+            item.abstentions["round_end_no_admitted_candidate"] += 1
+        return by_phase
+
+    def _end_from_clock(
+        self, view: TimelineView, item: RoundPromotion, next_start: int
+    ) -> PromotedBoundary | None:
+        """The second in which the clock left the combat countdown for the post-Round one.
+
+        The combat clock of a promoted start names every later value, so a reading of
+        seven seconds or less that is not that value belongs to the decided Round. The
+        last seconds of a purchase phase also read that low, but there the same
+        countdown was already visible above seven.
+        """
+        if item.start is None:
+            return None
+        label = "round_end_clock"
+        limit = int(self.knowledge.rule("round_time_limit_sec"))
+        combat_zero = item.start.time_sec - 1 + limit
+        high = min(
+            next_start, len(view),
+            item.start.time_sec + self.max_round_duration_sec
+            + math.ceil(self.policy.max_end_bracket_sec) + POST_ROUND_CLOCK_SEC,
+        )
+        named: dict[int, list[SecondView]] = {}
+        purchase: set[int] = set()
+        combat_until = item.start.time_sec
+        for row in view.seconds[item.start.time_sec:high]:
+            reading = round_clock(row)
+            if reading is None:
+                continue
+            zero = row.index + reading
+            if abs(zero - combat_zero) <= 2:
+                combat_until = row.index
+            elif reading < POST_ROUND_CLOCK_SEC:
+                named.setdefault(zero, []).append(row)
+            elif reading <= PURCHASE_CLOCK_MAX_SEC:
+                purchase.add(zero)
+        for zero in sorted(named):
+            rows = [r for s in (zero - 1, zero, zero + 1) for r in named.get(s, [])]
+            if purchase & {zero - 1, zero, zero + 1}:
+                continue
+            # One reading is enough where the combat clock was still read just before it.
+            if (
+                len(rows) >= self.policy.end_clock_min_readings
+                or 0 < rows[0].index - combat_until <= self.policy.boundary_state_lookup_sec
+            ):
+                break
+        else:
+            return None
+        # The most frequent of the agreeing seconds; the countdown stands still for a
+        # moment when the match itself ends, so the first reading bounds the end as well.
+        zero = max((zero - 1, zero, zero + 1), key=lambda s: (len(named.get(s, [])), -s))
+        second = min(zero - POST_ROUND_CLOCK_SEC + 1, min(r.index for r in rows))
+        if combat_until > second or second <= item.start.time_sec:
+            item.rejected[f"{label}_combat_clock_after_end"] += 1
+            return None
+        if any(
+            row.round_no not in {None, item.round_no}
+            or row.round_value == "BUY" and row.round_status == _OBSERVED
+            for row in view.seconds[item.start.time_sec + 1:second]
+        ):
+            item.rejected[f"{label}_other_round_before_end"] += 1
+            return None
+        return PromotedBoundary(
+            kind="round_end",
+            time_sec=second,
+            bracket=(float(second - 1), float(second)),
+            candidate_id=None,
+            basis=POST_ROUND_CLOCK_BASIS,
+            evidence_refs=tuple(dict.fromkeys(
+                ref for row in sorted(rows, key=lambda r: r.index) for ref in row.evidence_refs
+            )),
+        )
+
+    def _purchase_follows(self, view: TimelineView, second: int) -> SecondView | None:
+        """The BUY row that is the first resolved phase after ``second``, if it is one."""
+        for row in view.seconds[second:second + self.policy.max_buy_after_end_sec + 1]:
+            if row.round_value != "UNKNOWN":
+                return row if row.round_value == "BUY" else None
+        return None
+
+    def _end_from_phases(
         self, view: TimelineView, item: RoundPromotion, seg_start: int, seg_end: int,
         next_start: int,
     ) -> PromotedBoundary | None:
@@ -734,10 +939,10 @@ class TimelinePromoter:
                 item.rejected[f"{label}_not_to_ended"] += 1
                 continue
             ended = self._state_near(view, candidate.upper_second, "round", "ENDED", +1)
-            if ended is None:
+            if ended is None and self._purchase_follows(view, candidate.upper_second) is None:
                 item.rejected[f"{label}_phase_not_corroborated"] += 1
                 continue
-            if ended.round_no not in {None, item.round_no}:
+            if ended is not None and ended.round_no not in {None, item.round_no}:
                 item.rejected[f"{label}_round_number_mismatch"] += 1
                 continue
             if self._other_round_in_gap(view, item.round_no, seg_end, candidate.lower_second):
@@ -772,8 +977,6 @@ class TimelinePromoter:
                 )
         chosen = self._select_candidate(admitted, item, label)
         if chosen is None:
-            if not admitted:
-                item.abstentions[f"{label}_no_admitted_candidate"] += 1
             return None
         return PromotedBoundary(
             kind=label,
@@ -862,6 +1065,12 @@ class TimelinePromoter:
                 break
             end += 1
         start = min(start, item.segment[0])
+        if (
+            item.end.basis == POST_ROUND_CLOCK_BASIS
+            and item.segment[1] - item.end.time_sec <= POST_ROUND_CLOCK_SEC
+        ):
+            # The post-Round countdown itself is still read as this Round.
+            end = max(end, item.segment[1])
         if end < item.segment[1]:
             item.abstentions["segment_extends_past_round_end"] += 1
             return None
@@ -869,6 +1078,37 @@ class TimelinePromoter:
             item.abstentions["window_conflict"] += 1
             return None
         return start, end
+
+    @staticmethod
+    def _confirm_return(view: TimelineView, item: RoundPromotion) -> None:
+        """Every player is alive when a Round starts, so a confirmed start explains an own
+        view with health whose return after an earlier death was not seen (ALIVE, only
+        INFERRED). It holds from the own view that leads into the start until the recorder
+        is first observed dead or spectating; a later return in the same Round would be a
+        revive and stays open. Own-view seconds between two such seconds are alive too:
+        an unread life, or a DEAD that is only inferred, there is a misreading."""
+        assert item.window is not None and item.start is not None
+
+        def gone(row: SecondView) -> bool:
+            return (
+                row.life_status == _OBSERVED and row.life_value in {"DEAD", "DOWNED"}
+                or row.camera_status == _OBSERVED and row.camera_value == "SPECTATOR"
+            )
+
+        start, (low, high) = item.start.time_sec, item.window
+        first = next((r.index + 1 for r in reversed(view.seconds[low:start]) if gone(r)), low)
+        last = next((r.index for r in view.seconds[start:high] if gone(r)), high)
+        own = [
+            row for row in view.seconds[first:last]
+            if (row.camera_value, row.camera_status) == ("SELF", _OBSERVED)
+        ]
+        alive = [row.index for row in own if row.life_value == "ALIVE"]
+        item.returned_alive = tuple(
+            row.index for row in own
+            if alive and alive[0] <= row.index <= alive[-1]
+            and (row.life_value, row.life_status) != ("ALIVE", _OBSERVED)
+        )
+        view.confirm_alive(item.returned_alive)
 
     def _emit_boundaries(self, item: RoundPromotion) -> None:
         assert item.start is not None and item.end is not None
@@ -897,6 +1137,21 @@ class TimelinePromoter:
             row for row in view.seconds[item.window[0]:item.start.time_sec]
             if row.round_value == "BUY" and row.round_status == _OBSERVED
         ]
+        rule = "shared_timeline_observed_buy_phase_before_round_start"
+        if len(rows) < self.policy.buy_min_observed_seconds:
+            # The purchase banner reads differently in Round 12, at match point and in
+            # overtime. The purchase clock counts down to the same start.
+            zero = item.start.time_sec - 1
+            rows = [
+                row for row in view.seconds[item.window[0]:item.start.time_sec]
+                if row in rows or (
+                    (reading := round_clock(row)) is not None
+                    and 0 < reading <= PURCHASE_CLOCK_MAX_SEC
+                    and abs(row.index + reading - zero)
+                    <= self.policy.start_clock_max_disagreement_sec
+                )
+            ]
+            rule = "purchase_clock_counts_down_to_round_start"
         if len(rows) < self.policy.buy_min_observed_seconds:
             item.abstentions["buy_phase_insufficient_observed_seconds"] += 1
             return
@@ -920,7 +1175,7 @@ class TimelinePromoter:
                     # The shown credits fell inside [from_sec, to_sec]: something was
                     # bought there, so the shop was open.
                     "purchase_intervals": purchases,
-                    "promotion_rule": "shared_timeline_observed_buy_phase_before_round_start",
+                    "promotion_rule": rule,
                 },
                 evidence_refs=tuple(dict.fromkeys(r for row in rows for r in row.evidence_refs)),
             )
@@ -1309,6 +1564,16 @@ def _clock_seconds(value: Any) -> int | None:
     return 60 * minute + second
 
 
+def round_clock(row: SecondView) -> int | None:
+    """The one Round-clock value (seconds) this second reads, or ``None``."""
+    values = {
+        c["value"] if isinstance(c.get("value"), int) and not isinstance(c["value"], bool)
+        else _clock_seconds(c.get("value"))
+        for c in row.hud.get("timer", [])
+    } - {None}
+    return values.pop() if len(values) == 1 else None
+
+
 def observation_quality(view: TimelineView, window: tuple[int, int],
                         snapshots: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Package-level quality for a confirmed Round, measured from the timeline.
@@ -1366,7 +1631,8 @@ def verify_promotion(
 
     * ``round_start``: the HUD round timer read within 5 s after the promoted start
       must still show at least 1:35 (the combat timer starts at 1:40). All readings
-      below 1:30 is a false start; no reading is ``undetermined``.
+      below 1:30 is a false start; no reading is ``undetermined``. A start taken from
+      that clock itself cannot be checked against it and is counted as ``from_clock``.
     * ``round_end``: no observed ACTIVE second reading this Round's number may
       follow the promoted end inside the Round window.
     * ``round_result``: the next Round's consensus HUD score (from its own seconds)
@@ -1378,7 +1644,7 @@ def verify_promotion(
     abstained Rounds. These are consistency checks against other readers of the
     same recording, not an independent qualification.
     """
-    view = TimelineView(bundle)
+    view = result.view(bundle)
     counts: dict[str, Counter[str]] = {
         kind: Counter() for kind in ("round_start", "round_end", "round_result", "player_death")
     }
@@ -1406,7 +1672,9 @@ def verify_promotion(
             for value in readings(row, "timer")
             if (seconds := _clock_seconds(value)) is not None
         ]
-        if not timers:
+        if item.start.basis == ROUND_CLOCK_BASIS:
+            counts["round_start"]["from_clock"] += 1
+        elif not timers:
             counts["round_start"]["undetermined"] += 1
         elif max(timers) >= 95:
             counts["round_start"]["correct"] += 1
