@@ -1538,3 +1538,26 @@ def test_a_feed_read_without_the_local_players_frame_stops_the_evaluation(tmp_pa
     reread = tmp_path / "feed.jsonl"
     reread.write_text(json.dumps({**row, "feed_reader": "kill_feed_v3"}), encoding="utf-8")
     run(output=tmp_path / "out", feed_path=reread, **arguments)
+
+
+@pytest.mark.parametrize(
+    ("entry", "actor"),
+    [("none", "ally"), ("itself", "unknown"), ("one read", "ally"), ("misread", "ally")],
+)
+def test_an_enemy_who_falls_by_their_own_doing_is_no_teammates_kill(entry, actor):
+    def bar(second: int) -> tuple[int, int]:
+        if second < 46:
+            return (5, 5)
+        return (4, 5) if second < 58 else (4, 4) if second < 66 else (5, 5)
+
+    # Both ends enemy without a weapon: a failed self-revive, the spike, a fall.
+    itself = FeedKill("enemy", "enemy", "Clove", False, False)
+    misread = FeedKill("enemy", "enemy", "Clove", False, False, weapon_px=95)
+    feeds = {"none": {}, "itself": {58: itself, 59: itself, 60: itself}, "one read": {58: itself},
+             "misread": {58: itself, 59: itself, 60: misread}}[entry]
+    feature_records = records(140, bar)
+    for second, kill in feeds.items():
+        feature_records[second] = observation(second, bar=(4, 4), feed=(kill,))
+    result, _ = augment(two_rounds_bundle(), feature_records)
+    [kill] = [e for e in result.rounds[0].events if e["type"] == "kill"]
+    assert (kill["time_sec"], kill["actor"]) == (58.0, actor)

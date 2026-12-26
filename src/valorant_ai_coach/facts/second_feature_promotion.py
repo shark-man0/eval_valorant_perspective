@@ -1268,8 +1268,10 @@ class SecondFeaturePromoter:
                 # local player's frame, and no framed killer entry near the drop that
                 # belongs to no elimination yet.
                 actor, attribution = "ally", "teammate_unframed"
-            elif team == "enemy" and mark is None and self._spectating_since_death(
-                view, deaths, low, high
+            elif (
+                team == "enemy" and mark is None
+                and self._spectating_since_death(view, deaths, low, high)
+                and not self._own_doing(by_second, low, high)
             ):
                 actor, attribution = "ally", "recorder_dead"
             attributes: dict[str, Any] = {
@@ -1468,6 +1470,22 @@ class SecondFeaturePromoter:
             row is not None
             and (row.camera_value, row.camera_status) == ("SPECTATOR", _OBSERVED)
             for row in (view.row(second) for second in range(low, high + 1))
+        )
+
+    @staticmethod
+    def _own_doing(by_second: Mapping[int, Observation], low: int, high: int) -> bool:
+        """The feed shows an enemy who died by their own doing: an entry with an enemy at
+        both ends and no weapon appears near the drop, in two reads. Next to a weapon the
+        same colors are a misread killer end."""
+        reads = [
+            [kill.weapon_px for kill in obs.feed
+             if kill.killer_team == kill.victim_team == "enemy"]
+            for second in range(low - 2, high + 4)
+            if (obs := by_second.get(second)) is not None and obs.feed is not None
+        ]
+        return not any(px is not None for read in reads for px in read) and any(
+            len(before) < min(len(first), len(second))
+            for before, first, second in zip(reads, reads[1:], reads[2:], strict=False)
         )
 
     def _recorder_live(self, view: TimelineView, low: int, high: int) -> bool:
