@@ -415,7 +415,7 @@
   },
   "side": {
    "development": "development",
-   "producer": "spike header in the recorder's own weapon inventory (two sightings or one clear) and spike detonation wins mark rounds; the round ordinal comes from the shared timeline or the top-bar score, and the regulation half structure (game knowledge) gives the other regulation rounds (this change)",
+   "producer": "spike header in the recorder's own weapon inventory (two sightings or one clear) and spike detonation wins mark rounds; the round ordinal comes from the shared timeline or the top-bar score, and the regulation half structure (game knowledge) gives the other regulation rounds, and overtime alternates from the first-half side; the formal path also reads the own spawn's name in the purchase phase",
    "formal": "default",
    "formal_producer": "facts/builder.py (formal state_snapshot from facts/second_feature_promotion.py)"
   },
@@ -486,9 +486,8 @@
   "zone_id": {
    "development": "development",
    "producer": "Reviewed canonical Map positions; corroborated, confirmed own-live combat, exact native pixels; qualified=false review, independent qualification=0",
-   "formal": "option",
-   "formal_producer": "facts/formal_map_position.py",
-   "formal_option": "--formal-map-positions"
+   "formal": "default",
+   "formal_producer": "facts/location_label_promotion.py (region name printed above the minimap); facts/formal_map_position.py with --formal-map-positions"
   }
  }
 }
