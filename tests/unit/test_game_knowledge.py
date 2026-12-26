@@ -426,6 +426,27 @@ def test_kill_feed_own_revival_and_own_death_are_not_own_kills() -> None:
         (False, False), (False, True), (True, False)]
 
 
+def test_kill_feed_weapon_is_no_portrait_revival_mark_or_unfinished_entry() -> None:
+    from valorant_ai_coach.knowledge.kill_feed import KillFeedReader
+
+    white = (240, 240, 240)
+    rows = [("ally", "enemy", None), ("enemy", "enemy", None), ("ally", "ally", None),
+            ("enemy", "ally", None)]
+    feed = _solid_feed((40, 40, 40), rows)
+    for top in (11, 51, 90, 129):
+        feed[top + 10:top + 33, 172:198] = white  # a portrait's collar, to the lower edge
+    feed[16:36, 225:253] = white  # a pistol
+    feed[97:115, 282:304] = white  # the mark in the ring of a revival
+    feed[90:123, 312:372] = white  # its pale half on a bright wall
+    feed[134:154, 210:238] = white
+    feed[129:162, 250:460] = feed[130, 250]  # still drawn: a bar in the killer's colour
+    entries = KillFeedReader().read_or_none(feed)
+    assert entries is not None
+    assert [(e.killer_team, e.victim_team, e.weapon_width) for e in entries] == [
+        ("ally", "enemy", 28), ("enemy", "enemy", None), ("ally", "ally", None),
+        ("enemy", "ally", None)]
+
+
 def test_kill_feed_reads_consecutive_kills_of_the_local_player_by_the_frame_end() -> None:
     from valorant_ai_coach.knowledge.kill_feed import KillFeedReader
 

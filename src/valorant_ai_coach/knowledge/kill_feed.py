@@ -87,6 +87,7 @@ WEAPON_REACH = 200  # columns before the first opaque one that hold the weapon i
 # are separate shapes.
 WEAPON_MIN_HEIGHT = 7
 WEAPON_MIN_WIDTH = 20
+REVIVAL_MARK_WIDTH = 24  # the mark in the ring of a revival, whose ends are one team's
 VICTIM_PORTRAIT_WIDTH = 55
 KILLER_PORTRAIT_WIDTH = 50
 # The frame's end left of the killer portrait: frame colour over the whole height of
@@ -132,9 +133,10 @@ def _frame_colour(hsv: NDArray[np.uint8], victim_end: bool = False) -> NDArray[n
 
 
 def _weapon_width(hsv: NDArray[np.uint8], top: int, bottom: int, x0: int, x1: int,
-                  ) -> int | None:
+                  one_team: bool = False) -> int | None:
     """Width of the band's weapon icon: its widest white silhouette between the
-    killer portrait (left end) and the victim portrait (right end)."""
+    killer portrait (left end) and the victim portrait (right end). With one team at
+    both ends the entry may be a revival, whose ring and mark are no weapon."""
     centre = (top + bottom) // 2
     y0, y1 = max(0, centre - 15), min(hsv.shape[0], centre + 15)
     band = hsv[y0:y1]
@@ -143,8 +145,13 @@ def _weapon_width(hsv: NDArray[np.uint8], top: int, bottom: int, x0: int, x1: in
     widths = [
         int(stats[i, cv2.CC_STAT_WIDTH]) for i in range(1, count)
         if stats[i, cv2.CC_STAT_HEIGHT] >= WEAPON_MIN_HEIGHT
-        # A portrait's hair or mask runs to the entry's edge.
-        and (stats[i, cv2.CC_STAT_TOP] > 0 or stats[i, cv2.CC_STAT_WIDTH] > VICTIM_PORTRAIT_WIDTH)
+        # A portrait's hair, mask or collar runs to the entry's edge.
+        and (stats[i, cv2.CC_STAT_WIDTH] > VICTIM_PORTRAIT_WIDTH or not (
+            stats[i, cv2.CC_STAT_TOP] <= 0
+            or stats[i, cv2.CC_STAT_TOP] + stats[i, cv2.CC_STAT_HEIGHT] >= len(band) - 1))
+        # The pale half of a revival runs from edge to edge.
+        and not (one_team and (stats[i, cv2.CC_STAT_WIDTH] <= REVIVAL_MARK_WIDTH
+                               or stats[i, cv2.CC_STAT_HEIGHT] >= len(band)))
         and stats[i, cv2.CC_STAT_LEFT] >= x0 + KILLER_PORTRAIT_WIDTH
         and stats[i, cv2.CC_STAT_LEFT] + stats[i, cv2.CC_STAT_WIDTH] < x1 - VICTIM_PORTRAIT_WIDTH
     ]
@@ -196,12 +203,12 @@ def _hue_team(area: NDArray[np.uint8]) -> str | None:
     return team if shares[team] >= MIN_COLOURED else None
 
 
-def _solid_list(hsv: NDArray[np.uint8]) -> list[tuple[int, int, int, str, str]] | None:
+def _solid_list(hsv: NDArray[np.uint8]) -> list[tuple[int, int, int, str, str, bool]] | None:
     """Entries by the opaque colour of their killer half: (top, bottom, first
-    killer column, killer team, victim team). None unless every row down to the end of
-    the list is certain."""
+    killer column, killer team, victim team, still drawn). None unless every row down to
+    the end of the list is certain."""
     masks = dict(zip(("ally", "enemy"), _solid_masks(hsv), strict=True))
-    listed: list[tuple[int, int, int, str, str]] = []
+    listed: list[tuple[int, int, int, str, str, bool]] = []
     ended = False
     for top in SOLID_ROW_TOPS:
         bottom = top + SOLID_ROW_HEIGHT
@@ -223,7 +230,7 @@ def _solid_list(hsv: NDArray[np.uint8]) -> list[tuple[int, int, int, str, str]] 
         if ended:
             return None  # a row above this one was not read
         killer_team = min(starts, key=lambda team: starts[team])
-        first = starts[killer_team]
+        first, drawing = starts[killer_team], False
         if len(starts) == 2:
             victim_team = max(starts, key=lambda team: starts[team])
         else:  # the victim half lets the background through: its hue only
@@ -242,7 +249,8 @@ def _solid_list(hsv: NDArray[np.uint8]) -> list[tuple[int, int, int, str, str]] 
                 # The entry is still drawn: one bar in the killer's colour. (A revival
                 # is opaque only near its middle.)
                 victim_team = "enemy" if killer_team == "ally" else "ally"
-        listed.append((top, bottom, first, killer_team, victim_team))
+                drawing = True
+        listed.append((top, bottom, first, killer_team, victim_team, drawing))
     return listed or None
 
 
@@ -389,10 +397,11 @@ class KillFeedReader:
         solid = _solid_list(hsv)
         teams: dict[int, tuple[int, str, str]] = {}
         opaque: dict[int, tuple[tuple[int, int], int]] = {}
+        unfinished = set()
         if solid is not None:
             bands = listed or []
             listed = []
-            for top, bottom, first, killer_side, victim_side in solid:
+            for top, bottom, first, killer_side, victim_side, drawing in solid:
                 # The wide range also gives where the band starts, unless the
                 # background joined it to something else.
                 band = next((b for b in bands if min(b[1], bottom) - max(b[0], top)
@@ -400,6 +409,8 @@ class KillFeedReader:
                 listed.append(band or (top, bottom))
                 teams[listed[-1][0]] = (-1 if band else first, killer_side, victim_side)
                 opaque[listed[-1][0]] = ((top, bottom), first)
+                if drawing:
+                    unfinished.add(listed[-1][0])
         if listed is None:
             return None
         entries = []
@@ -454,8 +465,10 @@ class KillFeedReader:
                     killer, killer_score = self._match(gray[y0:y1, max(0, x0 - 4):x0 + 80])
                     if killer_score < KILLER_MIN_SCORE:
                         killer = None
+            # The icon is drawn last: a bar over the entry still hides it.
+            weapon = None if top in unfinished else _weapon_width(
+                hsv, *row, weapon_from, x1, one_team=sides[0] == sides[1])
             entries.append(FeedEntry((top + bottom) // 2, killer_team, victim_team,
                                      killer, killer_score, victim, victim_score,
-                                     recorder_victim, recorder_killer,
-                                     _weapon_width(hsv, *row, weapon_from, x1)))
+                                     recorder_victim, recorder_killer, weapon))
         return entries
