@@ -1,8 +1,9 @@
-"""The magazine count on every frame around the first shots, decoded with FFmpeg.
+"""The magazine count on every frame around first shots and deaths, decoded with FFmpeg.
 
 The timeline reads one frame per second, so a shot is only known to lie between two
 readings. ``rules.engagement_motion.first_shot_frame`` places the first shot of a fight on
-its frame, from the count read on every frame of a few seconds.
+its frame, from the count read on every frame of a few seconds. Shots fired just before
+the recorder dies leave no lower reading at all; ``magazine_drops`` finds them there.
 
 ``scripts/knowledge/extract_engagement_motion.py`` writes these counts together with the
 camera motion through PyAV. The camera motion is not used by the formal promotion, and the
@@ -22,7 +23,11 @@ from typing import Any
 
 import numpy as np
 
-from valorant_ai_coach.rules.engagement_motion import MotionFrame
+from valorant_ai_coach.rules.engagement_motion import (
+    AFTER_DEATH_SEC,
+    BEFORE_DEATH_SEC,
+    MotionFrame,
+)
 from valorant_ai_coach.temporal.media_tools import track_decoder
 from valorant_ai_coach.video.native import decoded_source_ticks
 from valorant_ai_coach.video.service import _subprocess_environment
@@ -36,15 +41,19 @@ Window = tuple[float, float]
 BEFORE_SEC, AFTER_SEC = 0.6, 1.1
 
 
-def first_shot_windows(packages: Iterable[Mapping[str, Any]]) -> list[Window]:
-    """The seconds to read for the first shots in the Round Packages, without overlaps."""
+def fight_windows(packages: Iterable[Mapping[str, Any]]) -> list[Window]:
+    """The seconds to read for the first shots and the recorder's deaths in the Round
+    Packages, without overlaps."""
+    wanted: list[Window] = []
+    for event in (event for package in packages for event in package["events"]):
+        if event["type"] == "shot" and event["attributes"].get("first_shot"):
+            start, end = event["attributes"]["reading_interval_sec"]
+            wanted.append((max(0.0, start - BEFORE_SEC), end + AFTER_SEC))
+        elif event["type"] == "player_death":
+            when = float(event["time_sec"])
+            wanted.append((max(0.0, when - BEFORE_DEATH_SEC), when + AFTER_DEATH_SEC))
     windows: list[Window] = []
-    for start, end in sorted(
-        event["attributes"]["reading_interval_sec"]
-        for package in packages for event in package["events"]
-        if event["type"] == "shot" and event["attributes"].get("first_shot")
-    ):
-        start, end = max(0.0, start - BEFORE_SEC), end + AFTER_SEC
+    for start, end in sorted(wanted):
         if windows and start <= windows[-1][1]:
             windows[-1] = (windows[-1][0], max(windows[-1][1], end))
         else:
@@ -87,7 +96,7 @@ def _read_window(video: Path, window: Window, time_base: Fraction, ffmpeg: str,
     images = np.frombuffer(data, np.uint8).reshape(len(ticks), height, width)
     return [
         MotionFrame(round(float(tick * time_base), 4), 0, 0, None, None, None, None,
-                    reader.read(image).value)
+                    reader.read(image).value, reader.read_reserve(image).value)
         for tick, image in zip(ticks, images, strict=True)
     ]
 

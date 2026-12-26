@@ -43,7 +43,7 @@ import json
 import math
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -52,7 +52,15 @@ from valorant_ai_coach.knowledge import GameKnowledge, load_game_knowledge
 from valorant_ai_coach.knowledge.label_reader import printed_regions
 from valorant_ai_coach.resources import resource_path
 from valorant_ai_coach.rules.development_readiness import FEED_REPEAT_SEC, FeedKill, Observation
-from valorant_ai_coach.rules.engagement_motion import MotionFrame, first_shot_frame
+from valorant_ai_coach.rules.engagement_motion import (
+    AFTER_DEATH_SEC,
+    BEFORE_DEATH_SEC,
+    MagazineDrop,
+    MotionFrame,
+    between,
+    first_shot_frame,
+    magazine_drops,
+)
 from valorant_ai_coach.rules.second_series import (
     MAX_READ_GAP_SEC,
     AmmoEvent,
@@ -1714,6 +1722,7 @@ class SecondFeaturePromoter:
             own = self._own_live(row) and not (
                 obs is not None and obs.hud_present and obs.viewed_agent is not None
                 and agent is not None and obs.viewed_agent != agent
+                and obs.viewed_score >= self.policy.agent_min_score  # else read from no icon
             )
             if not own and self._own_inferred(row) and self._own_hud(obs, agent):
                 # The timeline only inferred this second from its neighbours; the
@@ -1872,7 +1881,80 @@ class SecondFeaturePromoter:
             shots += 1
             report.counts["shot_events"] += 1
             report.counts["first_shots"] += int(first)
+        own_seconds = {start + index for index, own in enumerate(owned) if own}
+        shots += self._shots_before_deaths(view, item, own_seconds, limits, report)
         stats["shot_events"] = shots
+
+    def _shots_before_deaths(
+        self, view: TimelineView, item: RoundPromotion, own_seconds: set[int],
+        limits: WeaponLimits, report: SecondFeatureReport,
+    ) -> int:
+        """Shots fired just before the recorder died, from the count on every frame.
+
+        The recorder's HUD goes with the death, so a count that fell after the last
+        reading of its second is never seen lower. ``magazine_drops`` reads it on the
+        frames around the death; rounds that a shot Event already holds are left out.
+        """
+        added = 0
+        for death in [e for e in item.events if e["type"] == "player_death"]:
+            died = float(death["time_sec"])
+            shots = [e for e in item.events if e["type"] == "shot"]
+            by_second: dict[int, list[MagazineDrop]] = {}
+            for drop in magazine_drops(
+                between(self._motion, died - BEFORE_DEATH_SEC, died + AFTER_DEATH_SEC),
+                own_seconds.__contains__, limits.max_fire_rate,
+            ):
+                missed = _missed_rounds(drop, shots)
+                if missed is not None and int(missed.sec) <= died:
+                    by_second.setdefault(int(missed.sec), []).append(missed)
+            for second, drops in sorted(by_second.items()):
+                fired = sum(d.before - d.after for d in drops)
+                report.counts["rounds_found_before_death"] += fired
+                same = next((e for e in shots if int(e["time_sec"]) == second), None)
+                if same is not None:
+                    attributes = same["attributes"]
+                    attributes["rounds_fired"] += fired
+                    attributes["magazine"] = [attributes["magazine"][0], drops[-1].after]
+                    attributes["rounds_before_death"] = fired
+                else:
+                    earlier = [float(e["time_sec"]) for e in item.events
+                               if e["type"] == "shot" and e["time_sec"] < second]
+                    first = not earlier or second - max(earlier) > self.policy.shot_pause_sec
+                    attributes = {
+                        "first_shot": first,
+                        "rounds_fired": fired,
+                        "magazine": [drops[0].before, drops[-1].after],
+                        "reading_interval_sec": [drops[0].previous_sec, drops[-1].sec],
+                        "producer": PRODUCER,
+                        "promotion_rule": "magazine_drop_on_frames_before_death",
+                        "ammo_sources": ["frames", "frames"],
+                        "feature_ammo_check": "frame_sourced",
+                        "evidence_provenance": {"ammo_source": "magazine_read_on_every_frame"},
+                    }
+                    if first:
+                        attributes["first_shot_frame_sec"] = round(drops[0].sec, 4)
+                    weapon = self._weapon_at(view.row(second)) \
+                        or self._weapon_at(view.row(second - 1))
+                    if weapon is not None:
+                        attributes["weapon"] = weapon
+                    item.events.append(TimelinePromoter._event(
+                        "shot", item.round_no, second, actor="player",
+                        confidence=self.policy.shot_confidence, attributes=attributes,
+                        evidence_refs=self._timeline_refs.get(second, ()),
+                    ))
+                    added += 1
+                    report.counts["shot_events"] += 1
+                    report.counts["shots_before_death"] += 1
+                    report.counts["first_shots"] += int(first)
+                    for later in shots:  # the fight started here, not at a later shot
+                        if later["attributes"]["first_shot"] and \
+                                0 < later["time_sec"] - second <= self.policy.shot_pause_sec:
+                            later["attributes"]["first_shot"] = False
+                            later["attributes"].pop("first_shot_frame_sec", None)
+                            report.counts["first_shots"] -= 1
+                if second == died:
+                    attributes["last_own_view_second"] = True
+        return added
 
     def _engagements(self, item: RoundPromotion, report: SecondFeatureReport) -> None:
         """An ``engagement_start`` at each promoted first shot (the first shot of the
@@ -2490,6 +2572,21 @@ class SecondFeaturePromoter:
             1 for e in item.events
             if e["type"] == "player_death" and "revived_at_sec" in e["attributes"]
         )
+
+
+def _missed_rounds(
+    drop: MagazineDrop, shots: Sequence[Mapping[str, Any]],
+) -> MagazineDrop | None:
+    """The part of a drop that no shot Event holds. The one-per-second readings of a shot
+    were taken up to a second after the seconds they are filed under."""
+    before = drop.before
+    for shot in shots:
+        attributes = shot["attributes"]
+        start, end = attributes["reading_interval_sec"]
+        high, low = attributes["magazine"]
+        if start <= drop.sec <= end + 1.0 and high >= before > low:
+            before = low
+    return replace(drop, before=before) if before > drop.after else None
 
 
 def _event_order(event: Mapping[str, Any]) -> tuple[float, float, int, int]:

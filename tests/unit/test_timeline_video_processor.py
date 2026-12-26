@@ -317,10 +317,10 @@ def test_the_worker_builds_packages_resumes_and_removes_large_files(tmp_path, mo
 
     def magazine(_video, windows, **_kwargs):
         calls.append("magazine")
-        (start, end), = windows
+        assert len(windows) == 2  # the first shot and the death
         return [MotionFrame(start + i / 60, 0, 0, None, None, None, None,
                             25 if start + i / 60 < 29.5 else 24)
-                for i in range(int((end - start) * 60))]
+                for start, end in windows for i in range(int((end - start) * 60))]
 
     monkeypatch.setattr(timeline_worker, "_check_stream", lambda *_: None)
     monkeypatch.setattr(independent_evaluation, "build_timeline", build)
