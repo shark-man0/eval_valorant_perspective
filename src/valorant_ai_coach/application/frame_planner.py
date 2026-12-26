@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from itertools import zip_longest
@@ -38,9 +37,10 @@ _CONTACT_SHOWN_SEC = 0.5
 _ENEMY_APPEARS_SEC = 0.6
 _APPEARS_SHOWN_SEC = 0.2
 # The timeline may know since when the enemy of the first shot was in view. That moment
-# is exact, and the crosshair waits this long before it.
+# is exact, and the crosshair is judged by where it waits about this long before it.
 _READ_APPEARS_SHOWN_SEC = 0.1
-_WAITS_BEFORE_ENEMY_SEC = 0.4
+_WAITS_BEFORE_ENEMY_SEC = 0.5
+_WAIT_SHOWN_SEC = 0.2
 # A shot this long after the last one opens another fight.
 _FIGHT_PAUSE_SEC = 3.0
 
@@ -117,12 +117,13 @@ class FramePlanner:
                         self._clamp(round(center + offset, 3), played_from, played_to)
                     )
         key = self._key_times(events, candidates, start, played_to)
-        contacts = self._before_contacts(events, candidates, played_from, played_to)
+        contacts, waits = self._before_contacts(events, candidates, played_from, played_to)
         appearing = self._enemy_appears(events, candidates, played_from, played_to)
         read = set(self._enemies_in_view(events).values()) & set(appearing)
 
         def fight_images(limit: int) -> list[float]:
             seen = self._unseen(fight_centers, key, limit, _FIGHT_SHOWN_SEC)
+            seen += self._unseen(waits, key + seen, limit - len(seen), _WAIT_SHOWN_SEC)
             seen += self._unseen(
                 contacts, key + seen, limit - len(seen), _CONTACT_SHOWN_SEC)
             seen += self._unseen(read, key + seen, limit - len(seen), _READ_APPEARS_SHOWN_SEC)
@@ -203,20 +204,25 @@ class FramePlanner:
     def _before_contacts(
         cls, events: Iterable[Mapping[str, Any]], candidates: Iterable[RuleCandidate],
         start: float, end: float,
-    ) -> list[float]:
-        """The moment before the first shot of every fight whose time is known."""
+    ) -> tuple[list[float], list[float]]:
+        """The moment before every fight whose time is known: about when the crosshair waits
+        for the enemy, or, where it was read when the enemy came into view, just when."""
         if not any("shot" in candidate.matched_event_types for candidate in candidates):
-            return []
+            return [], []
         enemies = cls._enemies_in_view(events)
-        moments = [
-            round(min(
-                _shot_time(event) - _BEFORE_CONTACT_SEC,
-                enemies.get(str(event.get("event_id")), math.inf) - _WAITS_BEFORE_ENEMY_SEC,
-            ), 3)
-            for event in cls._opening_shots(events)
-            if not (event.get("attributes") or {}).get("time_uncertain_sec")
-        ]
-        return [moment for moment in moments if start <= moment <= end]
+        contacts, waits = [], []
+        for event in cls._opening_shots(events):
+            if (event.get("attributes") or {}).get("time_uncertain_sec"):
+                continue
+            appears = enemies.get(str(event.get("event_id")))
+            if appears is None:
+                contacts.append(round(_shot_time(event) - _BEFORE_CONTACT_SEC, 3))
+            else:
+                waits.append(round(appears - _WAITS_BEFORE_ENEMY_SEC, 3))
+        return (
+            [moment for moment in contacts if start <= moment <= end],
+            [moment for moment in waits if start <= moment <= end],
+        )
 
     @classmethod
     def _enemy_appears(

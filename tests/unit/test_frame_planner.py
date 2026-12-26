@@ -140,8 +140,8 @@ def test_the_moment_the_enemy_was_seen_first_replaces_the_usual_one() -> None:
             assert any(abs(time - (second - 0.1)) <= 0.2 for time in times)
             continue
         assert any(abs(time - moment) <= 0.1 for time in times)
-        # And where the crosshair waited before that.
-        assert any(moment - 0.9 <= time <= moment - 0.1 for time in times)
+        # And where the crosshair waited about half a second before that.
+        assert any(abs(time - (moment - 0.5)) <= 0.2 for time in times)
 
 
 def test_a_shot_somewhere_in_a_gap_gets_images_at_both_ends() -> None:
