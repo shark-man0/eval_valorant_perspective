@@ -6,11 +6,14 @@ report the damage, and the minimap, HP, ammo and abilities.
 
 Hidden (positions are the game's at 1920x1080, scaled to the image):
 
-* the kill feed: everything between the two portraits except the weapon and its icons;
+* the kill feed: everything between the two portraits except the weapon and its icons; in an
+  entry that is almost gone, the weapon too;
 * the combat report: the killer's name and the names under the weapons;
 * the buy menu, the scoreboard and the page about an agent: the players' names;
 * the lower left: chat, voice, the spectated player's name;
 * the Discord overlay at its default place: voice members with their tags, and the notification;
+* behind the minimap, in the buy phase and with the scoreboard: the light green letters of
+  names on cards; the floor, lines and markers of the map stay;
 * any other line of small white text outside the game's own text, such as the names over
   teammates' heads;
 * in the buy phase and behind the scoreboard: faint and light green text, and the row of the
@@ -33,7 +36,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 # Part of the cache keys: change it whenever the hidden areas change.
-IMAGE_PRIVACY_VERSION = "names_hidden_v3"
+IMAGE_PRIVACY_VERSION = "names_hidden_v4"
 IMAGE_PRIVACY_NOTE = (
     "画像のプレイヤー名、チャット、通話の表示は、送る前に隠してある。無地の四角や帯は隠した跡で、"
     "ゲーム内の物や遮蔽物ではない。キルの表示では、両端の顔、色（緑は味方、赤は敵）、武器、"
