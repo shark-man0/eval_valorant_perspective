@@ -232,7 +232,9 @@ def test_side_from_spike_carrier_and_half_structure() -> None:
     assert resolved.side(0) == ("attack", "half_structure")
     assert resolved.side(3) == ("attack", "spike_carried")
     assert resolved.side(12) == ("defense", "half_structure")
-    assert resolved.side(24) is None  # overtime side order is not in the knowledge base
+    # Overtime starts on the first-half side and switches every round.
+    assert resolved.side(24) == ("attack", "overtime_alternation")
+    assert resolved.side(25) == ("defense", "overtime_alternation")
     second = infer_sides([15], rounds_per_half=12)
     assert second.first_half_side == "defense" and second.side(0) == ("defense", "half_structure")
     conflict = infer_sides([2, 14], rounds_per_half=12)
@@ -288,7 +290,7 @@ def test_side_facts_and_round_start_events() -> None:
     assert samples[0].facts["side"] == "attack" and samples[0].facts["spike_carried_by_player"]
     assert samples[3].facts["side"] == "defense"
     assert samples[3].facts["spike_carried_by_player"] is False
-    assert "side" not in samples[5].facts  # overtime ordinal, not observed
+    assert samples[5].facts["side"] == "attack"  # overtime starts on the first-half side
     assert "spike_carried_by_player" not in samples[1].facts  # attack, not seen carrying
 
 
