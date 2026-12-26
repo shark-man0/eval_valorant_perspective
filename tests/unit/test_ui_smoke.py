@@ -123,10 +123,17 @@ def test_timeline_analysis_is_chosen_in_settings_and_its_results_open_visibly(
         assert backend.get_settings().timeline_assets_path == str(assets)
         window._refresh_mode_label()
         assert window.mode_label.text() == '共通タイムライン（試験中）/ AI採点なし'
-        monkeypatch.setattr(backend, 'get_settings', lambda: replace(
-            store.load(), mock_ai=False, model_id='model-x'))
+        shown = replace(backend.get_settings(), mock_ai=False, model_id='model-x')
+        monkeypatch.setattr(backend, 'get_settings', lambda: shown)
         window._refresh_mode_label()
         assert window.mode_label.text() == '共通タイムライン（試験中）/ OpenAI: model-x'
+        dialog.mock_ai.setChecked(False)
+        dialog.ai_provider.setCurrentIndex(dialog.ai_provider.findData('codex_cli'))
+        dialog.codex_model_id.setText('model-y')
+        monkeypatch.undo()
+        dialog._save()
+        window._refresh_mode_label()
+        assert window.mode_label.text() == '共通タイムライン（試験中）/ Codex CLI: model-y'
 
         evaluation = EvaluationView(
             'e', 'unscored', '題', 'POS-01', (), '場面', (), (), '理由', None, 0., 'Positioning',

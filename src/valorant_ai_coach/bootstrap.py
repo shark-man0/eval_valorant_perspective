@@ -3,9 +3,11 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from valorant_ai_coach.ai import FileResultCache, OpenAICoach
+from valorant_ai_coach.ai.coach import ResponseClient
+from valorant_ai_coach.ai.codex_cli import CODEX_CLIENT_ID, CodexCliClient
 from valorant_ai_coach.ai.image_privacy import NameHidingTransport
 from valorant_ai_coach.application import (
     FramePlanner,
@@ -207,6 +209,17 @@ def build_services(
         if selected.hud_mode == "timeline":
             # Real Rounds: whatever the rule engine cannot decide is unscored.
             coach = MissingFactAbstentionCoach(coach, selector)
+    elif selected.ai_provider == "codex_cli":
+        codex_path = selected.codex_path
+        coach = OpenAICoach(
+            model=selected.codex_model_id.strip(),
+            rules_by_id=rules_by_id,
+            validator=validator,
+            client_factory=lambda: cast(ResponseClient, CodexCliClient(codex_path)),
+            client_id=CODEX_CLIENT_ID,
+            cache=FileResultCache(data_dir / "cache" / "ai"),
+            usage_recorder=NonVideoFeatures(repository),
+        )
     else:
         api_key = settings_store.get_api_key()
         if not api_key:

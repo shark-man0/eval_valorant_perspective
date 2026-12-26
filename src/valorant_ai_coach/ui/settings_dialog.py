@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -36,11 +37,12 @@ class SettingsDialog(QDialog):
         settings = backend.get_settings()
         self._saved_audio_track_index = self._load_audio_track_preference(settings)
         self.setWindowTitle("設定")
-        self.setMinimumWidth(650)
+        self.setMinimumWidth(680)
 
         privacy = QLabel(
-            "実APIモードでは、候補ルールの判定に必要なゲーム画面の画像・イベント・Factのみを"
-            "OpenAI APIへ送信します。元動画全体は送信しません。\n"
+            "Mock AIがオフのときは、候補ルールの判定に必要なゲーム画面の画像・イベント・Factのみを"
+            "OpenAIへ送信します（OpenAI API、またはCodex CLIを通したChatGPT）。"
+            "元動画全体は送信しません。\n"
             "画像に写ったプレイヤー名やチャットは、送信前に隠します。ただし、一部が残ることが"
             "あります。候補画像をVision APIへ送信する場合も同じです。"
         )
@@ -53,7 +55,15 @@ class SettingsDialog(QDialog):
             "登録済み・変更しない場合は空欄" if backend.has_api_key() else "OS資格情報ストアへ保存"
         )
         self.model_id = QLineEdit(settings.model_id)
-        self.mock_ai = QCheckBox("APIへ送信せず、正本テストデータで評価する")
+        self.ai_provider = QComboBox()
+        self.ai_provider.addItem("OpenAI API（APIキーが必要。利用料金がかかります）", "openai_api")
+        self.ai_provider.addItem("Codex CLI（ChatGPTの契約の枠を使います）", "codex_cli")
+        self.ai_provider.setCurrentIndex(
+            max(0, self.ai_provider.findData(settings.ai_provider))
+        )
+        self.codex_model_id = QLineEdit(settings.codex_model_id)
+        self.codex_path = QLineEdit(settings.codex_path)
+        self.mock_ai = QCheckBox("AIへ送信せず、正本テストデータで評価する")
         self.mock_ai.setChecked(settings.mock_ai)
 
         self.hud_mode = QComboBox()
@@ -139,9 +149,21 @@ class SettingsDialog(QDialog):
         )
 
         form = QFormLayout()
+        form.addRow("Mock AI", self.mock_ai)
+        form.addRow("AIの呼び出し方", self.ai_provider)
         form.addRow("OpenAI APIキー", self.api_key)
         form.addRow("OpenAIモデル", self.model_id)
-        form.addRow("Mock AI", self.mock_ai)
+        form.addRow("Codex CLIのモデル", self.codex_model_id)
+        form.addRow("Codex CLI", self._file_field(
+            self.codex_path, "Codex CLIを選択", "すべて (*)"
+        ))
+        codex_notice = QLabel(
+            "Codex CLIは、先にインストールし、ターミナルで codex login を実行して"
+            "ChatGPTのアカウントでログインしておく必要があります。1 Roundに2〜3分ほどかかります。"
+            "19 Roundの試合1つで、Plusの5時間の枠を約半分使いました。"
+        )
+        codex_notice.setWordWrap(True)
+        form.addRow(codex_notice)
         form.addRow("HUD解析", self.hud_mode)
         form.addRow("共通タイムラインの素材", self._file_field(
             self.timeline_assets_path, "共通タイムラインの素材設定を選択", "JSON (*.json)"
@@ -214,11 +236,23 @@ class SettingsDialog(QDialog):
         buttons.accepted.connect(self._save)
         buttons.rejected.connect(self.reject)
 
+        # The fields are taller than a laptop's screen; without scrolling the notes
+        # between them were squeezed until they could not be read.
+        fields = QWidget()
+        content = QVBoxLayout(fields)
+        content.addWidget(privacy)
+        content.addLayout(form)
+        content.addWidget(hud_note)
+        content.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setWidget(fields)
         layout = QVBoxLayout(self)
-        layout.addWidget(privacy)
-        layout.addLayout(form)
-        layout.addWidget(hud_note)
+        layout.addWidget(scroll)
         layout.addWidget(buttons)
+        height = content.heightForWidth(700) + 80
+        self.resize(720, min(height, int(self.screen().availableGeometry().height() * 0.9)))
 
     def _file_field(self, field: QLineEdit, title: str, file_filter: str) -> QWidget:
         container = QWidget()
@@ -266,6 +300,9 @@ class SettingsDialog(QDialog):
             "ffprobe_path": self.ffprobe_path.text().strip() or "ffprobe",
             "model_id": self.model_id.text().strip(),
             "mock_ai": self.mock_ai.isChecked(),
+            "ai_provider": str(self.ai_provider.currentData()),
+            "codex_path": self.codex_path.text().strip() or "codex",
+            "codex_model_id": self.codex_model_id.text().strip(),
             "hud_mode": str(self.hud_mode.currentData()),
             "hud_layout_path": self.hud_layout_path.text().strip(),
             "hud_template_profile_path": self.hud_template_profile_path.text().strip(),

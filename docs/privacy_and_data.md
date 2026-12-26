@@ -7,7 +7,8 @@
 
 - 元動画全体をOpenAI APIへuploadする実装ではありません。
 - Mock AIではAI CoachのOpenAI API送信を行いません。
-- 実AIでは選択されたtext dataとframe画像がOpenAI APIへ送信され得ます。
+- 実AIでは選択されたtext dataとframe画像が、OpenAI API、またはCodex CLIを通してChatGPTへ
+  送信され得ます。
 - Visual Semanticは別のopt-in画像送信経路です。
 - API requestでは `store=False` を指定しています。
 - `store=False` を指定している事実を超えて、「外部で絶対に保存されない」とは
@@ -76,6 +77,13 @@ Mock AIをOFFにした実AIでは、OpenAI Responses APIへ主に次の情報を
 frame pathもremote用の安定名へ置き換えます。
 
 OpenAI requestには `store=False` を指定します。
+
+「AIの呼び出し方」でCodex CLIを選んだときも、送る情報は同じです。違いは次のとおりです。
+
+- 送り先は、Codex CLIにログインしているChatGPTのアカウントです。送ったデータの扱いは、APIではなく
+  ChatGPTの設定と規約に従います。
+- 依頼の文章と画像は一時フォルダに書き出し、返事が来たら消します。Codex CLIには会話の記録を
+  残さない指定（`--ephemeral`）をします。Codex CLI自身のログの内容は、このアプリでは管理しません。
 
 ## Remote: Semantic Vision
 
