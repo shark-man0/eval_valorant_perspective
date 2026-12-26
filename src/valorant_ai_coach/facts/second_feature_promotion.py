@@ -144,6 +144,8 @@ _ENTRY_DRAWN_SEC = 0.1
 # The recorder's frame in the same row within this time belongs to one entry, which
 # single reads lost in between.
 _SAME_FRAME_SEC = 4.5
+# So many reads with one team at both ends make an entry a revival or an own doing.
+_ONE_TEAM_READS = 2
 # So many reads of an ally entry without the recorder's frame name a teammate.
 _UNFRAMED_READS = 2
 # The feed may be unread for seconds after an elimination: a frame that fits no drop
@@ -166,6 +168,8 @@ class _FeedEntry:
     drawn: bool = False  # the weapon icon was already there in that read
     own_killer: int = 0  # the reads that showed the local player's frame
     own_victim: bool = False
+    one_team: int = 0  # the reads with one team at both ends and no weapon icon
+    two_teams: int = 0  # the other reads
     unframed: int = 0  # the reads that looked for the frame and found none
     armed: bool = False  # a read showed the weapon icon
 
@@ -176,6 +180,12 @@ class _FeedEntry:
 
 def _killer_team(kill: FeedKill) -> str:
     return "ally" if kill.recorder_killer else kill.killer_team
+
+
+def _one_team(kill: FeedKill) -> bool:
+    """A revival, or a player's own doing: it has no weapon icon. (With one, the
+    victim's colour was misread.)"""
+    return kill.killer_team == kill.victim_team and kill.weapon_px is None
 
 
 def _follow_entries(series: Sequence[Observation], team: str, entry_sec: float,
@@ -206,6 +216,10 @@ def _follow_entries(series: Sequence[Observation], team: str, entry_sec: float,
             continue
         for entry, row in zip(reversed(shown), reversed(rows), strict=False):
             kill = obs.feed[row]
+            entry.one_team += _one_team(kill)
+            entry.two_teams += not _one_team(kill)
+            if entry.one_team >= _ONE_TEAM_READS and not entry.two_teams:
+                entry.drawn = True  # no weapon icon was still to come
             entry.unframed += kill.frame_read and not kill.recorder_killer
             entry.armed |= kill.weapon_px is not None
             if kill.recorder_killer != kill.recorder_victim:
@@ -253,6 +267,8 @@ def feed_arrivals(
 
     out = []
     for team, entry in followed:
+        if entry.one_team >= _ONE_TEAM_READS and entry.one_team > entry.two_teams:
+            continue  # nobody was eliminated by the other team
         own_killer = entry.own_killer > 0
         own = own_killer or entry.own_victim
         out.append(FeedArrival(

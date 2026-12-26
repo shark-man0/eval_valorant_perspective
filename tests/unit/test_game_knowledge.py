@@ -350,3 +350,112 @@ def test_kill_feed_entry_teams_and_local_player_highlight(knowledge) -> None:
     empty = np.zeros((height, width, 3), np.uint8)
     entry(empty, 90, teal, red)  # nothing in the first row: no list
     assert reader.read_or_none(empty) == []
+
+
+def _solid_feed(background, rows):
+    """A feed with the game's colours: an opaque killer half, a victim half that lets the
+    background through, and the local player's frame."""
+    from valorant_ai_coach.knowledge.kill_feed import (
+        FEED_BOX,
+        SOLID_ALLY,
+        SOLID_ENEMY,
+        SOLID_ROW_HEIGHT,
+        SOLID_ROW_TOPS,
+    )
+
+    colours = {
+        team: cv2.cvtColor(np.uint8([[hsv]]), cv2.COLOR_HSV2BGR)[0, 0]
+        for team, (hsv, _) in (("ally", SOLID_ALLY), ("enemy", SOLID_ENEMY))
+    }
+    feed = np.zeros((FEED_BOX[3] - FEED_BOX[1], FEED_BOX[2] - FEED_BOX[0], 3), np.uint8)
+    feed[:, :] = background
+    for top, (killer, victim, mark) in zip(SOLID_ROW_TOPS, rows, strict=False):
+        bottom = top + SOLID_ROW_HEIGHT
+        feed[top:bottom, 200:300] = colours[killer]  # it pales away from the divider
+        feed[top:bottom, 120:200] = (
+            0.75 * colours[killer] + 0.25 * feed[top:bottom, 120:200]).astype(np.uint8)
+        feed[top:bottom, 300:460] = (
+            0.75 * colours[victim] + 0.25 * feed[top:bottom, 300:460]).astype(np.uint8)
+        if mark == "bar":  # the frame's end, over the whole height of the entry
+            feed[top:bottom, 112:120] = (124, 234, 227)
+        elif mark == "edge":  # the portrait leaves its edge and the start of the lines
+            feed[top:bottom, 112:114] = (124, 234, 227)
+            feed[[top, bottom - 1], 112:140] = (124, 234, 227)
+        elif mark == "assist":  # an assist's small portrait has a lower one
+            feed[top + 14:bottom, 112:120] = (124, 234, 227)
+    return feed
+
+
+def test_kill_feed_reads_entries_on_a_background_of_the_team_colours() -> None:
+    from valorant_ai_coach.knowledge.kill_feed import KillFeedReader
+
+    reader = KillFeedReader()
+    rows = [("ally", "enemy", None), ("enemy", "ally", None), ("ally", "ally", None)]
+    expected = [("ally", "enemy"), ("enemy", "ally"), ("ally", "ally")]
+    for background in ((40, 40, 40), (120, 130, 60), (40, 40, 170)):  # grey, teal, red
+        entries = reader.read_or_none(_solid_feed(background, rows))
+        assert entries is not None
+        assert [(e.killer_team, e.victim_team) for e in entries] == expected, background
+        assert not any(e.recorder_killer or e.recorder_victim for e in entries)
+    # Rows whose order is not certain are not read from the opaque colour: the teal wall
+    # joins the bands and the second is unreadable.
+    hidden = _solid_feed((120, 130, 60), rows)
+    hidden[51:84] = (120, 130, 60)
+    assert reader.read_or_none(hidden) is None
+
+
+def test_kill_feed_entry_whose_victim_half_alone_keeps_its_colour() -> None:
+    from valorant_ai_coach.knowledge.kill_feed import KillFeedReader
+
+    feed = _solid_feed((60, 90, 110), [("enemy", "ally", None), ("ally", "ally", None)])
+    feed[11:44, 200:320] = feed[11, 120]  # the killer half pales up to the divider
+    feed[11:44, 320:345] = feed[60, 250]
+    entries = KillFeedReader().read_or_none(feed)
+    assert entries is not None
+    assert [(e.killer_team, e.victim_team) for e in entries] == [
+        ("enemy", "ally"), ("ally", "ally")]
+
+
+def test_kill_feed_own_revival_and_own_death_are_not_own_kills() -> None:
+    from valorant_ai_coach.knowledge.kill_feed import KillFeedReader
+
+    rows = [("ally", "ally", "bar"), ("enemy", "ally", "bar"), ("ally", "enemy", "bar")]
+    entries = KillFeedReader().read_or_none(_solid_feed((40, 40, 40), rows))
+    assert entries is not None
+    assert [(e.recorder_killer, e.recorder_victim) for e in entries] == [
+        (False, False), (False, True), (True, False)]
+
+
+def test_kill_feed_weapon_is_no_portrait_revival_mark_or_unfinished_entry() -> None:
+    from valorant_ai_coach.knowledge.kill_feed import KillFeedReader
+
+    white = (240, 240, 240)
+    rows = [("ally", "enemy", None), ("enemy", "enemy", None), ("ally", "ally", None),
+            ("enemy", "ally", None)]
+    feed = _solid_feed((40, 40, 40), rows)
+    for top in (11, 51, 90, 129):
+        feed[top + 10:top + 33, 172:198] = white  # a portrait's collar, to the lower edge
+    feed[16:36, 225:253] = white  # a pistol
+    feed[97:115, 282:304] = white  # the mark in the ring of a revival
+    feed[90:123, 312:372] = white  # its pale half on a bright wall
+    feed[134:154, 210:238] = white
+    feed[129:162, 250:460] = feed[130, 250]  # still drawn: a bar in the killer's colour
+    entries = KillFeedReader().read_or_none(feed)
+    assert entries is not None
+    assert [(e.killer_team, e.victim_team, e.weapon_width) for e in entries] == [
+        ("ally", "enemy", 28), ("enemy", "enemy", None), ("ally", "ally", None),
+        ("enemy", "ally", None)]
+
+
+def test_kill_feed_reads_consecutive_kills_of_the_local_player_by_the_frame_end() -> None:
+    from valorant_ai_coach.knowledge.kill_feed import KillFeedReader
+
+    rows = [("ally", "enemy", "bar"), ("ally", "enemy", "edge"), ("ally", "enemy", "assist")]
+    entries = KillFeedReader().read_or_none(_solid_feed((120, 130, 60), rows))
+    assert entries is not None
+    assert [e.recorder_killer for e in entries] == [True, True, False]
+    # The killer half pales away from the divider: tan showing through is not the frame.
+    tan = _solid_feed((40, 40, 40), rows[2:])
+    tan[11:44, 140:160] = (143, 181, 171)
+    entries = KillFeedReader().read_or_none(tan)
+    assert entries is not None and not entries[0].recorder_killer
