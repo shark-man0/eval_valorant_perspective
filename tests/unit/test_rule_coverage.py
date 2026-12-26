@@ -56,7 +56,8 @@ def test_formal_count_is_the_official_number() -> None:
     assert {"POS-01", "MOV-03", "ADV-07"} <= set(info["evaluable_rules"])
     options = {row.rule_id: row.options for row in rows if row.readiness == "option"}
     assert set(options) == set(info["option_rules"])
-    assert options["OBJ-03"] == ("--spike-plant",)
+    # Spike plants come from the top bar without an option.
+    assert {"OBJ-03", "POS-04", "DEC-05"} <= set(info["evaluable_rules"]) - set(options)
     assert options["INFO-02"] == ("--spike-plant --spike-audio-cues",)
     assert options["ECO-02"] == ("--save-economy-context",)
     assert options["POS-01"] == ("--formal-map-positions",)
@@ -106,7 +107,7 @@ def test_measured_evaluable_reads_both_summary_shapes() -> None:
 def test_option_inputs_need_an_option_name() -> None:
     status = load_producer_status()
     broken = json.loads(json.dumps(status))
-    broken["events"]["spike_planted"].pop("formal_option")
+    broken["events"]["audio_cue"].pop("formal_option")
     with pytest.raises(ValueError, match="formal_option"):
         validate_producer_status(broken)
     broken = json.loads(json.dumps(status))

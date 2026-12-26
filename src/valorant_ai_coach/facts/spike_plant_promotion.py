@@ -26,6 +26,15 @@ Plant site
   report. ``audio_beeps`` is on (155/160 agreement with the minimap on recordings the
   audio model never saw); ``recorder_on_site`` alone is not checked and stays off.
 
+Without that table (``augment_from_screen``)
+  The per-second readings of ``extract_second_features.py`` show the same top bar. A
+  plant is there a run of red spike icons that replaces the Round clock: the combat clock
+  of the confirmed start is not read any more while the icon stands. A red screen effect,
+  or the clock's own red last ten seconds, leaves the clock readable or lasts only a
+  moment. The site stays ``UNKNOWN``. In 655 confirmed Rounds of 30 DEVELOPMENT matches
+  this found 390 plants, all of them also in the table above, and missed 12, each
+  planted in the last four seconds of its Round.
+
 The plant Event is promoted with or without a site; the site is an attribute
 (``attributes.site``) and ``round_meta.plant_site``. Values are development-calibrated
 (``promoted_from_shared_timeline``), not ``independently_qualified``.
@@ -51,12 +60,16 @@ from valorant_ai_coach.facts.timeline_promotion import (
     PromotionResult,
     RoundPromotion,
     TimelineView,
+    round_clock,
 )
 from valorant_ai_coach.file_io import sha256_file
+from valorant_ai_coach.knowledge import load_game_knowledge
 from valorant_ai_coach.resources import resource_path
+from valorant_ai_coach.rules.development_readiness import Observation
 
 VERSION = "spike_plant_promotion_v1"
 UNKNOWN = "UNKNOWN"
+SCREEN_CHECK = "screen"  # ``plant_check`` of a plant without the audio table
 # Agreed priority, highest first.
 SITE_SOURCES = ("gold_icon", "defender_marker", "audio_beeps", "recorder_on_site")
 MINIMAP_SOURCES = frozenset({"gold_icon", "defender_marker"})
@@ -75,6 +88,8 @@ class SpikePlantPolicy:
     min_audio_margin: float
     minimap_audio_conflict: str = "unknown"
     source_sha256: str = ""
+    screen_min_run_sec: float = 3.0
+    screen_max_gap_sec: float = 2.1
 
     @classmethod
     def load(cls, path: Path | None = None) -> SpikePlantPolicy:
@@ -91,6 +106,8 @@ class SpikePlantPolicy:
             min_audio_margin=float(raw["min_audio_margin"]),
             minimap_audio_conflict=str(raw.get("minimap_audio_conflict", "unknown")),
             source_sha256=sha256_file(Path(source)),
+            screen_min_run_sec=float(raw["screen_min_run_sec"]),
+            screen_max_gap_sec=float(raw["screen_max_gap_sec"]),
         )
         if policy.minimap_audio_conflict not in ("unknown", "minimap"):
             raise PromotionError("spike_plant.minimap_audio_conflict は unknown か minimap です")
@@ -108,7 +125,8 @@ class SpikePlantPolicy:
         return SpikePlantPolicy(
             self.max_plant_bracket_sec, self.require_audio_train, self.plant_confidence,
             {**self.site_sources, **enabled}, self.site_confidence, self.min_audio_margin,
-            self.minimap_audio_conflict, self.source_sha256)
+            self.minimap_audio_conflict, self.source_sha256, self.screen_min_run_sec,
+            self.screen_max_gap_sec)
 
 
 # ------------------------------------------------------------------------- input
@@ -266,6 +284,7 @@ class SpikePlantPromoter:
         self.policy = policy or SpikePlantPolicy.load()
         self.contract = EventSourceContract.load(
             resource_path("config/event_source_contract_v1.json"))
+        self.round_seconds = int(load_game_knowledge().rule("round_time_limit_sec"))
 
     def augment(self, result: PromotionResult, rows: Sequence[PlantRow], *,
                 timeline_sha256: str | None, rows_sha256: str | None,
@@ -308,15 +327,85 @@ class SpikePlantPromoter:
                 self._audio_cue(item, row, report, audio_view, timeline_sha256)
         return report
 
+    def augment_from_screen(
+        self, view: TimelineView, result: PromotionResult, observations: Sequence[Observation],
+        *, source_sha256: str, frame_refs: Mapping[float, str] | None = None,
+    ) -> SpikePlantReport:
+        """Plants from the per-second top-bar readings alone, corroborated by the Round
+        clock that the icon replaces. ``SecondFeaturePromoter`` has checked that the
+        readings belong to the timeline's recording."""
+        report = SpikePlantReport(policy_sha256=self.policy.source_sha256)
+        ordered = sorted(
+            (o for o in observations if o.spike_planted is not None), key=lambda o: o.sec)
+        for item in result.rounds:
+            if not item.confirmed:
+                continue
+            assert item.start is not None and item.end is not None
+            low, high = item.start.time_sec, item.end.time_sec
+            inside = [o for o in ordered if low <= o.sec < high]
+            runs = self._icon_runs(inside)
+            long = [run for run in runs if run[-1] - run[0] >= self.policy.screen_min_run_sec]
+            plants = [run for run in long
+                      if not self._clock_read(view, low, run[0] + 2, run[-1])]
+            report.counts["screen_icon_runs"] += len(long)
+            report.abstentions["round_clock_still_read"] += len(long) - len(plants)
+            if not plants:
+                continue
+            icon = plants[0]
+            # A flash can hide the icon for a moment: it had already replaced the clock.
+            for earlier in reversed(runs[:runs.index(icon)]):
+                if len(earlier) < 2 or self._clock_read(view, low, earlier[0] + 2, icon[0]):
+                    break
+                icon = [*earlier, *icon]
+            first = icon[0]
+            before = [o.sec for o in inside if o.sec < first]
+            row = PlantRow(
+                source_id="", round_index=str(item.round_no), side=UNKNOWN,
+                plant_after_sec=before[-1] if before else None, plant_by_sec=first,
+                minimap_site=UNKNOWN, minimap_reason="site_not_read", audio_spike=False,
+                audio_first_beep_sec=None, audio_site=UNKNOWN, audio_site_reason="",
+                audio_site_margin=None, plant_check=SCREEN_CHECK,
+                qualification="development_only",
+            )
+            refs = [ref for sec in icon[:2] if (ref := (frame_refs or {}).get(sec))]
+            self._promote(item, row, report, source_sha256, frame_evidence=refs)
+        report.abstentions += Counter()  # drop zero entries
+        return report
+
+    def _icon_runs(self, readings: Sequence[Observation]) -> list[list[float]]:
+        """Stretches of readings that show the red icon."""
+        runs: list[list[float]] = []
+        open_run = False
+        for reading in readings:
+            if not reading.spike_planted:
+                open_run = False
+            elif open_run and reading.sec - runs[-1][-1] <= self.policy.screen_max_gap_sec:
+                runs[-1].append(reading.sec)
+            else:
+                runs.append([reading.sec])
+                open_run = True
+        return runs
+
+    def _clock_read(self, view: TimelineView, start: int, low: float, high: float) -> bool:
+        """Whether a second in [low, high) reads the combat clock of the Round."""
+        zero = start - 1 + self.round_seconds
+        for second in range(math.floor(low), math.floor(high)):
+            row = view.row(second)
+            reading = None if row is None else round_clock(row)
+            if reading is not None and abs(second + reading - zero) <= 1:
+                return True
+        return False
+
     def _abstain(self, item: RoundPromotion, report: SpikePlantReport, reason: str) -> None:
         item.abstentions[f"spike_planted:{reason}"] += 1
         report.abstentions[reason] += 1
 
     def _promote(
         self, item: RoundPromotion, row: PlantRow, report: SpikePlantReport,
-        source_sha256: str,
+        source_sha256: str, frame_evidence: Sequence[str] = (),
     ) -> None:
         policy = self.policy
+        from_screen = row.plant_check == SCREEN_CHECK
         assert row.plant_by_sec is not None and item.window is not None
         if row.plant_after_sec is None:
             self._abstain(item, report, "no_plant_bracket")
@@ -325,7 +414,7 @@ class SpikePlantPromoter:
         if not 0 <= bracket <= policy.max_plant_bracket_sec:
             self._abstain(item, report, "plant_bracket_too_wide")
             return
-        if policy.require_audio_train and not row.audio_spike:
+        if policy.require_audio_train and not row.audio_spike and not from_screen:
             self._abstain(item, report, "no_beeps_heard")
             return
         second = math.floor(row.plant_by_sec)
@@ -347,9 +436,14 @@ class SpikePlantPromoter:
                 "evidence_refs": [
                     f"round-context:{source_sha256}:R{row.round_index}:"
                     f"{row.plant_after_sec}-{row.plant_by_sec}",
+                ] if not from_screen else [
+                    f"second-features:{source_sha256}:{row.plant_after_sec}-{row.plant_by_sec}",
+                    *frame_evidence,
                 ],
-                "plant_source": "round_context_top_bar",
-                "corroboration": "spike_beeps" if row.audio_spike else None,
+                "plant_source": ("second_features_top_bar" if from_screen
+                                 else "round_context_top_bar"),
+                "corroboration": ("spike_beeps" if row.audio_spike
+                                  else "round_clock_replaced" if from_screen else None),
                 "audio_first_beep_sec": row.audio_first_beep_sec,
                 "round_context_round_index": row.round_index,
                 "development_row_qualification": row.qualification,
