@@ -12,7 +12,8 @@ PATHへ用意するか設定画面でexeを指定してください。
 
 ## API keyは必須？
 
-Mock AIなら不要です。Mock AIをOFFにした実AIではOpenAI API keyが必要です。
+Mock AIなら不要です。Mock AIをOFFにした実AIではOpenAI API keyが必要です。Codex CLIで採点する
+設定なら、API keyの代わりにChatGPTのアカウントを使います（[User Guide](user_guide.md)）。
 
 ## 無料で使える？
 

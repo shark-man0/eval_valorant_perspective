@@ -62,6 +62,10 @@ class OpenAIResponseError(AiCoachError):
     """The response could not be parsed or repaired."""
 
 
+class AiCoachUnavailableError(AiCoachError):
+    """No answer can come until the user acts; the text says what to do."""
+
+
 class AiCoachCancelled(InterruptedError):
     """The caller cancelled an in-flight AI request."""
 
@@ -110,11 +114,13 @@ class OpenAICoach:
     def __init__(
         self,
         *,
-        api_key: str,
+        api_key: str = "",
         model: str,
         rules_by_id: Mapping[str, Mapping[str, Any]],
         validator: SchemaValidator,
         client: ResponseClient | None = None,
+        client_factory: Callable[[], ResponseClient] | None = None,
+        client_id: str = "",
         max_repair_attempts: int = 2,
         max_images: int = 32,
         timeout_seconds: float = 120.0,
@@ -123,7 +129,7 @@ class OpenAICoach:
         cache: ResultCache | None = None,
         usage_recorder: Any | None = None,
     ) -> None:
-        if not api_key.strip():
+        if client_factory is None and not api_key.strip():
             raise ValueError("OpenAI APIキーが空です")
         if not model.strip():
             raise ValueError("OpenAIモデルIDが空です")
@@ -132,6 +138,8 @@ class OpenAICoach:
         self.rules_by_id = {key: dict(value) for key, value in rules_by_id.items()}
         self.validator = validator
         self._client = client
+        self._client_factory = client_factory
+        self.client_id = client_id  # names a client other than the API
         self._owns_client = client is None
         self.max_repair_attempts = max(0, max_repair_attempts)
         self.max_images = max(0, max_images)
@@ -152,7 +160,9 @@ class OpenAICoach:
             return raw if type(raw) is int and raw >= 0 else None
         try:
             self.usage_recorder.record_usage(
-                "ai_coach", self.model, status,
+                "ai_coach",
+                # A price is set per API model: runs without the API must not match one.
+                f"{self.model} ({self.client_id})" if self.client_id else self.model, status,
                 input_tokens=token("input_tokens"), output_tokens=token("output_tokens"),
                 cache_hit=cache_hit, repair_attempt=repair_attempt,
                 retry_attempt=retry_attempt,
@@ -162,6 +172,8 @@ class OpenAICoach:
 
     @property
     def client(self) -> ResponseClient:
+        if self._client is None and self._client_factory is not None:
+            self._client = self._client_factory()
         if self._client is None:
             try:
                 from openai import OpenAI
@@ -342,6 +354,8 @@ class OpenAICoach:
                 raise
             except AiCoachCancelled:
                 raise
+            except AiCoachUnavailableError:
+                raise
             except (json.JSONDecodeError, ContractValidationError, OpenAIIncompleteError) as exc:
                 last_error = exc
                 previous_error = str(exc)
@@ -497,6 +511,8 @@ class OpenAICoach:
             "analysis_scopes": analysis_scopes,
             "output_schema": self.validator.schemas.ai_output,
         }
+        if self.client_id:
+            payload["client"] = self.client_id
         digest.update(
             json.dumps(
                 payload,

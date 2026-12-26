@@ -7,6 +7,7 @@ from pathlib import Path
 from threading import Event
 from typing import Any
 
+from valorant_ai_coach.ai.codex_cli import CodexCliError, check_sign_in
 from valorant_ai_coach.application.match_aggregation_service import aggregate_saved_match
 from valorant_ai_coach.bootstrap import build_services
 from valorant_ai_coach.logging_setup import configure_logging
@@ -105,6 +106,9 @@ class BackendFacade:
             unedited_input_contract_path=value.unedited_input_contract_path,
             native_png_budget_mb=value.native_png_budget_mb,
             timeline_assets_path=value.timeline_assets_path,
+            ai_provider=value.ai_provider,
+            codex_path=value.codex_path,
+            codex_model_id=value.codex_model_id,
         )
 
     def update_settings(self, values: dict[str, Any], api_key: str | None = None) -> None:
@@ -133,6 +137,24 @@ class BackendFacade:
 
     def has_api_key(self) -> bool:
         return bool(self.settings_store.get_api_key())
+
+    def ai_problem(self) -> tuple[str, str] | None:
+        """Title and text of what keeps the chosen AI from judging, or None."""
+        settings = self.settings_store.load()
+        if settings.mock_ai:
+            return None
+        if settings.ai_provider == "codex_cli":
+            try:
+                check_sign_in(settings.codex_path)
+            except CodexCliError as exc:
+                return "Codex CLIを使えません", str(exc)
+            return None
+        if not self.has_api_key():
+            return (
+                "APIキーが必要です",
+                "設定画面でAPIキーを登録するか、Mock AIを有効にしてください。",
+            )
+        return None
 
     def set_preferred_audio_track_index(self, index: int | None) -> None:
         """Persist playback preference without rebuilding analysis services."""

@@ -34,6 +34,9 @@ class AppSettings:
     escalation_model_id: str = "gpt-5.6-terra"
     enable_escalation: bool = False
     mock_ai: bool = True
+    ai_provider: str = "openai_api"
+    codex_path: str = "codex"
+    codex_model_id: str = "gpt-6.2-sol"
     hud_mode: str = "mock"
     hud_layout_path: str = ""
     scene_reference_profile_path: str = ""
@@ -171,6 +174,10 @@ class SettingsStore:
         updated = replace(current, **changes)
         if not updated.model_id.strip():
             raise ValueError("OpenAIモデルIDが空です")
+        if updated.ai_provider not in {"openai_api", "codex_cli"}:
+            raise ValueError("ai_providerはopenai_api、codex_cliのどちらかで指定してください")
+        if updated.ai_provider == "codex_cli" and not updated.codex_model_id.strip():
+            raise ValueError("Codex CLIのモデルIDが空です")
         if updated.hud_mode not in {"mock", "real", "timeline"}:
             raise ValueError("hud_modeはmock、real、timelineのどれかで指定してください")
         if updated.hud_mode == "timeline" and not updated.timeline_assets_path.strip():
@@ -179,7 +186,10 @@ class SettingsStore:
             raise ValueError("mock_case_idはTC-から始まるケースIDで指定してください")
 
         normalized_key = api_key.strip() if api_key is not None else ""
-        if not updated.mock_ai and not (normalized_key or self.get_api_key()):
+        if (
+            not updated.mock_ai and updated.ai_provider == "openai_api"
+            and not (normalized_key or self.get_api_key())
+        ):
             raise RuntimeError("実APIモードにはOpenAI APIキーが必要です")
         if not normalized_key:
             self.save(updated)

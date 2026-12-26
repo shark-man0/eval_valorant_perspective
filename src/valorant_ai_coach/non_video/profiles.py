@@ -19,7 +19,8 @@ PROFILE_VERSION = 1
 # A file may come from someone else. It must not choose a program to start or switch on
 # sending to the AI, so these fields keep the values that are in use on this computer.
 IMPORT_IGNORED_FIELDS = frozenset({
-    "ffmpeg_path", "ffprobe_path", "mock_ai", "visual_semantic_enabled",
+    "ffmpeg_path", "ffprobe_path", "codex_path", "mock_ai", "ai_provider",
+    "visual_semantic_enabled",
 })
 
 

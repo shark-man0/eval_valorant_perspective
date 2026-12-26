@@ -510,13 +510,9 @@ class MainWindow(QMainWindow):
     ) -> None:
         if self.probe_worker is not None:
             return
-        settings = self.backend.get_settings()
-        if not settings.mock_ai and not self.backend.has_api_key():
-            QMessageBox.warning(
-                self,
-                "APIキーが必要です",
-                "設定画面でAPIキーを登録するか、Mock AIを有効にしてください。",
-            )
+        problem = self.backend.ai_problem()
+        if problem is not None:
+            QMessageBox.warning(self, *problem)
             return
         self.player.pause()
         self._prepare_progress("動画前処理を開始しています…")
@@ -1431,10 +1427,10 @@ class MainWindow(QMainWindow):
     def _refresh_mode_label(self) -> None:
         settings = self.backend.get_settings()
         if settings.hud_mode == "timeline":
-            judge = "AI採点なし" if settings.mock_ai else f"OpenAI: {settings.model_id}"
+            judge = "AI採点なし" if settings.mock_ai else settings.ai_label
             self.mode_label.setText(f"共通タイムライン（試験中）/ {judge}")
             return
-        ai_mode = "Mock AI" if settings.mock_ai else f"OpenAI: {settings.model_id}"
+        ai_mode = "Mock AI" if settings.mock_ai else settings.ai_label
         hud_mode = "Mock HUD" if settings.hud_mode == "mock" else "実HUD"
         self.mode_label.setText(f"{ai_mode} / {hud_mode}")
 

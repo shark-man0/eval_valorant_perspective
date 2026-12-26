@@ -127,6 +127,9 @@ Mock動作を確認してから設定を変更してください。
    実際に利用されます。
 5. 保存して解析する。
 
+API keyの代わりに、Codex CLIでChatGPTの契約の枠を使うこともできます。手順は
+[User Guide](user_guide.md) の「Codex CLIで採点する」にあります。
+
 実AIではネットワーク接続が必要で、OpenAI API利用料が発生する場合があります。
 料金額はこのrepositoryでは固定しません。
 
