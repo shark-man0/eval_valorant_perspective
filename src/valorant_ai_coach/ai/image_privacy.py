@@ -13,7 +13,8 @@ Hidden (positions are the game's at 1920x1080, scaled to the image):
 * the lower left: chat, voice, the spectated player's name;
 * the Discord overlay at its default place: voice members with their tags, and the notification;
 * behind the minimap, in the buy phase and with the scoreboard: the light green letters of
-  names on cards; the floor, lines and markers of the map stay;
+  names on cards; the floor, lines and markers of the map stay, and with them the letters that
+  touch a marker;
 * any other line of small white text outside the game's own text, such as the names over
   teammates' heads;
 * in the buy phase and behind the scoreboard: faint and light green text, and the row of the
@@ -115,6 +116,7 @@ _PLACE_AND_MINIMAP: Box = (0, 0, 480, 510)
 _TOP_TEXT: tuple[Box, ...] = ((60, 12, 440, 48), (900, 25, 1020, 75))  # place, time
 _SCORES: Box = (395, 0, 1530, 80)
 _LOWER_HUD: Box = (500, 930, 1440, 1080)  # HP, abilities, ammo
+_CROSSHAIR: Box = (946, 526, 974, 554)
 _FRAME_RATE: Box = (1735, 175, 1920, 285)
 # The game's own text and icons, where white text is not a person's name.
 _GAME_TEXT: tuple[Box, ...] = (
@@ -269,14 +271,23 @@ def _hide(image: Image, view: Image, voice: Sequence[Box]) -> Image:
     lines = [line for line in lines if not _is_hit_effect(view, line)]
     buy_phase, scoreboard = _is_buy_phase(view), _is_scoreboard(view)
     minimap = _part(result, _scaled(_MINIMAP, result)).copy()
+    crosshair = _part(result, _scaled(_CROSSHAIR, result)).copy()
+    # The kills and the damage stand in front of the cards.
+    in_front = [(_FEED_LEFT, y0, _WIDTH, y1) for y0, y1 in entries]
+    report: list[Box] = []
+    if _is_report(view):
+        left, top, right, bottom = _shown_report(view)
+        report = [(left + 10, top + 16, right, bottom)]  # its place has a margin
+        in_front += report
     if scoreboard:
         # The table's own text is pure white. A name can end outside the table.
         lines = [part for line in lines for part in _beside_scoreboard(line)]
     if buy_phase or scoreboard:
         # Nobody aims now, so covering a little of the scene costs nothing.
         rows = _card_rows(view)
-        for box in _card_names(view, rows, scoreboard=scoreboard):
-            _fill(result, box)
+        for name in _card_names(view, rows, scoreboard=scoreboard):
+            for box in _beside(name, in_front):
+                _fill(result, box)
         faint_lines = _faint_lines(view, scoreboard=scoreboard)
         if scoreboard:
             _smooth_scoreboard(result, view)
@@ -300,9 +311,11 @@ def _hide(image: Image, view: Image, voice: Sequence[Box]) -> Image:
             _fill(result, box)
     for box in lines:
         if not any(_inside(box, area) for area in known):
-            _fill(result, _grown(box, 5))
+            for part in _beside(_grown(box, 5), report):
+                _fill(result, part)
     if buy_phase or scoreboard:
-        _clear_minimap(result, minimap, rows)
+        _clear_minimap(result, minimap, rows, *_map_pixels(view))
+        _part(result, _scaled(_CROSSHAIR, result))[:] = crosshair
     # Last: it keeps the team colours of the entries.
     for box, colour in feed:
         _fill(result, box, colour)
@@ -491,20 +504,28 @@ def _crossed_names(view: Image, lines: Sequence[Box]) -> list[Box]:
     return whole + joined
 
 
-def _clear_minimap(result: Image, before: Image, rows: Sequence[Box]) -> None:
+def _clear_minimap(
+    result: Image,
+    before: Image,
+    rows: Sequence[Box],
+    own: NDArray[np.bool_],
+    markers: NDArray[np.bool_],
+) -> None:
     """Takes away the names on cards behind the minimap and keeps the map.
 
     The map is opaque, so a card is only seen beside its floor. ``before`` is the place of the
-    minimap without the bars over the cards: the bars go from the floor, lines and markers.
+    minimap without the bars over the cards: the bars go from the floor, lines and markers, and
+    from the gaps between them where no letters are. ``own`` is the map itself.
     """
     x0, y0, x1, y1 = _MINIMAP
     area = np.asarray(
         cv2.resize(before, (x1 - x0, y1 - y0), interpolation=cv2.INTER_CUBIC), np.uint8
     )
-    own = _minimap_pixels(area)
     smooth, letters = _tinted(area)
     lines = np.zeros(own.shape, np.bool_)
-    letters &= ~own & ~_near_markers(area)
+    # The weapons on a card are whiter than its name.
+    weapons = cv2.dilate((area.min(axis=2) > 190).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    letters &= ~own & ~markers & ~weapons
     letters[: _SCORES[3] - y0, _SCORES[0] - x0 :] = False
     # A barrier has the floor all around it, a letter at most on one side.
     free = cv2.blur((~letters).astype(np.float32), (15, 15))
@@ -520,16 +541,27 @@ def _clear_minimap(result: Image, before: Image, rows: Sequence[Box]) -> None:
     # A name of which the map leaves two letters is no line, but the card has its row.
     for rx0, ry0, rx1, ry1 in rows:
         lines[max(ry0 - y0, 0) : max(ry1 - y0, 0), max(rx0 - x0 - 100, 0) : rx1 - x0 + 100] = True
+    # A card's row can reach over the map from its side, though no card is behind the map.
+    text = (letters | (_white(area) & ~own)).astype(np.float32)
+    beside = cv2.dilate(own.astype(np.uint8), np.ones((25, 25), np.uint8)) > 0
+    free_gaps = beside & (cv2.blur(text, (61, 27)) < 0.02)
     letters &= lines
     letters = (cv2.dilate(letters.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0) & ~own
     place = _part(result, _scaled(_MINIMAP, result))
     size = (place.shape[1], place.shape[0])
-    kept = cv2.resize(own.astype(np.uint8), size, interpolation=cv2.INTER_NEAREST) > 0
+    kept = cv2.resize((own | free_gaps).astype(np.uint8), size, interpolation=cv2.INTER_NEAREST) > 0
     gone = cv2.resize(letters.astype(np.float32), size, interpolation=cv2.INTER_AREA) > 0
     place[kept] = before[kept]
     # What is under a bar stays under it.
     gone &= ~kept & (place == before).all(axis=2)
     place[gone] = cv2.resize(smooth, size, interpolation=cv2.INTER_AREA)[gone]
+
+
+def _map_pixels(view: Image) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
+    """The pixels of the minimap itself, and those of the markers on it and around it."""
+    area = _part(view, _MINIMAP)
+    markers = _near_markers(area)
+    return _minimap_pixels(area, markers), markers
 
 
 def _tinted(area: Image) -> tuple[Image, NDArray[np.bool_]]:
@@ -574,7 +606,7 @@ def _tinted_lines(area: Image, smooth: Image, letters: NDArray[np.bool_]) -> lis
     return lines
 
 
-def _minimap_pixels(area: Image) -> NDArray[np.bool_]:
+def _minimap_pixels(area: Image, markers: NDArray[np.bool_]) -> NDArray[np.bool_]:
     """The floor of the minimap with its lines and the markers on it."""
     low, high = area.min(axis=2), area.max(axis=2)
     grey = (high - low < 12) & (low >= 108) & (high <= 205)
@@ -602,13 +634,11 @@ def _minimap_pixels(area: Image) -> NDArray[np.bool_]:
     site = (olive > 22) & (olive < 75) & (np.abs(green - red) < 14) & (green > 110)
     site_floor = cv2.morphologyEx(site.astype(np.uint8), cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
     around = cv2.dilate(own, np.ones((25, 25), np.uint8)) > 0
-    return np.asarray(
-        (own > 0) | lines | ((site_floor > 0) | _near_markers(area)) & around, np.bool_
-    )
+    return np.asarray((own > 0) | lines | ((site_floor > 0) | markers) & around, np.bool_)
 
 
 def _near_markers(area: Image) -> NDArray[np.bool_]:
-    """The markers of the players, the spike and the barriers, by colours no name has."""
+    """The markers of the players, the spike, abilities and barriers, by colours no name has."""
     blue, green, red = (area[:, :, i].astype(np.int16) for i in range(3))
     strong = (
         (2 * green - blue - red > 90)
@@ -620,8 +650,27 @@ def _near_markers(area: Image) -> NDArray[np.bool_]:
     )
     large = stats[:, 4] >= 12
     large[0] = False
+    marked = large[labels]
+    # The scene has these weaker colours too, but not in the size of a marker: enemies, the
+    # crosses of the dead, and the black circles of the abilities with their white sign.
+    white = area.min(axis=2) > 170
+    for colour, least, sign in (
+        (red - np.maximum(green, blue) > 45, 20, False),
+        (blue - red > 60, 20, False),
+        (area.max(axis=2) < 48, 60, True),
+    ):
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(
+            colour.astype(np.uint8), connectivity=8
+        )
+        for index, (x, y, w, h, size) in enumerate(stats[1:count].tolist(), start=1):
+            if size < least or max(w, h) > 34 or min(w, h) < 6 or max(w, h) > 2.2 * min(w, h):
+                continue
+            place = (slice(y, y + h), slice(x, x + w))
+            if sign and (min(w, h) < 14 or white[place].mean() < 0.06):
+                continue
+            marked[place] |= labels[place] == index
     round_shape = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (21, 21))
-    markers = cv2.morphologyEx(large[labels].astype(np.uint8), cv2.MORPH_CLOSE, round_shape)
+    markers = cv2.morphologyEx(marked.astype(np.uint8), cv2.MORPH_CLOSE, round_shape)
     return np.asarray(cv2.dilate(markers, round_shape) > 0, np.bool_)
 
 
@@ -1352,6 +1401,20 @@ def _part(view: Image, box: Box) -> Image:
 def _inside(box: Box, area: Box) -> bool:
     x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
     return area[0] <= x <= area[2] and area[1] <= y <= area[3]
+
+
+def _beside(box: Box, areas: Sequence[Box]) -> list[Box]:
+    """The parts of the box to the left and to the right of the areas in its height."""
+    parts = [box]
+    for left, top, right, bottom in areas:
+        if min(box[3], bottom) - max(box[1], top) > 4:
+            parts = [
+                part
+                for x0, y0, x1, y1 in parts
+                for part in ((x0, y0, min(x1, left), y1), (max(x0, right), y0, x1, y1))
+                if part[0] < part[2]
+            ]
+    return parts
 
 
 def _grown(box: Box, margin: int) -> Box:

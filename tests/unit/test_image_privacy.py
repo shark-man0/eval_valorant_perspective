@@ -613,3 +613,43 @@ def test_white_hat_on_the_killers_portrait_is_not_the_weapon() -> None:
 
     assert is_plain(after, (1608, 102, 1690, 124))
     assert is_same(before, after, (1200, 90, 1588, 135))
+
+
+def test_markers_on_the_minimap_stay_when_cards_are_behind_them() -> None:
+    before = buy_phase(np.full((1080, 1920, 3), (80, 82, 90), np.uint8))
+    draw_card(before, 60, 300)
+    cv2.rectangle(before, (120, 332), (420, 460), (118, 118, 118), -1)
+    markers = {
+        (150, 316): (60, 60, 125),  # an enemy
+        (182, 316): (190, 130, 110),  # the cross of a dead teammate
+        (214, 316): (20, 20, 20),  # an ability, with its white sign
+    }
+    for centre, colour in markers.items():
+        cv2.circle(before, centre, 11, colour, -1, cv2.LINE_AA)
+    cv2.rectangle(before, (210, 311), (218, 321), (250, 250, 250), -1)
+    after = hide_names([before])[0]
+
+    for x, y in markers:
+        assert is_same(before, after, (x - 12, y - 12, x + 13, y + 13))
+
+
+def test_card_beside_the_report_does_not_cover_the_damage() -> None:
+    before = buy_phase(np.full((1080, 1920, 3), 90, np.uint8))
+    before[380:700, 1510:1900] = 45
+    cv2.putText(before, "BATTLE REPORT", (1620, 400), 0, 0.6, (240, 240, 240), 2, cv2.LINE_AA)
+    draw_card(before, 1350, 430, "somebody els")
+    before[430:495, 1510:1900] = 45
+    cv2.putText(before, "159", (1520, 455), 0, 0.9, (255, 255, 255), 2, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_same(before, after, (1518, 430, 1580, 458))
+    assert is_plain(after, (1426, 436, 1508, 458))
+
+
+def test_crosshair_stays_in_the_buy_phase() -> None:
+    before = buy_phase(np.full((1080, 1920, 3), (90, 100, 95), np.uint8))
+    cv2.putText(before, "somebodyelse", (900, 546), 0, 0.55, (255, 255, 255), 1, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_same(before, after, (947, 527, 973, 553))
+    assert is_plain(after, (902, 534, 944, 548))
