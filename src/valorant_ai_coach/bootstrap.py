@@ -123,6 +123,7 @@ def build_services(
             hud_processor = TimelineVideoProcessor(
                 assets=TimelineAssets.load(Path(selected.timeline_assets_path)),
                 work_root=data_dir / TIMELINE_WORK, ffmpeg=ffmpeg_path, ffprobe=ffprobe_path,
+                with_ai=not selected.mock_ai,
             )
     elif selected.hud_mode == "real":
         layout_path = (
@@ -200,11 +201,12 @@ def build_services(
         raise ValueError(f"未対応のHUDモードです: {selected.hud_mode}")
 
     selector = RuleSelector(registry)
-    if selected.hud_mode == "timeline":
-        # Not connected to the AI yet: whatever the rule engine cannot decide is unscored.
-        coach: RoundCoach = MissingFactAbstentionCoach(MockCoachAdapter(), selector)
-    elif selected.mock_ai:
+    coach: RoundCoach
+    if selected.mock_ai:
         coach = MockCoachAdapter()
+        if selected.hud_mode == "timeline":
+            # Real Rounds: whatever the rule engine cannot decide is unscored.
+            coach = MissingFactAbstentionCoach(coach, selector)
     else:
         api_key = settings_store.get_api_key()
         if not api_key:

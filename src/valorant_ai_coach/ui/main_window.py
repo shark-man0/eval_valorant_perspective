@@ -511,8 +511,7 @@ class MainWindow(QMainWindow):
         if self.probe_worker is not None:
             return
         settings = self.backend.get_settings()
-        if (settings.hud_mode != "timeline" and not settings.mock_ai
-                and not self.backend.has_api_key()):
+        if not settings.mock_ai and not self.backend.has_api_key():
             QMessageBox.warning(
                 self,
                 "APIキーが必要です",
@@ -1432,7 +1431,8 @@ class MainWindow(QMainWindow):
     def _refresh_mode_label(self) -> None:
         settings = self.backend.get_settings()
         if settings.hud_mode == "timeline":
-            self.mode_label.setText("共通タイムライン（試験中）/ AI採点なし")
+            judge = "AI採点なし" if settings.mock_ai else f"OpenAI: {settings.model_id}"
+            self.mode_label.setText(f"共通タイムライン（試験中）/ {judge}")
             return
         ai_mode = "Mock AI" if settings.mock_ai else f"OpenAI: {settings.model_id}"
         hud_mode = "Mock HUD" if settings.hud_mode == "mock" else "実HUD"

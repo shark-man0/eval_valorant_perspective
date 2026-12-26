@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -115,13 +116,17 @@ def test_timeline_analysis_is_chosen_in_settings_and_its_results_open_visibly(
     window = MainWindow(backend)
     try:
         dialog.hud_mode.setCurrentIndex(dialog.hud_mode.findData('timeline'))
-        assert not dialog.mock_ai.isEnabled()
+        assert dialog.mock_ai.isChecked()
         dialog.timeline_assets_path.setText(str(assets))
         dialog._save()
         assert store.load().hud_mode == 'timeline'
         assert backend.get_settings().timeline_assets_path == str(assets)
         window._refresh_mode_label()
         assert window.mode_label.text() == '共通タイムライン（試験中）/ AI採点なし'
+        monkeypatch.setattr(backend, 'get_settings', lambda: replace(
+            store.load(), mock_ai=False, model_id='model-x'))
+        window._refresh_mode_label()
+        assert window.mode_label.text() == '共通タイムライン（試験中）/ OpenAI: model-x'
 
         evaluation = EvaluationView(
             'e', 'unscored', '題', 'POS-01', (), '場面', (), (), '理由', None, 0., 'Positioning',

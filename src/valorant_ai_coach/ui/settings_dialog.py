@@ -62,9 +62,6 @@ class SettingsDialog(QDialog):
         self.hud_mode.addItem("共通タイムライン（試験中）", "timeline")
         index = self.hud_mode.findData(settings.hud_mode)
         self.hud_mode.setCurrentIndex(max(0, index))
-        # The timeline analysis never calls an AI, so the choice does not apply to it.
-        self.hud_mode.currentIndexChanged.connect(self._update_mock_ai)
-        self._update_mock_ai()
         self.mock_case_id = QLineEdit(settings.mock_case_id)
         self.mock_case_id.setPlaceholderText("例: TC-029")
         self.hud_layout_path = QLineEdit(settings.hud_layout_path)
@@ -151,7 +148,7 @@ class SettingsDialog(QDialog):
         ))
         timeline_notice = QLabel(
             "共通タイムラインは試験中です。結果の正しさは独立した録画で確認できていません。"
-            "AI採点は行わず、AIが必要なルールは採点保留にします。統計には含めません。"
+            "Mock AIがオンの間は、AIが必要なルールを採点保留にします。統計には含めません。"
             "38分の録画で約30分かかり、途中で約12GBの空き容量を使います。"
         )
         timeline_notice.setWordWrap(True)
@@ -222,9 +219,6 @@ class SettingsDialog(QDialog):
         layout.addLayout(form)
         layout.addWidget(hud_note)
         layout.addWidget(buttons)
-
-    def _update_mock_ai(self) -> None:
-        self.mock_ai.setEnabled(self.hud_mode.currentData() != "timeline")
 
     def _file_field(self, field: QLineEdit, title: str, file_filter: str) -> QWidget:
         container = QWidget()

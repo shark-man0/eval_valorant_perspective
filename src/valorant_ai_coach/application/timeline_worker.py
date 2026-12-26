@@ -17,14 +17,19 @@ import shutil
 import subprocess
 import sys
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from fractions import Fraction
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from valorant_ai_coach.parallel import default_workers
 from valorant_ai_coach.resources import map_worker_root
 from valorant_ai_coach.temporal.media_tools import ENVIRONMENT, media_tool, stop_decoders
+
+if TYPE_CHECKING:
+    from valorant_ai_coach.application.timeline_evaluation import PreparedTimeline
+    from valorant_ai_coach.rules.engagement_motion import MotionFrame
 
 LOGGER = logging.getLogger(__name__)
 CANCELLED_EXIT_CODE = 3
@@ -125,6 +130,10 @@ def run_request(request: dict[str, Any], progress: Callable[[str, float], None])
     )
     from valorant_ai_coach.facts.timeline_promotion import PromotionPolicy, TimelinePromoter
     from valorant_ai_coach.knowledge import second_features
+    from valorant_ai_coach.knowledge.magazine_frames import (
+        first_shot_windows,
+        read_magazine_frames,
+    )
     from valorant_ai_coach.temporal import independent_evaluation
     from valorant_ai_coach.temporal.lean_bundle import load_lean_bundle
     from valorant_ai_coach.temporal.replay import (
@@ -199,14 +208,25 @@ def run_request(request: dict[str, Any], progress: Callable[[str, float], None])
     progress("packages", 0.0)
     bundle, _ = load_lean_bundle(timeline)
     metadata = request["metadata"]
-    prepared = prepare_timeline(
-        bundle, match_id=request["match_id"],
-        source_video={"path": str(video), "fps": metadata["fps"], "width": metadata["width"],
-                      "height": metadata["height"], "duration_sec": metadata["duration_sec"]},
-        promoter=TimelinePromoter(PromotionPolicy.load(None)),
-        second_features=(load_records(features), records_source_sha256(features)),
-        frame_refs=load_frame_refs(features), save_economy_context=True,
-    )
+    records = load_records(features), records_source_sha256(features)
+    frame_refs = load_frame_refs(features)
+
+    def prepare(motion_frames: Sequence[MotionFrame] | None) -> PreparedTimeline:
+        return prepare_timeline(
+            bundle, match_id=request["match_id"],
+            source_video={"path": str(video), "fps": metadata["fps"],
+                          "width": metadata["width"], "height": metadata["height"],
+                          "duration_sec": metadata["duration_sec"]},
+            promoter=TimelinePromoter(PromotionPolicy.load(None)), second_features=records,
+            frame_refs=frame_refs, motion_frames=motion_frames, save_economy_context=True,
+        )
+
+    prepared = prepare(None)
+    windows = first_shot_windows(prepared.packages)
+    if windows:  # now that the fights are known, place their first shots on the frame
+        prepared = prepare(read_magazine_frames(
+            video, windows, time_base=Fraction(TIME_BASE), cache=cache, ffmpeg=ffmpeg,
+            workers=default_workers()))
     target = work / RESULT_NAME
     partial = target.with_name(target.name + ".partial")
     partial.write_text(json.dumps({
