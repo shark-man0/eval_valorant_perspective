@@ -231,7 +231,7 @@ The previous PyInstaller whole-`config/` risk (SEC-06) was resolved by the Windo
   - Mock AI mode avoids API upload
   - bounded frame selection; no raw video upload
   - `store=False`
-  - `ai/image_privacy.py` hides names in the copies sent by both paths: kill feed, combat report, buy menu, scoreboard, lower-left chat/voice/spectated name, small white text in the scene, the names on teammates' buy-phase cards (light green text, and the row above the card's middle line, also over the minimap and behind the scoreboard), and the Discord voice overlay and notification at the upper left
+  - `ai/image_privacy.py` hides names in the copies sent by both paths: kill feed (with revivals and the fading first row), combat report, buy menu, scoreboard, agent introduction, lower-left chat/voice/spectated name, small white text in the scene, the names on teammates' buy-phase cards (light green text, and the row above the card's middle line, also over the minimap and behind the scoreboard), and the Discord voice overlay (with the tag beside a name) and notification at the upper left
   - an image that cannot be read or is not 16:9 is not sent
   - local evidence images and the recognisers' input are unchanged
 - Residual risk:
