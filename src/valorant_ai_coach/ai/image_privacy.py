@@ -118,6 +118,7 @@ _TOP_TEXT: tuple[Box, ...] = ((60, 12, 440, 48), (900, 25, 1020, 75))  # place, 
 _SCORES: Box = (395, 0, 1530, 80)
 _LOWER_HUD: Box = (500, 930, 1440, 1080)  # HP, abilities, ammo
 _CROSSHAIR: Box = (946, 526, 974, 554)
+_AIM: Box = (922, 502, 998, 578)  # around the crosshair
 _FRAME_RATE: Box = (1735, 175, 1920, 285)
 # The game's own text and icons, where white text is not a person's name.
 _GAME_TEXT: tuple[Box, ...] = (
@@ -290,6 +291,8 @@ def _hide(image: Image, view: Image, voice: Sequence[Box]) -> Image:
         # Nobody aims now, so covering a little of the scene costs nothing.
         rows = _card_rows(view)
         for name in _card_names(view, rows, scoreboard=scoreboard):
+            if _overlap(name, _AIM) and not any(_overlap(name, row) for row in rows):
+                continue  # rather a sign of the scene than a card without its frame
             for box in _beside(name, in_front):
                 _fill(result, box)
         faint_lines = _faint_lines(view, scoreboard=scoreboard)
@@ -491,7 +494,8 @@ def _crossed_names(view: Image, lines: Sequence[Box]) -> list[Box]:
     """The lines of the buy phase with the white names that something crosses.
 
     Teammates stand close together then, so one name runs into another or into a marker. Only
-    for the buy phase: with no enemy about, a bar too many costs nothing.
+    for the buy phase: with no enemy about, a bar too many costs nothing, but around the crosshair
+    only the lines given stay.
     """
     white = _white(view)
     glyphs = _glyphs(white)
@@ -505,7 +509,8 @@ def _crossed_names(view: Image, lines: Sequence[Box]) -> list[Box]:
         and abs(one[1] - other[1]) <= 4
         and abs(one[3] - other[3]) <= 4
     ]
-    return whole + joined
+    sure, guessed = whole[: len(lines)], whole[len(lines) :] + joined
+    return sure + [box for box in guessed if not _overlap(box, _AIM)]
 
 
 def _clear_minimap(
@@ -1443,6 +1448,10 @@ def _part(view: Image, box: Box) -> Image:
 def _inside(box: Box, area: Box) -> bool:
     x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
     return area[0] <= x <= area[2] and area[1] <= y <= area[3]
+
+
+def _overlap(one: Box, other: Box) -> bool:
+    return one[0] < other[2] and other[0] < one[2] and one[1] < other[3] and other[1] < one[3]
 
 
 def _beside(box: Box, areas: Sequence[Box]) -> list[Box]:

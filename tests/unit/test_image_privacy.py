@@ -694,3 +694,11 @@ def test_voice_row_that_seems_too_short_is_hidden_to_its_end() -> None:
 
     assert steps(before, name) > 12
     assert steps(after, (84, 78, 274, 90)) < 8
+
+
+def test_writing_of_the_scene_around_the_crosshair_is_not_a_card() -> None:
+    before = buy_phase(np.full((1080, 1920, 3), (60, 60, 120), np.uint8))
+    cv2.putText(before, "SAFELY", (960, 572), 0, 0.55, (120, 160, 130), 2, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_same(before, after, (924, 504, 996, 576))
