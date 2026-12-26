@@ -704,7 +704,7 @@ class TimelinePromoter:
         limit = int(self.knowledge.rule("round_time_limit_sec"))
         named: dict[int, list[SecondView]] = {}
         for row in view.seconds[max(0, previous_end):max(0, seg_end)]:
-            reading = _round_clock(row)
+            reading = round_clock(row)
             if reading is not None and PURCHASE_CLOCK_MAX_SEC < reading <= limit:
                 named.setdefault(row.index + reading - limit, []).append(row)
 
@@ -859,7 +859,7 @@ class TimelinePromoter:
         purchase: set[int] = set()
         combat_until = item.start.time_sec
         for row in view.seconds[item.start.time_sec:high]:
-            reading = _round_clock(row)
+            reading = round_clock(row)
             if reading is None:
                 continue
             zero = row.index + reading
@@ -1137,6 +1137,21 @@ class TimelinePromoter:
             row for row in view.seconds[item.window[0]:item.start.time_sec]
             if row.round_value == "BUY" and row.round_status == _OBSERVED
         ]
+        rule = "shared_timeline_observed_buy_phase_before_round_start"
+        if len(rows) < self.policy.buy_min_observed_seconds:
+            # The purchase banner reads differently in Round 12, at match point and in
+            # overtime. The purchase clock counts down to the same start.
+            zero = item.start.time_sec - 1
+            rows = [
+                row for row in view.seconds[item.window[0]:item.start.time_sec]
+                if row in rows or (
+                    (reading := round_clock(row)) is not None
+                    and 0 < reading <= PURCHASE_CLOCK_MAX_SEC
+                    and abs(row.index + reading - zero)
+                    <= self.policy.start_clock_max_disagreement_sec
+                )
+            ]
+            rule = "purchase_clock_counts_down_to_round_start"
         if len(rows) < self.policy.buy_min_observed_seconds:
             item.abstentions["buy_phase_insufficient_observed_seconds"] += 1
             return
@@ -1160,7 +1175,7 @@ class TimelinePromoter:
                     # The shown credits fell inside [from_sec, to_sec]: something was
                     # bought there, so the shop was open.
                     "purchase_intervals": purchases,
-                    "promotion_rule": "shared_timeline_observed_buy_phase_before_round_start",
+                    "promotion_rule": rule,
                 },
                 evidence_refs=tuple(dict.fromkeys(r for row in rows for r in row.evidence_refs)),
             )
@@ -1549,7 +1564,7 @@ def _clock_seconds(value: Any) -> int | None:
     return 60 * minute + second
 
 
-def _round_clock(row: SecondView) -> int | None:
+def round_clock(row: SecondView) -> int | None:
     """The one Round-clock value (seconds) this second reads, or ``None``."""
     values = {
         c["value"] if isinstance(c.get("value"), int) and not isinstance(c["value"], bool)
