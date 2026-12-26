@@ -371,7 +371,9 @@ def _solid_feed(background, rows):
     feed[:, :] = background
     for top, (killer, victim, mark) in zip(SOLID_ROW_TOPS, rows, strict=False):
         bottom = top + SOLID_ROW_HEIGHT
-        feed[top:bottom, 120:300] = colours[killer]
+        feed[top:bottom, 200:300] = colours[killer]  # it pales away from the divider
+        feed[top:bottom, 120:200] = (
+            0.75 * colours[killer] + 0.25 * feed[top:bottom, 120:200]).astype(np.uint8)
         feed[top:bottom, 300:460] = (
             0.75 * colours[victim] + 0.25 * feed[top:bottom, 300:460]).astype(np.uint8)
         if mark == "bar":  # the frame's end, over the whole height of the entry
@@ -400,6 +402,28 @@ def test_kill_feed_reads_entries_on_a_background_of_the_team_colours() -> None:
     hidden = _solid_feed((120, 130, 60), rows)
     hidden[51:84] = (120, 130, 60)
     assert reader.read_or_none(hidden) is None
+
+
+def test_kill_feed_entry_whose_victim_half_alone_keeps_its_colour() -> None:
+    from valorant_ai_coach.knowledge.kill_feed import KillFeedReader
+
+    feed = _solid_feed((60, 90, 110), [("enemy", "ally", None), ("ally", "ally", None)])
+    feed[11:44, 200:320] = feed[11, 120]  # the killer half pales up to the divider
+    feed[11:44, 320:345] = feed[60, 250]
+    entries = KillFeedReader().read_or_none(feed)
+    assert entries is not None
+    assert [(e.killer_team, e.victim_team) for e in entries] == [
+        ("enemy", "ally"), ("ally", "ally")]
+
+
+def test_kill_feed_own_revival_and_own_death_are_not_own_kills() -> None:
+    from valorant_ai_coach.knowledge.kill_feed import KillFeedReader
+
+    rows = [("ally", "ally", "bar"), ("enemy", "ally", "bar"), ("ally", "enemy", "bar")]
+    entries = KillFeedReader().read_or_none(_solid_feed((40, 40, 40), rows))
+    assert entries is not None
+    assert [(e.recorder_killer, e.recorder_victim) for e in entries] == [
+        (False, False), (False, True), (True, False)]
 
 
 def test_kill_feed_reads_consecutive_kills_of_the_local_player_by_the_frame_end() -> None:

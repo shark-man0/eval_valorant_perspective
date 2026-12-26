@@ -77,7 +77,11 @@ SOLID_MIN_RUN = 8
 SOLID_GAP_MAX = 0.3  # share of those columns that keep the colour in a gap of the list
 SOLID_RIGHT_END = 460
 VICTIM_NAME = (115, 60)  # columns before the right end, free of the divider and portrait
-VICTIM_MIN_COLOURED = 0.3  # share of the victim name area that shows a team's hue
+SOLID_BAR = 0.6  # share of the columns after the first opaque one that are opaque
+VICTIM_SIDE = 305  # an opaque part that starts here is the victim's end
+KILLER_NAME = (70, 10)  # columns before the first opaque one
+MIN_COLOURED = 0.3  # share of a name area that shows a team's hue
+WEAPON_REACH = 200  # columns before the first opaque one that hold the weapon icon
 # The weapon icon is the widest white silhouette in the band, between the two
 # portraits (white hair or masks read as white) and at least this tall; name glyphs
 # are separate shapes.
@@ -139,6 +143,8 @@ def _weapon_width(hsv: NDArray[np.uint8], top: int, bottom: int, x0: int, x1: in
     widths = [
         int(stats[i, cv2.CC_STAT_WIDTH]) for i in range(1, count)
         if stats[i, cv2.CC_STAT_HEIGHT] >= WEAPON_MIN_HEIGHT
+        # A portrait's hair or mask runs to the entry's edge.
+        and (stats[i, cv2.CC_STAT_TOP] > 0 or stats[i, cv2.CC_STAT_WIDTH] > VICTIM_PORTRAIT_WIDTH)
         and stats[i, cv2.CC_STAT_LEFT] >= x0 + KILLER_PORTRAIT_WIDTH
         and stats[i, cv2.CC_STAT_LEFT] + stats[i, cv2.CC_STAT_WIDTH] < x1 - VICTIM_PORTRAIT_WIDTH
     ]
@@ -179,6 +185,17 @@ def _solid_masks(hsv: NDArray[np.uint8]) -> tuple[NDArray[np.bool_], NDArray[np.
     return masks[0], masks[1]
 
 
+def _hue_team(area: NDArray[np.uint8]) -> str | None:
+    """The team whose hue an area shows, or None."""
+    hue, coloured = area[:, :, 0], area[:, :, 1] > 50
+    shares = {
+        "ally": float((coloured & (hue >= 60) & (hue <= 110)).mean()),
+        "enemy": float((coloured & ((hue < 12) | (hue > 168))).mean()),
+    }
+    team = max(shares, key=lambda side: shares[side])
+    return team if shares[team] >= MIN_COLOURED else None
+
+
 def _solid_list(hsv: NDArray[np.uint8]) -> list[tuple[int, int, int, str, str]] | None:
     """Entries by the opaque colour of their killer half: (top, bottom, first
     killer column, killer team, victim team). None unless every row down to the end of
@@ -206,20 +223,26 @@ def _solid_list(hsv: NDArray[np.uint8]) -> list[tuple[int, int, int, str, str]] 
         if ended:
             return None  # a row above this one was not read
         killer_team = min(starts, key=lambda team: starts[team])
+        first = starts[killer_team]
         if len(starts) == 2:
             victim_team = max(starts, key=lambda team: starts[team])
         else:  # the victim half lets the background through: its hue only
-            name = hsv[top + 2:bottom - 2, SOLID_RIGHT_END - VICTIM_NAME[0]
-                       :SOLID_RIGHT_END - VICTIM_NAME[1]]
-            hue, coloured = name[:, :, 0], name[:, :, 1] > 50
-            shares = {
-                "ally": float((coloured & (hue >= 60) & (hue <= 110)).mean()),
-                "enemy": float((coloured & ((hue < 12) | (hue > 168))).mean()),
-            }
-            victim_team = max(shares, key=lambda team: shares[team])
-            if shares[victim_team] < VICTIM_MIN_COLOURED:
+            rows = slice(top + 2, bottom - 2)
+            shown = _hue_team(hsv[rows, SOLID_RIGHT_END - VICTIM_NAME[0]
+                                  :SOLID_RIGHT_END - VICTIM_NAME[1]])
+            if shown is None:
                 return None
-        listed.append((top, bottom, starts[killer_team], killer_team, victim_team))
+            victim_team = shown
+            solid = masks[killer_team][top + SOLID_EDGE[0]:top + SOLID_EDGE[1], first:]
+            if victim_team == killer_team and first >= VICTIM_SIDE:
+                # Only the victim's end kept its colour: left of it is the killer half.
+                killer_team = _hue_team(hsv[rows, first - KILLER_NAME[0]
+                                            :first - KILLER_NAME[1]]) or killer_team
+            elif victim_team == killer_team and solid.mean() >= SOLID_BAR:
+                # The entry is still drawn: one bar in the killer's colour. (A revival
+                # is opaque only near its middle.)
+                victim_team = "enemy" if killer_team == "ally" else "ally"
+        listed.append((top, bottom, first, killer_team, victim_team))
     return listed or None
 
 
@@ -365,6 +388,7 @@ class KillFeedReader:
         ])
         solid = _solid_list(hsv)
         teams: dict[int, tuple[int, str, str]] = {}
+        opaque: dict[int, tuple[tuple[int, int], int]] = {}
         if solid is not None:
             bands = listed or []
             listed = []
@@ -375,6 +399,7 @@ class KillFeedReader:
                              >= FRAME_BAND_OVERLAP * SOLID_ROW_HEIGHT), None)
                 listed.append(band or (top, bottom))
                 teams[listed[-1][0]] = (-1 if band else first, killer_side, victim_side)
+                opaque[listed[-1][0]] = ((top, bottom), first)
         if listed is None:
             return None
         entries = []
@@ -382,7 +407,12 @@ class KillFeedReader:
             columns = np.where(closed[top:bottom].mean(axis=0) > 0.5)[0]
             x0, x1 = int(columns.min()), int(columns.max()) + 1
             if top in teams and teams[top][0] >= 0:
-                x0, x1 = max(0, teams[top][0] - KILLER_PORTRAIT_WIDTH - 60), SOLID_RIGHT_END
+                x0, x1 = max(0, teams[top][0] - WEAPON_REACH), SOLID_RIGHT_END
+            # The wide range loses a faded killer half: count from the opaque part.
+            row, weapon_from = (top, bottom), x0
+            if top in opaque:
+                row, first = opaque[top]
+                weapon_from = min(x0, first - WEAPON_REACH)
             span = x1 - x0
             left = slice(x0, x0 + span // 4)
             # Victim name area: just left of the victim portrait.
@@ -406,6 +436,10 @@ class KillFeedReader:
             # The local player is on the recorder's team: the framed half is "ally"
             # whatever its (paler) fill reads.
             sides = teams[top][1:] if top in teams else (team(left), team(right))
+            if top in teams and recorder_killer and sides[1] == "ally":
+                # Not the recorder's elimination: their own revival (framed at both
+                # ends), or the start of the frame around their half as the victim.
+                recorder_killer, recorder_victim = False, sides[0] == "enemy"
             killer_team = "ally" if recorder_killer else sides[0]
             victim_team = "ally" if recorder_victim else sides[1]
             victim, victim_score = (None, 0.0)
@@ -423,5 +457,5 @@ class KillFeedReader:
             entries.append(FeedEntry((top + bottom) // 2, killer_team, victim_team,
                                      killer, killer_score, victim, victim_score,
                                      recorder_victim, recorder_killer,
-                                     _weapon_width(hsv, top, bottom, x0, x1)))
+                                     _weapon_width(hsv, *row, weapon_from, x1)))
         return entries
