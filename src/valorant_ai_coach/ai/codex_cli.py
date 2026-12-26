@@ -14,6 +14,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 from collections.abc import Mapping, Sequence
@@ -91,7 +92,7 @@ def _environment() -> dict[str, str]:
 
 
 def _popen_options() -> dict[str, Any]:
-    if os.name == "nt":
+    if sys.platform == "win32":
         return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
     return {"start_new_session": True}
 
@@ -101,7 +102,7 @@ def _stop(process: subprocess.Popen[str]) -> None:
     if process.poll() is not None:
         return
     with suppress(OSError, subprocess.TimeoutExpired):
-        if os.name == "nt":
+        if sys.platform == "win32":
             subprocess.run(
                 ["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True,
                 check=False, timeout=10, **_popen_options(),
