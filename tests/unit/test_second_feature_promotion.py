@@ -580,6 +580,22 @@ def test_a_drawn_entry_is_gone_five_seconds_later():
     assert [a.sec for a in feed_arrivals(fresh, 2.0)] == [10]
 
 
+def test_a_revival_is_no_elimination_and_is_gone_five_seconds_later():
+    # A Clove revives herself: one team at both ends, no weapon icon.
+    revival = FeedKill("ally", "ally", None, False, False)
+    own = FeedKill("ally", "enemy", None, True, False, frame_read=True, weapon_px=60)
+    series = [*(_obs(s, revival) for s in range(10, 15)), _obs(15, own), _obs(16, own)]
+    arrivals = feed_arrivals(series, 2.0)
+    assert [(a.sec, a.kind, a.recorder_killer) for a in arrivals] == [
+        (15, "elimination", False), (15, "highlight", True)]
+    # A kill first read before its victim's half and its weapon were drawn may still be
+    # shown five seconds later: the entry below it is the new one.
+    kill = replace(own, recorder_killer=False)
+    series = [_obs(10, revival), *(_obs(s, kill) for s in range(11, 15)), _obs(15, kill, own)]
+    assert [(a.sec, a.kind) for a in feed_arrivals(series, 2.0)] == [
+        (10, "elimination"), (15, "elimination"), (15, "highlight")]
+
+
 def test_a_victim_frame_on_a_teammates_kill_is_ignored():
     odd = FeedKill("ally", "ally", None, False, True)
     plain = FeedKill("ally", "enemy", "Jett", False, False, weapon_px=76)

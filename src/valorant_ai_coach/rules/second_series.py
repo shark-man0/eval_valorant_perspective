@@ -50,7 +50,7 @@ VICTIM_MIN_SCORE = 0.6
 # Kill-feed readers whose local-player mark is the frame around the player's half. A
 # row of another reader, or without ``feed_reader`` (the first one), took any yellow
 # near the killer end (an assist, a portrait) for the local player's entry.
-FRAME_READERS = frozenset({"kill_feed_v3"})
+FRAME_READERS = frozenset({"kill_feed_v3", "kill_feed_v4"})
 
 
 @dataclass(frozen=True)
