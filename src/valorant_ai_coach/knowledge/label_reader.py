@@ -23,7 +23,7 @@ import base64
 import json
 import zlib
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import cv2
@@ -36,7 +36,7 @@ from .catalog import DEFAULT_VERSION, KNOWLEDGE_DIR, GameKnowledge, load_game_kn
 
 ImageU8 = NDArray[np.uint8]
 
-READER_VERSION = "hud_labels_v2"
+READER_VERSION = "hud_labels_v3"
 TEMPLATE_SCHEMA = "hud_label_templates_v1"
 LANGUAGE = "ja-JP"
 FRAME_SIZE = (1920, 1080)
@@ -118,6 +118,9 @@ class LocationReading(LabelReading):
     region: str | None = None
     super_region: str | None = None
     maps: tuple[str, ...] = ()  # the maps that print this name
+    # Map -> name, for the maps on which an unread name is clear: "Mid Bend" and "Mid
+    # Vent" look alike, but no map has both.
+    by_map: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -188,21 +191,27 @@ def _decide(candidates: Mapping[str, tuple[float, ...]],
     return best if accepted else None, weakest, margin
 
 
+def printed_regions(knowledge: GameKnowledge) -> dict[str, dict[str, tuple[str, str]]]:
+    """Printed name -> map name -> (super region, region)."""
+    labels: dict[str, dict[str, tuple[str, str]]] = {}
+    for game_map in knowledge.maps:
+        for callout in game_map.callouts:
+            region, super_region = callout.names[LANGUAGE]
+            in_maps = labels.setdefault(f"{super_region} {region}", {})
+            if game_map.name in in_maps:
+                raise ValueError(f"{game_map.name} prints one name for two regions")
+            in_maps[game_map.name] = (callout.super_region, callout.region)
+    return labels
+
+
 class LocationLabelReader:
     """The region name above the minimap, for one map or, without one, for all maps."""
 
     def __init__(self, knowledge: GameKnowledge | None = None) -> None:
         knowledge = knowledge or load_game_knowledge()
         self.words = _load_words("location", knowledge.game_version)
-        # Printed text -> map name -> (super region, region).
-        self.labels: dict[str, dict[str, tuple[str, str]]] = {}
-        for game_map in knowledge.maps:
-            for callout in game_map.callouts:
-                region, super_region = callout.names[LANGUAGE]
-                in_maps = self.labels.setdefault(f"{super_region} {region}", {})
-                if game_map.name in in_maps:
-                    raise ValueError(f"{game_map.name} prints one name for two regions")
-                in_maps[game_map.name] = (callout.super_region, callout.region)
+        self.labels = printed_regions(knowledge)
+        self.maps = tuple(game_map.name for game_map in knowledge.maps)
 
     def read(self, image: ImageU8, map_name: str | None = None) -> LocationReading:
         """``image`` is a full frame or the ``LOCATION_ROI`` crop."""
@@ -219,11 +228,17 @@ class LocationLabelReader:
             scores[text] = (matches.at(first, x, LOCATION_Y),
                             matches.at(second, x + a + WORD_GAP, LOCATION_Y))
             weights[text] = (a, b)
-        read, score, margin = _decide(
-            scores, weights, ((MIN_LOCATION_SCORE, MIN_MARGIN),
-                              (SHARP_LOCATION_SCORE, SHARP_LOCATION_MARGIN)))
+        limits = ((MIN_LOCATION_SCORE, MIN_MARGIN),
+                  (SHARP_LOCATION_SCORE, SHARP_LOCATION_MARGIN))
+        read, score, margin = _decide(scores, weights, limits)
         if read is None:
-            return LocationReading(None, None, score, margin)
+            by_map = {}
+            if map_name is None and score >= MIN_LOCATION_SCORE:
+                for one in self.maps:
+                    own = {t: s for t, s in scores.items() if one in self.labels[t]}
+                    if (clear := _decide(own, weights, limits)[0]) is not None:
+                        by_map[one] = clear
+            return LocationReading(None, None, score, margin, by_map=by_map)
         in_maps = self.labels[read]
         meanings = {in_maps[map_name]} if map_name else set(in_maps.values())
         super_region, region = meanings.pop() if len(meanings) == 1 else (None, None)
@@ -257,6 +272,13 @@ class WeaponLabelReader:
         return WeaponReading(read, self.names[read], score, margin, self.slots[read])
 
 
+def location_record(place: LocationReading) -> dict[str, Any]:
+    """One row's ``location`` in the per-second readings."""
+    return {"text": place.text, "name": place.name, "maps": list(place.maps),
+            "by_map": dict(place.by_map),
+            "score": round(place.score, 3), "margin": round(place.margin, 3)}
+
+
 class LabelReaders:
     """``extract_second_features.py --labels-only``: both names, no followers needed."""
 
@@ -268,8 +290,7 @@ class LabelReaders:
     def read(self, frame: ImageU8, after: list[ImageU8]) -> dict[str, Any]:
         place, weapon = self.location.read(frame), self.weapon.read(frame)
         return {
-            "location": {"text": place.text, "name": place.name, "maps": list(place.maps),
-                         "score": round(place.score, 3), "margin": round(place.margin, 3)},
+            "location": location_record(place),
             "weapon": {"text": weapon.text, "name": weapon.name, "slot": weapon.slot,
                        "score": round(weapon.score, 3), "margin": round(weapon.margin, 3)},
             "label_reader": READER_VERSION,

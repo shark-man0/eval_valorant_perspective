@@ -18,6 +18,8 @@ PAYLOAD_NOTES: tuple[str, ...] = (
     "deterministic_facts の last_time_sec は、time_sec から同じ値が続けて読めた最後の時刻である。"
     "その間の読み取りはすべて同じ値で、confidence はその中の最小値である。",
     "round_package.frames の n 番目が、n 枚目の画像である。",
+    "zone_name は、ゲームがミニマップの上に表示する場所の名前である。"
+    "場所を書くときはこの名前を使う。",
 )
 
 # Bookkeeping of the promotion, for audits and tests; no scene is judged by it.
@@ -97,12 +99,33 @@ def remote_package(
         or str(event["event_id"]) in cited
     ]
     package["deterministic_facts"] = _merged_facts(facts, keep_fact_ids, snapshot_times)
+    _say_places_once(package)
     frames = round_package.get("frames", [])
     package["frames"] = [
         {"time_sec": round(float(frames[index]["time_sec"]), 3)}
         for index in image_indexes if index < len(frames)
     ]
     return {key: value for key, value in package.items() if value not in (None, {})}
+
+
+def _say_places_once(package: dict[str, Any]) -> None:
+    """The place stays in the ``zone_id`` Facts, with its name as the game prints it; the
+    snapshots would repeat both every few seconds."""
+    zones = [fact for fact in package["deterministic_facts"] if fact["key"] == "zone_id"]
+    known = {fact["value"] for fact in zones}
+    names: dict[str, str] = {}
+    snapshots = []
+    for snapshot in package.get("state_snapshots", []):
+        place = snapshot.get("player_location") or {}
+        if place.get("zone_id") in known:
+            names[place["zone_id"]] = place.get("zone_name", place["zone_id"])
+            snapshot = {k: v for k, v in snapshot.items() if k != "player_location"}
+        snapshots.append(snapshot)
+    if names:
+        package["state_snapshots"] = snapshots
+    for fact in zones:
+        if (name := names.get(fact["value"], fact["value"])) != fact["value"]:
+            fact["zone_name"] = name
 
 
 def _known(value: Any) -> Any:

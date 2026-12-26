@@ -46,6 +46,11 @@ from typing import Any, Protocol
 
 from valorant_ai_coach.facts import FactBuilder
 from valorant_ai_coach.facts.formal_map_position import FormalMapPositionPromoter
+from valorant_ai_coach.facts.location_label_promotion import (
+    LocationLabelPromoter,
+    LocationLabelReport,
+    drop_contradicted_zones,
+)
 from valorant_ai_coach.facts.reviewed_ally_entry import ReviewedAllyEntryPromoter
 from valorant_ai_coach.facts.reviewed_enemy import ReviewedEnemyPromoter
 from valorant_ai_coach.facts.reviewed_lurk import ReviewedLurkPromoter
@@ -269,6 +274,7 @@ class TimelineEvaluation:
     ally_entries: dict[str, Any] | None = None
     lurk_context: dict[str, Any] | None = None
     status_effects: dict[str, Any] | None = None
+    location_labels: dict[str, Any] | None = None
 
 
 # ----------------------------------------------------------------- segmentation
@@ -447,6 +453,7 @@ def build_round_package(
     source_video: Mapping[str, Any],
     fact_provider: FactProvider | None = None,
     view: TimelineView | None = None,
+    map_name: str | None = None,
 ) -> dict[str, Any]:
     events, facts = (fact_provider or NoFactProvider()).facts_for(bundle, round_)
     for item in [*events, *facts]:
@@ -488,7 +495,7 @@ def build_round_package(
         snapshots = [dict(snapshot) for snapshot in formal.snapshots]
         meta = {
             "side": str(formal.round_meta.get("side", "unknown")),
-            "map": "unknown",
+            "map": map_name or "unknown",
             "player_agent": str(formal.round_meta.get("player_agent", "unknown")),
             "player_role": str(formal.round_meta.get("player_role", "unknown")),
             "round_result": str(formal.round_meta.get("round_result", "unknown")),
@@ -519,7 +526,7 @@ def build_round_package(
         snapshots = []
         meta = {
             "side": "unknown",
-            "map": "unknown",
+            "map": map_name or "unknown",
             "player_agent": "unknown",
             "player_role": "unknown",
             "round_result": "unknown",
@@ -820,6 +827,7 @@ def prepare_timeline(
     map_report: dict[str, Any] | None = None
     save_report: dict[str, Any] | None = None
     plant_report: dict[str, Any] | None = None
+    places: LocationLabelReport | None = None
     if promoter is not None:
         view = TimelineView(bundle)
         promotion = promoter.promote(
@@ -831,6 +839,10 @@ def prepare_timeline(
                 bundle, promotion, records, records_sha256=records_sha256,
                 frame_refs=frame_refs, motion_frames=motion_frames,
             ).to_dict()
+            if any(record.location is not None for record in records):
+                places = LocationLabelPromoter().augment(
+                    view, promotion, records, frame_refs=frame_refs,
+                    recorder_agent=feature_report["recorder_agent"])
         if save_economy_context:
             from valorant_ai_coach.facts.save_context_promotion import SaveContextPromoter
 
@@ -865,11 +877,14 @@ def prepare_timeline(
                     bundle, promotion, map_items,
                     reference_sha256=map_binding["reference_sha256"],
                     reference_px_per_m=float(map_binding["reference_px_per_m"]))
+            if places is not None:
+                drop_contradicted_zones(map_items, places)
             fact_provider = MapFactProvider(fact_provider, map_items)
     packages = tuple(
         build_round_package(
             bundle, item, match_id=match_id, source_video=source_video,
             fact_provider=fact_provider, view=view,
+            map_name=None if places is None else places.map_name,
         )
         for item in rounds
     )
@@ -884,6 +899,7 @@ def prepare_timeline(
         "ally_entries": ally_report,
         "lurk_context": lurk_report,
         "status_effects": status_report,
+        "location_labels": None if places is None else places.to_dict(),
     })
 
 
@@ -1256,6 +1272,7 @@ def build_report(
         "ally_entry_promotion": evaluation.ally_entries,
         "lurk_context_promotion": evaluation.lurk_context,
         "status_effect_promotion": evaluation.status_effects,
+        "location_label_promotion": evaluation.location_labels,
         "scorability": scorability(evaluation),
         "unjudged_candidates": unjudged_report(evaluation),
         "result_tiers": result_tiers,
@@ -1607,6 +1624,7 @@ def run(
     engagement_motion_path: Path | None = None,
     ammo_path: Path | None = None,
     feed_path: Path | None = None,
+    labels_path: Path | None = None,
     development_map_facts_path: Path | None = None,
     spike_plant_path: Path | None = None,
     spike_plant_context_path: Path | None = None,
@@ -1783,7 +1801,9 @@ def run(
     if second_features_path is not None:
         if feed_path is not None and not feed_path.exists():
             raise TimelineEvaluationError("--feed で指定したファイルがありません")
-        records = load_records(second_features_path, ammo_path, feed_path)
+        if labels_path is not None and not labels_path.exists():
+            raise TimelineEvaluationError("--labels で指定したファイルがありません")
+        records = load_records(second_features_path, ammo_path, feed_path, labels_path)
         features = (records, records_source_sha256(second_features_path))
         # Without the local player's frame no kill is known to be the recorder's or a
         # teammate's: rules would abstain for a reason that a re-read removes.
@@ -1899,6 +1919,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                           help="#169 extract_second_features.py --ammo-only の出力（予備弾数）")
     evaluate.add_argument("--feed", type=Path,
                           help="extract_second_features.py --feed-only の出力（フィード再読）")
+    evaluate.add_argument("--labels", type=Path,
+                          help="extract_second_features.py --labels-only の出力（地名を読む前の"
+                               "特徴量に、本人の場所とマップ名を足す）")
     evaluate.add_argument("--engagement-motion", type=Path,
                           help="#169 extract_engagement_motion.py の出力（初弾のフレーム特定）")
     evaluate.add_argument("--development-map-report", type=Path,
@@ -1965,6 +1988,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         engagement_motion_path=args.engagement_motion,
         ammo_path=args.ammo,
         feed_path=args.feed,
+        labels_path=args.labels,
         development_map_facts_path=args.development_map_facts,
         spike_plant_path=args.spike_plant,
         spike_plant_context_path=args.spike_plant_context,
