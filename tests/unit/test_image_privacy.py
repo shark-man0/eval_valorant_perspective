@@ -542,22 +542,6 @@ def test_red_hair_on_a_revival_is_not_the_boundary_of_the_teams() -> None:
         assert is_same(before, after, kept)
 
 
-def test_name_behind_the_minimap_goes_and_the_map_stays() -> None:
-    before = buy_phase(np.full((1080, 1920, 3), (80, 82, 90), np.uint8))
-    draw_card(before, 60, 300)
-    floor = [(40, 140, 200, 290), (190, 200, 260, 420), (260, 300, 420, 380)]
-    for x0, y0, x1, y1 in floor:
-        cv2.rectangle(before, (x0, y0), (x1, y1), (118, 118, 118), -1)
-    cv2.circle(before, (330, 340), 12, (190, 230, 60), -1, cv2.LINE_AA)  # a teammate
-    shown = (134, 306, 186, 326)  # the first letters, left of the floor
-    after = hide_names([before])[0]
-
-    assert np.abs(np.diff(part(before, shown), axis=1)).max() > 40
-    assert np.abs(np.diff(part(after, shown), axis=1)).max() < 15
-    for x0, y0, x1, y1 in floor:
-        assert is_same(before, after, (x0, y0, x1, y1))
-
-
 def test_green_name_with_its_letters_run_together_is_hidden() -> None:
     before = buy_phase(np.full((1080, 1920, 3), (96, 100, 104), np.uint8))
     cv2.putText(before, "somebody", (700, 620), 0, 0.6, (118, 150, 115), 2, cv2.LINE_AA)
@@ -615,24 +599,6 @@ def test_white_hat_on_the_killers_portrait_is_not_the_weapon() -> None:
     assert is_same(before, after, (1200, 90, 1588, 135))
 
 
-def test_markers_on_the_minimap_stay_when_cards_are_behind_them() -> None:
-    before = buy_phase(np.full((1080, 1920, 3), (80, 82, 90), np.uint8))
-    draw_card(before, 60, 300)
-    cv2.rectangle(before, (120, 332), (420, 460), (118, 118, 118), -1)
-    markers = {
-        (150, 316): (60, 60, 125),  # an enemy
-        (182, 316): (190, 130, 110),  # the cross of a dead teammate
-        (214, 316): (20, 20, 20),  # an ability, with its white sign
-    }
-    for centre, colour in markers.items():
-        cv2.circle(before, centre, 11, colour, -1, cv2.LINE_AA)
-    cv2.rectangle(before, (210, 311), (218, 321), (250, 250, 250), -1)
-    after = hide_names([before])[0]
-
-    for x, y in markers:
-        assert is_same(before, after, (x - 12, y - 12, x + 13, y + 13))
-
-
 def test_card_beside_the_report_does_not_cover_the_damage() -> None:
     before = buy_phase(np.full((1080, 1920, 3), 90, np.uint8))
     before[380:700, 1510:1900] = 45
@@ -655,115 +621,19 @@ def test_crosshair_stays_in_the_buy_phase() -> None:
     assert is_plain(after, (902, 534, 944, 548))
 
 
-def draw_voice_label(image: np.ndarray, row: int, end: int = 200) -> Box:
-    """A member of the Discord overlay who is not speaking; returns where the name is."""
-    y = 82 + 38 * row
-    for box in ((32, y - 15, 62, y + 15), (78, y - 10, end, y + 11)):
-        x0, y0, x1, y1 = box
-        image[y0:y1, x0:x1] = (image[y0:y1, x0:x1] * 0.62).astype(np.uint8)
-    place = (84, y - 8, end - 6, y + 9)
-    cv2.putText(image, "somebody", (84, y + 5), 0, 0.5, (135, 135, 135), 1, cv2.LINE_AA)
-    return place
-
-
-def steps(image: np.ndarray, box: Box) -> int:
-    return int(np.abs(np.diff(part(image, box), axis=1)).max())
-
-
-def test_voice_row_whose_left_side_is_unclear_is_hidden() -> None:
-    before = np.full((1080, 1920, 3), 150, np.uint8)
-    draw_voice_label(before, 0)
-    # The floor of the minimap ends where the second label starts.
-    before[106:134, 60:78] = 92
-    name = draw_voice_label(before, 1)
-    after = hide_names([before])[0]
-
-    assert steps(before, name) > 12
-    assert steps(after, name) < 6
-    assert is_same(before, after, (60, 180, 480, 500))  # no third row
-
-
-def test_voice_row_that_seems_too_short_is_hidden_to_its_end() -> None:
-    before = np.full((1080, 1920, 3), 150, np.uint8)
-    name = draw_voice_label(before, 0, end=280)
-    cv2.putText(before, "tag", (240, 87), 0, 0.5, (135, 135, 135), 1, cv2.LINE_AA)
-    # Behind its right half the scene is dark, as if the box ended there.
-    before[60:72, 160:300] = before[93:104, 160:300].mean(axis=(0, 1)) * 0.6
-    before[93:104, 160:300] = before[60, 160]
-    after = hide_names([before])[0]
-
-    assert steps(before, name) > 12
-    assert steps(after, (84, 78, 274, 90)) < 8
-
-
-FLOOR = (116, 118, 117)
-
-
-def draw_player(image: np.ndarray, centre: tuple[int, int], ring: tuple[int, int, int]) -> None:
-    cv2.circle(image, centre, 9, (70, 80, 110), -1, cv2.LINE_AA)
-    cv2.circle(image, centre, 9, ring, 2, cv2.LINE_AA)
-
-
-def around(centre: tuple[int, int], radius: int = 11) -> Box:
-    x, y = centre
-    return (x - radius, y - radius, x + radius + 1, y + radius + 1)
-
-
-@pytest.mark.parametrize("ring", [(120, 175, 175), (150, 175, 135), (75, 75, 140)])
-def test_pale_ring_of_a_player_stays_when_a_card_is_behind_it(ring: tuple[int, int, int]) -> None:
-    before = buy_phase(np.full((1080, 1920, 3), (80, 82, 90), np.uint8))
-    draw_card(before, 60, 300)
-    cv2.rectangle(before, (120, 328), (420, 460), FLOOR, -1)
-    centre = (160, 318)
-    draw_player(before, centre, ring)
-    after = hide_names([before])[0]
-
-    assert is_same(before, after, around(centre))
-
-
-@pytest.mark.parametrize("ring", [(120, 200, 200), (170, 220, 90)])
-def test_player_on_the_minimap_stays_under_a_voice_row(ring: tuple[int, int, int]) -> None:
-    before = np.full((1080, 1920, 3), 150, np.uint8)
-    cv2.rectangle(before, (60, 100), (420, 460), FLOOR, -1)
-    draw_voice_label(before, 0)
-    name = draw_voice_label(before, 1)
-    centre = (180, 120)
-    draw_player(before, centre, ring)
-    after = hide_names([before])[0]
-
-    assert is_same(before, after, around(centre))
-    x0, y0, _, y1 = name
-    assert steps(before, (x0, y0, 150, y1)) > 12
-    assert steps(after, (x0, y0, 150, y1)) < 8
-
-
-def test_cross_of_a_dead_player_stays_under_a_voice_row() -> None:
-    before = np.full((1080, 1920, 3), 150, np.uint8)
-    cv2.rectangle(before, (60, 100), (420, 460), FLOOR, -1)
-    draw_voice_label(before, 0)
-    draw_voice_label(before, 1)
-    for a, b in (((174, 114), (186, 126)), ((174, 126), (186, 114))):
-        cv2.line(before, a, b, (220, 130, 30), 3, cv2.LINE_AA)
-    after = hide_names([before])[0]
-
-    assert is_same(before, after, around((180, 120), 8))
-
-
-def test_wide_red_badge_does_not_bring_back_the_letters_beside_it() -> None:
-    before = np.full((1080, 1920, 3), 150, np.uint8)
-    cv2.rectangle(before, (60, 100), (420, 460), FLOOR, -1)
-    draw_voice_label(before, 0)
-    name = draw_voice_label(before, 1)
-    cv2.rectangle(before, (204, 111), (244, 129), (60, 30, 200), -1)
-    after = hide_names([before])[0]
-
-    assert steps(before, name) > 12
-    assert steps(after, (name[0], name[1], 190, name[3])) < 8
-
-
 def test_writing_of_the_scene_around_the_crosshair_is_not_a_card() -> None:
     before = buy_phase(np.full((1080, 1920, 3), (60, 60, 120), np.uint8))
     cv2.putText(before, "SAFELY", (960, 572), 0, 0.55, (120, 160, 130), 2, cv2.LINE_AA)
     after = hide_names([before])[0]
 
     assert is_same(before, after, (924, 504, 996, 576))
+
+
+def test_bar_of_a_card_does_not_grow_over_the_minimap() -> None:
+    before = buy_phase(np.full((1080, 1920, 3), (90, 100, 95), np.uint8))
+    cv2.putText(before, "oo", (452, 300), 0, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
+    cv2.putText(before, "somebody", (494, 300), 0, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_same(before, after, (0, 40, 480, 510))
+    assert is_plain(after, (496, 290, 560, 302))
