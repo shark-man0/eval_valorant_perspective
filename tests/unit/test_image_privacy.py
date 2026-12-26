@@ -480,3 +480,19 @@ def test_semantic_vision_sends_nothing_when_an_image_cannot_be_hidden() -> None:
     with pytest.raises(UnsendableImage):
         NameHidingTransport(inner)(content, {})
     assert inner.content == []
+
+
+def test_name_behind_the_minimap_goes_and_the_map_stays() -> None:
+    before = buy_phase(np.full((1080, 1920, 3), (80, 82, 90), np.uint8))
+    draw_card(before, 60, 300)
+    floor = [(40, 140, 200, 290), (190, 200, 260, 420), (260, 300, 420, 380)]
+    for x0, y0, x1, y1 in floor:
+        cv2.rectangle(before, (x0, y0), (x1, y1), (118, 118, 118), -1)
+    cv2.circle(before, (330, 340), 12, (190, 230, 60), -1, cv2.LINE_AA)  # a teammate
+    shown = (134, 306, 186, 326)  # the first letters, left of the floor
+    after = hide_names([before])[0]
+
+    assert np.abs(np.diff(part(before, shown), axis=1)).max() > 40
+    assert np.abs(np.diff(part(after, shown), axis=1)).max() < 15
+    for x0, y0, x1, y1 in floor:
+        assert is_same(before, after, (x0, y0, x1, y1))

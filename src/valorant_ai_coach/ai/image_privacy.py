@@ -261,12 +261,14 @@ def _hide(image: Image, view: Image, voice: Sequence[Box]) -> Image:
     lines = [_whole_line(line, glyphs) for line in lines]
     lines = [line for line in lines if not _is_hit_effect(view, line)]
     buy_phase, scoreboard = _is_buy_phase(view), _is_scoreboard(view)
+    minimap = _part(result, _scaled(_MINIMAP, result)).copy()
     if scoreboard:
         # The table's own text is pure white. A name can end outside the table.
         lines = [part for line in lines for part in _beside_scoreboard(line)]
     if buy_phase or scoreboard:
         # Nobody aims now, so covering a little of the scene costs nothing.
-        for box in _card_names(view, scoreboard=scoreboard):
+        rows = _card_rows(view)
+        for box in _card_names(view, rows, scoreboard=scoreboard):
             _fill(result, box)
         faint_lines = _faint_lines(view, scoreboard=scoreboard)
         if scoreboard:
@@ -290,6 +292,8 @@ def _hide(image: Image, view: Image, voice: Sequence[Box]) -> Image:
     for box in lines:
         if not any(_inside(box, area) for area in known):
             _fill(result, _grown(box, 5))
+    if buy_phase or scoreboard:
+        _clear_minimap(result, minimap, rows)
     # Last: it keeps the team colours of the entries.
     for box, colour in feed:
         _fill(result, box, colour)
@@ -386,12 +390,11 @@ def _faint_lines(view: Image, *, scoreboard: bool) -> list[Box]:
     return lines
 
 
-def _card_names(view: Image, *, scoreboard: bool) -> list[Box]:
+def _card_names(view: Image, rows: Sequence[Box], *, scoreboard: bool) -> list[Box]:
     """Names on teammates' cards, also where the cards stand over the minimap or the scores."""
     report = [_shown_report(view)] if _is_report(view) else []
     own_lines = [_LOWER_HUD, _FRAME_RATE, *report, *([_SCOREBOARD] if scoreboard else [])]
     names = []
-    rows = _card_rows(view)
     for row in rows:
         x0, y0, x1, y1 = row
         if any(_inside(row, area) for area in own_lines):
@@ -440,6 +443,140 @@ def _late_card_names(view: Image) -> list[Box]:
         for line in _light_green_lines(view, ignored)
         if any(_inside(line, _grown(row, 6)) for row in rows)
     ]
+
+
+def _clear_minimap(result: Image, before: Image, rows: Sequence[Box]) -> None:
+    """Takes away the names on cards behind the minimap and keeps the map.
+
+    The map is opaque, so a card is only seen beside its floor. ``before`` is the place of the
+    minimap without the bars over the cards: the bars go from the floor, lines and markers.
+    """
+    x0, y0, x1, y1 = _MINIMAP
+    area = np.asarray(
+        cv2.resize(before, (x1 - x0, y1 - y0), interpolation=cv2.INTER_CUBIC), np.uint8
+    )
+    own = _minimap_pixels(area)
+    smooth, letters = _tinted(area)
+    lines = np.zeros(own.shape, np.bool_)
+    letters &= ~own & ~_near_markers(area)
+    letters[: _SCORES[3] - y0, _SCORES[0] - x0 :] = False
+    # A barrier has the floor all around it, a letter at most on one side.
+    free = cv2.blur((~letters).astype(np.float32), (15, 15))
+    letters &= cv2.blur(own.astype(np.float32), (15, 15)) < 0.6 * free
+    found = _tinted_lines(area, smooth, letters)
+    for line in _text_lines(letters):
+        x, y, right, bottom = _whole_line(line, _glyphs(letters))
+        blue, green, red = np.median(area[y:bottom, x:right][letters[y:bottom, x:right]], axis=0)
+        if green - red >= 12 and blue - red >= 4:
+            found.append((x, y, right, bottom))
+    for left, top, right, bottom in found:
+        lines[max(top - 5, 0) : bottom + 5, max(left - 16, 0) : right + 16] = True
+    # A name of which the map leaves two letters is no line, but the card has its row.
+    for rx0, ry0, rx1, ry1 in rows:
+        lines[max(ry0 - y0, 0) : max(ry1 - y0, 0), max(rx0 - x0 - 100, 0) : rx1 - x0 + 100] = True
+    letters &= lines
+    letters = (cv2.dilate(letters.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0) & ~own
+    place = _part(result, _scaled(_MINIMAP, result))
+    size = (place.shape[1], place.shape[0])
+    kept = cv2.resize(own.astype(np.uint8), size, interpolation=cv2.INTER_NEAREST) > 0
+    gone = cv2.resize(letters.astype(np.float32), size, interpolation=cv2.INTER_AREA) > 0
+    place[kept] = before[kept]
+    # What is under a bar stays under it.
+    gone &= ~kept & (place == before).all(axis=2)
+    place[gone] = cv2.resize(smooth, size, interpolation=cv2.INTER_AREA)[gone]
+
+
+def _tinted(area: Image) -> tuple[Image, NDArray[np.bool_]]:
+    """The area without thin strokes, and the strokes that are greener than what is around them."""
+    height, width = area.shape[:2]
+    small = cv2.resize(area, (width // 2, height // 2), interpolation=cv2.INTER_AREA)
+    smooth = np.asarray(cv2.resize(cv2.medianBlur(small, 9), (width, height)), np.uint8)
+    green = cv2.subtract(area[:, :, 1], smooth[:, :, 1], dtype=cv2.CV_16S)
+    red = cv2.subtract(area[:, :, 2], smooth[:, :, 2], dtype=cv2.CV_16S)
+    return smooth, np.asarray((green > 5) & (green - red > 4), np.bool_)
+
+
+def _tinted_lines(area: Image, smooth: Image, letters: NDArray[np.bool_]) -> list[Box]:
+    """Lines of the light green names whose letters run into each other.
+
+    What counts is the colour the letters add to what is behind them: green, some blue, and
+    less red. Leaves add no blue, and white text adds as much red.
+    """
+    joined = cv2.morphologyEx(letters.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((1, 13), np.uint8))
+    joined = cv2.morphologyEx(joined, cv2.MORPH_OPEN, np.ones((3, 9), np.uint8))
+    count, _, stats, _ = cv2.connectedComponentsWithStats(joined, connectivity=8)
+    lines: list[Box] = []
+    for x, y, w, h, _ in stats[1:count].tolist():
+        if not (8 <= h <= 26 and w >= max(24, 1.6 * h)):
+            continue
+        place = (slice(y, y + h), slice(x, x + w))
+        inside = letters[place]
+        if not 0.22 < inside.mean() < 0.75:
+            continue
+        pixels = area[place][inside].astype(np.int16)
+        blue, green, red = np.median(pixels - smooth[place][inside], axis=0)
+        if green < 10 or green - red < 9 or blue - red < 4:
+            continue
+        core = pixels[pixels[:, 1] >= np.percentile(pixels[:, 1], 60)].mean(axis=0)
+        blue, green, red = core
+        if green - red < 7 or blue - red < -10 or green - blue < 4 or green > 205:
+            continue
+        # Every row through letters crosses many strokes.
+        rows = inside[h // 4 : 3 * h // 4].astype(np.int8)
+        if (np.diff(rows, axis=1) == 1).sum(axis=1).mean() * h / w >= 0.8:
+            lines.append((x, y, x + w, y + h))
+    return lines
+
+
+def _minimap_pixels(area: Image) -> NDArray[np.bool_]:
+    """The floor of the minimap with its lines and the markers on it."""
+    low, high = area.min(axis=2), area.max(axis=2)
+    grey = (high - low < 12) & (low >= 108) & (high <= 205)
+    # Letters behind the map leave no room for a square this large between them.
+    flat = cv2.morphologyEx(grey.astype(np.uint8), cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
+    plain = np.abs(area.astype(np.int16).mean(axis=2) - _BIG_MAP_GREY) <= 3
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(flat, connectivity=4)
+    shares = np.bincount(
+        np.asarray(labels.ravel(), np.int64), weights=plain.ravel(), minlength=count
+    )
+    floor = (stats[:, 4] >= 300) & (shares >= 0.3 * stats[:, 4])
+    floor[0] = False
+    if not floor.any():
+        return np.zeros(grey.shape, np.bool_)
+    # What a teammate sees is a lighter floor, piece by piece beside the plain one.
+    for _ in range(3):
+        beside = cv2.dilate(floor[labels].astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
+        floor[np.unique(labels[beside])] = True
+        floor[0] = False
+    own = floor[labels].astype(np.uint8)
+    near = cv2.dilate(own, np.ones((9, 9), np.uint8)) > 0
+    lines = near & (low > 140) & (high - low < 40)
+    blue, green, red = (area[:, :, i].astype(np.int16) for i in range(3))
+    olive = np.minimum(green, red) - blue
+    site = (olive > 22) & (olive < 75) & (np.abs(green - red) < 14) & (green > 110)
+    site_floor = cv2.morphologyEx(site.astype(np.uint8), cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
+    around = cv2.dilate(own, np.ones((25, 25), np.uint8)) > 0
+    return np.asarray(
+        (own > 0) | lines | ((site_floor > 0) | _near_markers(area)) & around, np.bool_
+    )
+
+
+def _near_markers(area: Image) -> NDArray[np.bool_]:
+    """The markers of the players, the spike and the barriers, by colours no name has."""
+    blue, green, red = (area[:, :, i].astype(np.int16) for i in range(3))
+    strong = (
+        (2 * green - blue - red > 90)
+        | (np.minimum(green, red) - blue > 80)
+        | (red - np.maximum(green, blue) > 70)
+    )
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(
+        strong.astype(np.uint8), connectivity=8
+    )
+    large = stats[:, 4] >= 12
+    large[0] = False
+    round_shape = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (21, 21))
+    markers = cv2.morphologyEx(large[labels].astype(np.uint8), cv2.MORPH_CLOSE, round_shape)
+    return np.asarray(cv2.dilate(markers, round_shape) > 0, np.bool_)
 
 
 def _light_green_lines(view: Image, ignored: NDArray[np.bool_]) -> list[Box]:
