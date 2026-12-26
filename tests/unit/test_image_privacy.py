@@ -480,3 +480,160 @@ def test_semantic_vision_sends_nothing_when_an_image_cannot_be_hidden() -> None:
     with pytest.raises(UnsendableImage):
         NameHidingTransport(inner)(content, {})
     assert inner.content == []
+
+
+def test_feed_entry_whose_victims_half_is_still_pale_is_hidden() -> None:
+    background = (150, 150, 150)
+    before = np.full((1080, 1920, 3), background, np.uint8)
+    draw_feed_entry(before, background)
+    pale = before[96:130, 1764:1842] * 0.15 + np.array(background) * 0.85
+    before[96:130, 1764:1842] = pale.astype(np.uint8)
+    after = hide_names([before])[0]
+
+    assert is_plain(after, (1548, 102, 1640, 124))
+    for kept in ((1480, 96, 1532, 130), (1646, 96, 1755, 130), (1843, 96, 1900, 130)):
+        assert is_same(before, after, kept)
+
+
+def test_letters_before_a_bar_that_slides_in_are_hidden() -> None:
+    before = np.full((1080, 1920, 3), (60, 60, 60), np.uint8)
+    portrait = np.random.default_rng(1).integers(0, 255, (34, 58, 3), np.uint8)
+    before[96:130, 1440:1498] = before[96:130, 1842:1900] = portrait
+    before[96:130, 1498:1842] = (87, 80, 224)
+    before[96:130, 1498:1590] = (70, 66, 90)  # the bar is not here yet, the name is
+    cv2.putText(before, "somebody", (1506, 119), 0, 0.55, (250, 250, 250), 1, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_plain(after, (1504, 102, 1840, 124))
+    assert is_same(before, after, (1440, 96, 1496, 130))
+
+
+def test_entry_that_moves_up_while_it_fades_has_no_letters_left() -> None:
+    background = (110, 60, 90)
+    before = np.full((1080, 1920, 3), background, np.uint8)
+    entry = np.full_like(before, background)
+    draw_feed_entry(entry, background)
+    faint = np.full(3, background) * 0.8 + entry[96:130, 1480:1900] * 0.2
+    before[90:124, 1480:1900] = faint.astype(np.uint8)
+    names = ((1550, 98, 1640, 116), (1784, 98, 1836, 116))
+    after = hide_names([before])[0]
+
+    for name in names:
+        assert np.abs(np.diff(part(before, name), axis=1)).max() > 15
+        assert np.abs(np.diff(part(after, name), axis=1)).max() < 8
+
+
+def test_red_hair_on_a_revival_is_not_the_boundary_of_the_teams() -> None:
+    before = np.full((1080, 1920, 3), 100, np.uint8)
+    before[96:130, 1580:1900] = (172, 209, 111)
+    portrait = np.full((34, 58, 3), (150, 170, 200), np.uint8)
+    portrait[:, 30:] = (60, 50, 200)  # red up to the band
+    before[96:130, 1580:1638] = portrait
+    before[96:130, 1842:1900] = portrait
+    white = (250, 250, 250)
+    cv2.putText(before, "one", (1648, 119), 0, 0.5, white, 1, cv2.LINE_AA)
+    cv2.putText(before, "other", (1762, 119), 0, 0.5, white, 1, cv2.LINE_AA)
+    cv2.circle(before, (1722, 113), 20, white, 3, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_plain(after, (1646, 102, 1690, 124))
+    assert is_plain(after, (1760, 102, 1836, 124))
+    for kept in ((1300, 90, 1625, 134), (1700, 100, 1744, 126), (1843, 96, 1900, 130)):
+        assert is_same(before, after, kept)
+
+
+def test_green_name_with_its_letters_run_together_is_hidden() -> None:
+    before = buy_phase(np.full((1080, 1920, 3), (96, 100, 104), np.uint8))
+    cv2.putText(before, "somebody", (700, 620), 0, 0.6, (118, 150, 115), 2, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_plain(after, (702, 606, 780, 624))
+
+
+def test_notification_is_hidden_when_compression_spreads_its_colour() -> None:
+    scene = np.full((1080, 1920, 3), (20, 30, 34), np.uint8)
+    before = scene.copy()
+    cv2.rectangle(before, (10, 10), (309, 76), (53, 48, 47), -1)
+    cv2.putText(before, "somebody", (76, 38), 0, 0.6, (240, 240, 240), 1, cv2.LINE_AA)
+    noise = np.random.default_rng(5).integers(-5, 6, (1080, 1920, 3))
+    before = np.clip(before + noise, 0, 255).astype(np.uint8)
+    after = hide_names([before])[0]
+    assert is_plain(after, (12, 12, 308, 75))
+
+    # A dark wall of the same colour has no edges there.
+    wall = np.clip(np.full_like(before, (53, 48, 47)) + noise, 0, 255).astype(np.uint8)
+    assert is_same(wall, hide_names([wall])[0], (60, 12, 440, 48))
+
+
+def test_white_names_that_touch_each_other_are_hidden_in_the_buy_phase() -> None:
+    before = buy_phase(np.full((1080, 1920, 3), (90, 100, 95), np.uint8))
+    for name, place in (("ooooooo", (900, 600)), ("HH", (900, 610))):
+        cv2.putText(before, name, place, 0, 0.45, (255, 255, 255), 1, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_plain(after, (900, 592, 965, 610))
+
+
+def test_rest_of_a_white_name_behind_a_marker_is_hidden_in_the_buy_phase() -> None:
+    before = buy_phase(np.full((1080, 1920, 3), (90, 100, 95), np.uint8))
+    cv2.putText(before, "somebody", (850, 600), 0, 0.55, (255, 255, 255), 1, cv2.LINE_AA)
+    cv2.putText(before, "else", (985, 600), 0, 0.55, (255, 255, 255), 1, cv2.LINE_AA)
+    cv2.putText(before, "nn", (950, 600), 0, 0.55, (90, 220, 200), 1, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_plain(after, (850, 588, 1020, 602))
+
+
+def test_white_hat_on_the_killers_portrait_is_not_the_weapon() -> None:
+    before = np.full((1080, 1920, 3), 60, np.uint8)
+    draw_feed_entry(before, (60, 60, 60))
+    # A pistol instead of the rifle, and a hat at the upper edge of the portrait.
+    before[96:130, 1540:1700] = before[96:130, 1480:1640].copy()
+    before[96:130, 1480:1540] = 60
+    before[96:130, 1698:1726] = before[96:130, 1730:1731]
+    cv2.rectangle(before, (1722, 103), (1749, 122), (250, 250, 250), -1)
+    cv2.rectangle(before, (1546, 96), (1592, 114), (250, 250, 250), -1)
+    after = hide_names([before])[0]
+
+    assert is_plain(after, (1608, 102, 1690, 124))
+    assert is_same(before, after, (1200, 90, 1588, 135))
+
+
+def test_card_beside_the_report_does_not_cover_the_damage() -> None:
+    before = buy_phase(np.full((1080, 1920, 3), 90, np.uint8))
+    before[380:700, 1510:1900] = 45
+    cv2.putText(before, "BATTLE REPORT", (1620, 400), 0, 0.6, (240, 240, 240), 2, cv2.LINE_AA)
+    draw_card(before, 1350, 430, "somebody els")
+    before[430:495, 1510:1900] = 45
+    cv2.putText(before, "159", (1520, 455), 0, 0.9, (255, 255, 255), 2, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_same(before, after, (1518, 430, 1580, 458))
+    assert is_plain(after, (1426, 436, 1508, 458))
+
+
+def test_crosshair_stays_in_the_buy_phase() -> None:
+    before = buy_phase(np.full((1080, 1920, 3), (90, 100, 95), np.uint8))
+    cv2.putText(before, "somebodyelse", (900, 546), 0, 0.55, (255, 255, 255), 1, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_same(before, after, (947, 527, 973, 553))
+    assert is_plain(after, (902, 534, 944, 548))
+
+
+def test_writing_of_the_scene_around_the_crosshair_is_not_a_card() -> None:
+    before = buy_phase(np.full((1080, 1920, 3), (60, 60, 120), np.uint8))
+    cv2.putText(before, "SAFELY", (960, 572), 0, 0.55, (120, 160, 130), 2, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_same(before, after, (924, 504, 996, 576))
+
+
+def test_bar_of_a_card_does_not_grow_over_the_minimap() -> None:
+    before = buy_phase(np.full((1080, 1920, 3), (90, 100, 95), np.uint8))
+    cv2.putText(before, "oo", (452, 300), 0, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
+    cv2.putText(before, "somebody", (494, 300), 0, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_same(before, after, (0, 40, 480, 510))
+    assert is_plain(after, (496, 290, 560, 302))

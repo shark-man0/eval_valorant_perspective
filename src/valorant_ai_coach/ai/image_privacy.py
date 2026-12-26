@@ -6,7 +6,8 @@ report the damage, and the minimap, HP, ammo and abilities.
 
 Hidden (positions are the game's at 1920x1080, scaled to the image):
 
-* the kill feed: everything between the two portraits except the weapon and its icons;
+* the kill feed: everything between the two portraits except the weapon and its icons; in an
+  entry that is almost gone, the weapon too;
 * the combat report: the killer's name and the names under the weapons;
 * the buy menu, the scoreboard and the page about an agent: the players' names;
 * the lower left: chat, voice, the spectated player's name;
@@ -33,7 +34,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 # Part of the cache keys: change it whenever the hidden areas change.
-IMAGE_PRIVACY_VERSION = "names_hidden_v3"
+IMAGE_PRIVACY_VERSION = "names_hidden_v4"
 IMAGE_PRIVACY_NOTE = (
     "画像のプレイヤー名、チャット、通話の表示は、送る前に隠してある。無地の四角や帯は隠した跡で、"
     "ゲーム内の物や遮蔽物ではない。キルの表示では、両端の顔、色（緑は味方、赤は敵）、武器、"
@@ -56,6 +57,7 @@ _FEED_KILLER_PORTRAIT = 50  # at least
 _FEED_BOUNDARY = (1560, 1826)  # where the killer's colour can meet the victim's
 _FEED_BOUNDARY_LEAST = 0.75
 _FEED_WEAPON_REACH, _FEED_NAME_REACH = 230, 200
+_FEED_WEAPON = 90  # a pistol with its icon
 _FEED_LONGEST = 1400  # the left end of an entry with two long names
 _FEED_RING = (18, 23)  # radius of the white ring between the names of a revival
 
@@ -81,6 +83,7 @@ _AGENT_PAGE_PLAIN: tuple[Box, ...] = ((480, 4, 780, 125), (1140, 4, 1440, 125))
 _AGENT_PAGE_TITLE = (780, 25, 1140, 90)
 _AGENT_PAGE_NAME = (700, 92, 1220, 128)
 _TOAST_BGR = (53, 48, 47)
+_TOAST_BOX = (10, 10, 310, 77)  # with a message of one line
 
 _LOWER_LEFT = (0, 660, 520, 1050)
 _CHAT_TOP = 885
@@ -110,6 +113,8 @@ _PLACE_AND_MINIMAP: Box = (0, 0, 480, 510)
 _TOP_TEXT: tuple[Box, ...] = ((60, 12, 440, 48), (900, 25, 1020, 75))  # place, time
 _SCORES: Box = (395, 0, 1530, 80)
 _LOWER_HUD: Box = (500, 930, 1440, 1080)  # HP, abilities, ammo
+_CROSSHAIR: Box = (946, 526, 974, 554)
+_AIM: Box = (922, 502, 998, 578)  # around the crosshair
 _FRAME_RATE: Box = (1735, 175, 1920, 285)
 # The game's own text and icons, where white text is not a person's name.
 _GAME_TEXT: tuple[Box, ...] = (
@@ -225,7 +230,7 @@ def _hide(image: Image, view: Image, voice: Sequence[Box]) -> Image:
     buy_menu = _is_buy_menu(view)
     for label in voice:
         _hide_voice_label(result, view, label, whole=buy_menu)
-    if np.all(np.abs(_part(view, _TOAST).astype(int) - _TOAST_BGR) <= 2, axis=2).mean() > 0.3:
+    if _is_toast(view):
         _fill(result, _TOAST)
     if buy_menu:
         for top in _BUY_CARD_TOPS:
@@ -236,7 +241,9 @@ def _hide(image: Image, view: Image, voice: Sequence[Box]) -> Image:
         _fill(result, _AGENT_PAGE_NAME, _median_colour(_part(view, _AGENT_PAGE_NAME)))
     known = list(_GAME_TEXT)
     known.append((_FEED_LEFT, 90, _WIDTH, _FEED_TOP + _FEED_HEIGHT))
-    feed, entries = _feed_names(view)
+    feed, entries, fading = _feed_names(view)
+    for y0, y1 in fading:
+        _smooth(result, view, (_FEED_LONGEST, y0, _FEED_VICTIM_PORTRAIT, y1))
     if entries and _FEED_TOP + 10 < min(entries)[0] < _FEED_TOP + 1.5 * _FEED_PITCH:
         # The first entry fades away before the others move up: its colours are too weak to
         # tell the names from the weapon, so all of its strokes go.
@@ -261,13 +268,25 @@ def _hide(image: Image, view: Image, voice: Sequence[Box]) -> Image:
     lines = [_whole_line(line, glyphs) for line in lines]
     lines = [line for line in lines if not _is_hit_effect(view, line)]
     buy_phase, scoreboard = _is_buy_phase(view), _is_scoreboard(view)
+    crosshair = _part(result, _scaled(_CROSSHAIR, result)).copy()
+    # The kills and the damage stand in front of the cards.
+    in_front = [(_FEED_LEFT, y0, _WIDTH, y1) for y0, y1 in entries]
+    report: list[Box] = []
+    if _is_report(view):
+        left, top, right, bottom = _shown_report(view)
+        report = [(left + 10, top + 16, right, bottom)]  # its place has a margin
+        in_front += report
     if scoreboard:
         # The table's own text is pure white. A name can end outside the table.
         lines = [part for line in lines for part in _beside_scoreboard(line)]
     if buy_phase or scoreboard:
         # Nobody aims now, so covering a little of the scene costs nothing.
-        for box in _card_names(view, scoreboard=scoreboard):
-            _fill(result, box)
+        rows = _card_rows(view)
+        for name in _card_names(view, rows, scoreboard=scoreboard):
+            if _overlap(name, _AIM) and not any(_overlap(name, row) for row in rows):
+                continue  # rather a sign of the scene than a card without its frame
+            for box in _beside(name, in_front):
+                _fill(result, box)
         faint_lines = _faint_lines(view, scoreboard=scoreboard)
         if scoreboard:
             _smooth_scoreboard(result, view)
@@ -280,6 +299,8 @@ def _hide(image: Image, view: Image, voice: Sequence[Box]) -> Image:
     else:
         for box in _late_card_names(view):
             _fill(result, box)
+    if buy_phase and not scoreboard and not _is_big_map(view):
+        lines = _crossed_names(view, lines)
     if not buy_phase:
         known += [_WEAPON_LIST, _ABILITIES]
     if not scoreboard:
@@ -289,7 +310,10 @@ def _hide(image: Image, view: Image, voice: Sequence[Box]) -> Image:
             _fill(result, box)
     for box in lines:
         if not any(_inside(box, area) for area in known):
-            _fill(result, _grown(box, 5))
+            for part in _beside(_grown(box, 5), report):
+                _fill(result, part)
+    if buy_phase or scoreboard:
+        _part(result, _scaled(_CROSSHAIR, result))[:] = crosshair
     # Last: it keeps the team colours of the entries.
     for box, colour in feed:
         _fill(result, box, colour)
@@ -306,24 +330,31 @@ def _strokes(gray: Image, contrast: int) -> NDArray[np.bool_]:
     return np.asarray(cv2.subtract(gray, around) > contrast, np.bool_)
 
 
+def _low_high(view: Image) -> tuple[Image, Image]:
+    """The weakest and the strongest colour of every pixel, much faster than along an axis."""
+    blue, green, red = cv2.split(view)
+    low = cv2.min(cv2.min(blue, green), red)
+    high = cv2.max(cv2.max(blue, green), red)
+    return np.asarray(low, np.uint8), np.asarray(high, np.uint8)
+
+
 def _white(view: Image) -> NDArray[np.bool_]:
-    low, high = view.min(axis=2), view.max(axis=2)
+    low, high = _low_high(view)
     return np.asarray(_strokes(low, 45) & (low > 150) & (high - low < 65), np.bool_)
 
 
 def _faint(view: Image) -> NDArray[np.bool_]:
     """White text that is fading, or whose edges are."""
-    low, high = view.min(axis=2), view.max(axis=2)
+    low, high = _low_high(view)
     return np.asarray(_strokes(low, 26) & (low > 110) & (high - low < 95), np.bool_)
 
 
 def _glyphs(strokes: NDArray[np.bool_]) -> list[Box]:
     count, _, stats, _ = cv2.connectedComponentsWithStats(strokes.astype(np.uint8), connectivity=8)
-    return [
-        (int(x), int(y), int(x + w), int(y + h))
-        for x, y, w, h, area in stats[1:count]
-        if 3 <= h <= 28 and w <= 44 and area >= 4
-    ]
+    stats = stats[1:count]
+    height = stats[:, 3]
+    stats = stats[(height >= 3) & (height <= 28) & (stats[:, 2] <= 44) & (stats[:, 4] >= 4)]
+    return [(x, y, x + w, y + h) for x, y, w, h, _ in stats.tolist()]
 
 
 def _table_text(view: Image) -> NDArray[np.bool_]:
@@ -386,12 +417,11 @@ def _faint_lines(view: Image, *, scoreboard: bool) -> list[Box]:
     return lines
 
 
-def _card_names(view: Image, *, scoreboard: bool) -> list[Box]:
+def _card_names(view: Image, rows: Sequence[Box], *, scoreboard: bool) -> list[Box]:
     """Names on teammates' cards, also where the cards stand over the minimap or the scores."""
     report = [_shown_report(view)] if _is_report(view) else []
     own_lines = [_LOWER_HUD, _FRAME_RATE, *report, *([_SCOREBOARD] if scoreboard else [])]
     names = []
-    rows = _card_rows(view)
     for row in rows:
         x0, y0, x1, y1 = row
         if any(_inside(row, area) for area in own_lines):
@@ -423,6 +453,16 @@ def _card_names(view: Image, *, scoreboard: bool) -> list[Box]:
             or any(_inside(line, _grown(row, 6)) for row in rows)
         )
     ]
+    # The report hides a card but for its upper part.
+    lower = [(x0, y0 + 16, x1, y1) for x0, y0, x1, y1 in report]
+    cells = [*_SCOREBOARD_CELLS, _SCOREBOARD_PORTRAITS] if scoreboard else []
+    own_text = [*smaller.values(), *_GAME_TEXT[2:], _MINIMAP, _WEAPON_LIST, *lower, *cells]
+    names += [
+        _grown(line, 5)
+        for line in _tinted_lines(view, *_tinted(view))
+        if not any(_inside(line, area) for area in own_text)
+        and not _overlap(_grown(line, 5), _MINIMAP)
+    ]
     return names
 
 
@@ -440,6 +480,79 @@ def _late_card_names(view: Image) -> list[Box]:
         for line in _light_green_lines(view, ignored)
         if any(_inside(line, _grown(row, 6)) for row in rows)
     ]
+
+
+def _crossed_names(view: Image, lines: Sequence[Box]) -> list[Box]:
+    """The lines of the buy phase with the white names that something crosses.
+
+    Teammates stand close together then, so one name runs into another or into a marker. Only
+    for the buy phase: with no enemy about, a bar too many costs nothing, but around the crosshair
+    only the lines given stay.
+    """
+    white = _white(view)
+    glyphs = _glyphs(white)
+    found = [*lines, *_text_lines(white), *_text_lines(white, strict=True, rows=2)]
+    whole = [_whole_line(line, glyphs, reach=1.4) for line in found]
+    joined = [
+        (one[0], min(one[1], other[1]), other[2], max(one[3], other[3]))
+        for one in whole
+        for other in whole
+        if 0 < other[0] - one[2] < 3 * min(one[3] - one[1], other[3] - other[1])
+        and abs(one[1] - other[1]) <= 4
+        and abs(one[3] - other[3]) <= 4
+    ]
+    # The minimap has text-like lines of its own, so what is only guessed stays away from it.
+    kept = (_AIM, _MINIMAP)
+    sure = [
+        line if any(_overlap(_grown(longer, 5), area) for area in kept) else longer
+        for line, longer in zip(lines, whole, strict=False)
+    ]
+    guessed = whole[len(lines) :] + joined
+    return sure + [
+        box for box in guessed if not any(_overlap(_grown(box, 5), area) for area in kept)
+    ]
+
+
+def _tinted(area: Image) -> tuple[Image, NDArray[np.bool_]]:
+    """The area without thin strokes, and the strokes that are greener than what is around them."""
+    height, width = area.shape[:2]
+    small = cv2.resize(area, (width // 2, height // 2), interpolation=cv2.INTER_AREA)
+    smooth = np.asarray(cv2.resize(cv2.medianBlur(small, 9), (width, height)), np.uint8)
+    green = cv2.subtract(area[:, :, 1], smooth[:, :, 1], dtype=cv2.CV_16S)
+    red = cv2.subtract(area[:, :, 2], smooth[:, :, 2], dtype=cv2.CV_16S)
+    return smooth, np.asarray((green > 5) & (green - red > 4), np.bool_)
+
+
+def _tinted_lines(area: Image, smooth: Image, letters: NDArray[np.bool_]) -> list[Box]:
+    """Lines of the light green names whose letters run into each other.
+
+    What counts is the colour the letters add to what is behind them: green, some blue, and
+    less red. Leaves add no blue, and white text adds as much red.
+    """
+    joined = cv2.morphologyEx(letters.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((1, 13), np.uint8))
+    joined = cv2.morphologyEx(joined, cv2.MORPH_OPEN, np.ones((3, 9), np.uint8))
+    count, _, stats, _ = cv2.connectedComponentsWithStats(joined, connectivity=8)
+    lines: list[Box] = []
+    for x, y, w, h, _ in stats[1:count].tolist():
+        if not (8 <= h <= 26 and w >= max(24, 1.6 * h)):
+            continue
+        place = (slice(y, y + h), slice(x, x + w))
+        inside = letters[place]
+        if not 0.22 < inside.mean() < 0.75:
+            continue
+        pixels = area[place][inside].astype(np.int16)
+        blue, green, red = np.median(pixels - smooth[place][inside], axis=0)
+        if green < 10 or green - red < 9 or blue - red < 4:
+            continue
+        core = pixels[pixels[:, 1] >= np.percentile(pixels[:, 1], 60)].mean(axis=0)
+        blue, green, red = core
+        if green - red < 7 or blue - red < -10 or green - blue < 4 or green > 205:
+            continue
+        # Every row through letters crosses many strokes.
+        rows = inside[h // 4 : 3 * h // 4].astype(np.int8)
+        if (np.diff(rows, axis=1) == 1).sum(axis=1).mean() * h / w >= 0.8:
+            lines.append((x, y, x + w, y + h))
+    return lines
 
 
 def _light_green_lines(view: Image, ignored: NDArray[np.bool_]) -> list[Box]:
@@ -524,16 +637,16 @@ def _is_hit_effect(view: Image, line: Box) -> bool:
     return bool(red.mean() > 0.15)
 
 
-def _whole_line(line: Box, glyphs: Sequence[Box]) -> Box:
+def _whole_line(line: Box, glyphs: Sequence[Box], *, reach: float = 0.9) -> Box:
     """The line with the glyphs next to it: a wide gap or a weak letter can split a name."""
     x0, y0, x1, y1 = line
-    reach = max(8, round(0.9 * (y1 - y0)))
+    gap = max(8, round(reach * (y1 - y0)))
     beside = sorted(g for g in glyphs if g[1] >= y0 - 4 and g[3] <= y1 + 4)
     for g in beside:
-        if g[0] <= x1 + reach and g[2] > x1:
+        if g[0] <= x1 + gap and g[2] > x1:
             x1 = g[2]
     for g in reversed(beside):
-        if g[2] >= x0 - reach and g[0] < x0:
+        if g[2] >= x0 - gap and g[0] < x0:
             x0 = g[0]
     return x0, y0, x1, y1
 
@@ -563,7 +676,9 @@ def _text_lines(
         if not (8 <= h <= 34 * rows and w * rows >= 2 * h):
             continue
         inside = [g for g in glyphs if x <= g[0] < x + w and y <= g[1] < y + h]
-        tall = sum(g[3] - g[1] >= 0.45 * min(h, 30) for g in inside)
+        # Two names that cross are twice as tall as their letters.
+        height = h / rows if strict else h
+        tall = sum(g[3] - g[1] >= 0.45 * min(height, 30) for g in inside)
         if len(inside) < 3 or tall < 2:
             continue
         if strict and not (tall >= 4 and tall >= 0.45 * len(inside)):
@@ -610,10 +725,11 @@ def _lower_left_lines(view: Image) -> list[Box]:
 
 def _feed_names(
     view: Image,
-) -> tuple[list[tuple[Box, tuple[int, int, int]]], list[tuple[int, int]]]:
-    """The parts of each entry between the portraits that are not weapon or icon, and the
-    top and bottom of the entries."""
+) -> tuple[list[tuple[Box, tuple[int, int, int]]], list[tuple[int, int]], list[tuple[int, int]]]:
+    """The parts of each entry between the portraits that are not weapon or icon, the top and
+    bottom of the entries, and those of entries too faint to tell their parts."""
     rows: list[tuple[int, int]] = []
+    fading: list[tuple[int, int]] = []
     boxes: list[tuple[Box, tuple[int, int, int]]] = []
     area = (
         _FEED_LEFT,
@@ -639,19 +755,13 @@ def _feed_names(
         ally = (hue >= 65) & (hue <= 100) & (sat > 35) & (val > 90)
         enemy = ((hue < 10) | (hue > 168)) & (sat > 35) & (val > 110)
         middle = _team_boundary(ally, enemy)
-        if middle is not None:
-            rows.append((top, top + _FEED_HEIGHT))
-            kept = _weapon_start(band, middle)
-            start = _killer_portrait_end(view, top, kept)
-            for x0, x1, near in (
-                (start, kept, slice(middle - 20, middle - 8)),
-                (middle + 5, band.shape[1], slice(middle + 4, middle + 16)),
-            ):
-                box = (_FEED_LEFT + x0, y0, _FEED_LEFT + x1, y1)
-                boxes.append((box, _median_colour(band[:, near], (ally | enemy)[:, near])))
-            continue
         ring = _revival_ring(view, top)
-        if ring is not None and _stands_in_one_colour(ring, ally, enemy):
+        if (
+            ring is not None
+            # Red hair on a portrait before the ring can look like the boundary.
+            and (middle is None or middle < ring[0] - _FEED_LEFT - ring[1])
+            and _stands_in_one_colour(ring, ally, enemy)
+        ):
             # Both sides have one team's colour; the ring stands between the names.
             rows.append((top, top + _FEED_HEIGHT))
             centre, radius = ring[0] - _FEED_LEFT, ring[1] + 5
@@ -660,6 +770,21 @@ def _feed_names(
                 box = (_FEED_LEFT + x0, y0, _FEED_LEFT + x1, y1)
                 boxes.append((box, _median_colour(band[:, x0:x1], (ally | enemy)[:, x0:x1])))
             continue
+        if middle is None:
+            middle = _single_bar_end(view, top)
+        if middle is not None:
+            rows.append((top, top + _FEED_HEIGHT))
+            kept = _weapon_start(band, middle)
+            # A weapon that was not found stands between the longest name and the boundary.
+            reach = _FEED_NAME_REACH + (_FEED_WEAPON if kept == middle else 0)
+            start = _killer_portrait_end(view, top, kept, reach)
+            for x0, x1, near in (
+                (start, kept, slice(middle - 20, middle - 8)),
+                (middle + 5, band.shape[1], slice(middle + 4, middle + 16)),
+            ):
+                box = (_FEED_LEFT + x0, y0, _FEED_LEFT + x1, y1)
+                boxes.append((box, _median_colour(band[:, near], (ally | enemy)[:, near])))
+            continue
         white = (sat < 90) & (val > 150)
         solid = (ally | enemy | white).mean(axis=0) >= 0.85
         full = (sat > 90) & (ally & (hue >= 74) & (hue <= 84) | enemy & ((hue < 4) | (hue > 173)))
@@ -667,14 +792,40 @@ def _feed_names(
         if solid[present].mean() >= 0.8 and full[:, present].mean() >= 0.4:
             # An entry sliding in is one plain bar, with the start of a name before it.
             left = max(0, _run_start(solid) - 32)
+            left = _name_before_bar(band, left)
             box = (_FEED_LEFT + left, y0, _FEED_VICTIM_PORTRAIT, y1)
             boxes.append((box, _median_colour(band[:, left:], (ally | enemy)[:, left:])))
             continue
+        found = [line for line in lines if top <= (line[1] + line[3]) / 2 < top + _FEED_PITCH]
+        if row < 2 and len(found) < 2:
+            # With both names found the weapon can stay, otherwise the whole entry goes.
+            bottom = _faint_bar_bottom(view, top + _FEED_HEIGHT)
+            if bottom is not None:
+                fading.append((bottom - _FEED_HEIGHT, bottom))
+                continue
         # Not an entry, or one fading away: only what still looks like text.
-        for line in lines:
-            if top <= (line[1] + line[3]) / 2 < top + _FEED_PITCH:
-                boxes.append((line, _median_colour(_part(view, line))))
-    return boxes, rows
+        boxes += [(line, _median_colour(_part(view, line))) for line in found]
+    return boxes, rows, fading
+
+
+def _faint_bar_bottom(view: Image, expected: int) -> int | None:
+    """The straight lower edge of a faint entry, along the whole of it.
+
+    The entries move up while the oldest one fades, so it can be a little higher.
+    """
+    first, last = _FEED_BOUNDARY[0] - 60, _FEED_VICTIM_PORTRAIT
+    for bottom in range(expected, expected - 17, -2):
+        rows = view[bottom - 5 : bottom + 7, first:last].astype(np.int16)
+        above, below = rows[:3], rows[-3:]
+        # The letters end above, and the scene goes on evenly on both sides of the edge.
+        step = np.abs(above.mean(axis=0) - below.mean(axis=0)).max(axis=1)
+        even = np.maximum(np.ptp(above, axis=0).max(axis=1), np.ptp(below, axis=0).max(axis=1))
+        if ((step > 4) & (even <= 0.5 * step + 2)).mean() > 0.85:
+            band = view[bottom - _FEED_HEIGHT : bottom, _FEED_LONGEST:last]
+            gray = np.asarray(cv2.cvtColor(band, cv2.COLOR_BGR2GRAY), np.uint8)
+            named = any(_text_lines(_strokes(gray, least), strict=True) for least in (10, 20))
+            return bottom if named else None
+    return None
 
 
 def _revival_ring(view: Image, top: int) -> tuple[int, int] | None:
@@ -704,6 +855,24 @@ def _stands_in_one_colour(
         slice(centre + radius + 4, centre + radius + 14),
     )
     return any(all(team[:, side].mean() > 0.6 for side in sides) for team in (ally, enemy))
+
+
+def _name_before_bar(band: Image, left: int) -> int:
+    """The left end of the letters before ``left``; a portrait also fills the rows around them."""
+    low = band.min(axis=2)
+    letters = (low[6:-6] > 160).any(axis=0)
+    margins = np.vstack((low[:3], low[-3:])).astype(np.int16)
+    edges = np.zeros(low.shape[1])
+    edges[1:-1] = (np.abs(margins[:, 2:] - margins[:, :-2]) > 20).mean(axis=0)
+    start = left
+    for x in range(left, max(left - _FEED_NAME_REACH, 0), -1):
+        if edges[x] > 0.3:
+            break
+        if letters[x]:
+            start = x
+        elif start - x > 12:
+            break
+    return max(start - 4, 0)
 
 
 def _run_start(solid: NDArray[np.bool_]) -> int:
@@ -740,6 +909,31 @@ def _team_boundary(ally: NDArray[np.bool_], enemy: NDArray[np.bool_]) -> int | N
     return found - 20 + int(np.argmax(np.cumsum(near * side)))
 
 
+def _single_bar_end(view: Image, top: int) -> int | None:
+    """Where the killer's bar ends in an entry whose other half is still too pale for a colour.
+
+    The bar has one plain colour between two straight edges, which a wall seldom has.
+    """
+    first, last = _FEED_BOUNDARY
+    rows = view[top - 3 : top + _FEED_HEIGHT + 3, first - 100 : last + 20]
+    band = np.asarray(rows[5:-5], np.uint8)
+    hsv = cv2.cvtColor(band, cv2.COLOR_BGR2HSV)
+    hue, sat = hsv[:, :, 0], hsv[:, :, 1]
+    rim = rows.astype(np.int16)
+    edge = np.minimum(np.abs(rim[0] - rim[6]).max(axis=1), np.abs(rim[-1] - rim[-7]).max(axis=1))
+    edges = np.concatenate(([0.0], np.cumsum(edge > 24)))
+    for team in ((hue >= 72) & (hue <= 86), (hue < 5) | (hue > 172)):
+        total = np.concatenate(([0.0], np.cumsum((team & (sat > 85)).mean(axis=0))))
+        for x in range(last - first + 100, 99, -1):
+            left, right = (total[x - 8] - total[x - 20]) / 12, (total[x + 14] - total[x + 4]) / 10
+            if left < 0.95 or right > 0.15 or edges[x - 15] - edges[x - 85] < 60:
+                continue
+            bar = band[:, x - 20 : x - 8].reshape(-1, 3)
+            if bar.std(axis=0).max() < 12:
+                return first - 107 + x - _FEED_LEFT
+    return None
+
+
 def _weapon_start(band: Image, middle: int) -> int:
     """The left end of the weapon and its icons, which stand right before the boundary.
 
@@ -757,6 +951,13 @@ def _weapon_start(band: Image, middle: int) -> int:
         key=lambda part: -part[1],
     )
     weapons = [p for p in parts if p[1] - p[0] >= 40 and p[3] - p[2] >= 12]
+    # A white hat on the killer's portrait is as wide. It reaches the entry's upper edge, and a
+    # name and a pistol follow it.
+    hat = weapons and weapons[0][2] == 0
+    if hat and any(
+        p[0] - weapons[0][1] >= 55 and p[1] - p[0] >= 24 and p[3] - p[2] >= 16 for p in parts
+    ):
+        weapons = []
     if weapons:
         return first + max(0, weapons[0][0] - 3)
     groups: list[list[tuple[int, int, int, int]]] = []
@@ -777,7 +978,7 @@ def _weapon_start(band: Image, middle: int) -> int:
     return kept
 
 
-def _killer_portrait_end(view: Image, top: int, kept: int) -> int:
+def _killer_portrait_end(view: Image, top: int, kept: int, reach: int = _FEED_NAME_REACH) -> int:
     """The right end of the killer's portrait, from which the name runs to the weapon.
 
     Above and below the letters the band is smooth, while a portrait fills its height.
@@ -793,10 +994,27 @@ def _killer_portrait_end(view: Image, top: int, kept: int) -> int:
         portrait = (total[x] - total[x - width]) / width
         return float(portrait - (total[kept] - total[x]) / (kept - x))
 
-    return max(range(max(width, kept - _FEED_NAME_REACH), kept - 14), key=contrast)
+    return max(range(max(width, kept - reach), kept - 14), key=contrast)
 
 
 # --- panels ---------------------------------------------------------------------------
+
+
+def _is_toast(view: Image) -> bool:
+    """A message of the voice chat program: a box of one colour at a fixed place."""
+    distance = np.abs(_part(view, _TOAST).astype(np.int16) - _TOAST_BGR).max(axis=2)
+    if (distance <= 2).mean() > 0.3:
+        return True
+    # Compression spreads the colour. Then the box counts with its margins and edges.
+    x0, y0, x1, y1 = _TOAST_BOX
+    box = view.astype(np.int16)[: y1 + 8, : x1 + 8]
+    plain = np.abs(box - _TOAST_BGR).max(axis=2) <= 12
+    margins = (plain[y0 + 2 : y0 + 9, x0 + 6 : x1 - 6], plain[y1 - 9 : y1 - 2, x0 + 6 : x1 - 6])
+    if min(margin.mean() for margin in margins) < 0.85:
+        return False
+    below = np.abs(box[y1 - 4, x0 + 6 : x1 - 6] - box[y1 + 4, x0 + 6 : x1 - 6]).max(axis=1)
+    beside = np.abs(box[y0 + 6 : y1 - 6, x1 - 4] - box[y0 + 6 : y1 - 6, x1 + 4]).max(axis=1)
+    return bool((below > 8).mean() > 0.8 and (beside > 8).mean() > 0.8)
 
 
 def _is_buy_menu(view: Image) -> bool:
@@ -1064,6 +1282,24 @@ def _part(view: Image, box: Box) -> Image:
 def _inside(box: Box, area: Box) -> bool:
     x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
     return area[0] <= x <= area[2] and area[1] <= y <= area[3]
+
+
+def _overlap(one: Box, other: Box) -> bool:
+    return one[0] < other[2] and other[0] < one[2] and one[1] < other[3] and other[1] < one[3]
+
+
+def _beside(box: Box, areas: Sequence[Box]) -> list[Box]:
+    """The parts of the box to the left and to the right of the areas in its height."""
+    parts = [box]
+    for left, top, right, bottom in areas:
+        if min(box[3], bottom) - max(box[1], top) > 4:
+            parts = [
+                part
+                for x0, y0, x1, y1 in parts
+                for part in ((x0, y0, min(x1, left), y1), (max(x0, right), y0, x1, y1))
+                if part[0] < part[2]
+            ]
+    return parts
 
 
 def _grown(box: Box, margin: int) -> Box:
