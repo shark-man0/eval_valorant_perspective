@@ -429,6 +429,15 @@ def _card_names(view: Image, rows: Sequence[Box], *, scoreboard: bool) -> list[B
             or any(_inside(line, _grown(row, 6)) for row in rows)
         )
     ]
+    # The report hides a card but for its upper part.
+    lower = [(x0, y0 + 16, x1, y1) for x0, y0, x1, y1 in report]
+    cells = [*_SCOREBOARD_CELLS, _SCOREBOARD_PORTRAITS] if scoreboard else []
+    own_text = [*smaller.values(), *_GAME_TEXT[2:], _MINIMAP, _WEAPON_LIST, *lower, *cells]
+    names += [
+        _grown(line, 5)
+        for line in _tinted_lines(view, *_tinted(view))
+        if not any(_inside(line, area) for area in own_text)
+    ]
     return names
 
 

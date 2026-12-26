@@ -556,3 +556,11 @@ def test_name_behind_the_minimap_goes_and_the_map_stays() -> None:
     assert np.abs(np.diff(part(after, shown), axis=1)).max() < 15
     for x0, y0, x1, y1 in floor:
         assert is_same(before, after, (x0, y0, x1, y1))
+
+
+def test_green_name_with_its_letters_run_together_is_hidden() -> None:
+    before = buy_phase(np.full((1080, 1920, 3), (96, 100, 104), np.uint8))
+    cv2.putText(before, "somebody", (700, 620), 0, 0.6, (118, 150, 115), 2, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_plain(after, (702, 606, 780, 624))
