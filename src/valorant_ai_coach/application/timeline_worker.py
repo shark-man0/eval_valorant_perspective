@@ -29,6 +29,7 @@ from valorant_ai_coach.temporal.media_tools import ENVIRONMENT, media_tool, stop
 
 if TYPE_CHECKING:
     from valorant_ai_coach.application.timeline_evaluation import PreparedTimeline
+    from valorant_ai_coach.rules.enemy_in_view import EnemyFrame
     from valorant_ai_coach.rules.engagement_motion import MotionFrame
 
 LOGGER = logging.getLogger(__name__)
@@ -130,6 +131,7 @@ def run_request(request: dict[str, Any], progress: Callable[[str, float], None])
     )
     from valorant_ai_coach.facts.timeline_promotion import PromotionPolicy, TimelinePromoter
     from valorant_ai_coach.knowledge import second_features
+    from valorant_ai_coach.knowledge.enemy_frames import first_shot_times, read_enemy_frames
     from valorant_ai_coach.knowledge.magazine_frames import fight_windows, read_magazine_frames
     from valorant_ai_coach.temporal import independent_evaluation
     from valorant_ai_coach.temporal.lean_bundle import load_lean_bundle
@@ -140,6 +142,10 @@ def run_request(request: dict[str, Any], progress: Callable[[str, float], None])
         write_private,
     )
     from valorant_ai_coach.temporal.screen_cues import ScreenCueObserver
+    from valorant_ai_coach.visual.enemy_outline import (
+        EnemyOutlineModelUnavailable,
+        EnemyOutlineReader,
+    )
 
     @contextmanager
     def step(name: str) -> Iterator[None]:
@@ -159,6 +165,11 @@ def run_request(request: dict[str, Any], progress: Callable[[str, float], None])
     # A missing asset must surface now, not after the long acquisition.
     reader_config, cache = Path(assets["reader_config"]), Path(assets["knowledge_cache"])
     second_features.Readers(cache)
+    enemy_reader: EnemyOutlineReader | None = None
+    try:
+        enemy_reader = EnemyOutlineReader.load(cache)
+    except EnemyOutlineModelUnavailable as error:  # older reading material goes without it
+        LOGGER.warning("Enemies on the screen are not read: %s", error)
     identity = {"source_sha256": source_sha256,
                 "reader_fingerprint": ScreenCueObserver(reader_config).fingerprint}
     started = work / "identity_PRIVATE.json"
@@ -208,22 +219,32 @@ def run_request(request: dict[str, Any], progress: Callable[[str, float], None])
     records = load_records(features), records_source_sha256(features)
     frame_refs = load_frame_refs(features)
 
-    def prepare(motion_frames: Sequence[MotionFrame] | None) -> PreparedTimeline:
+    def prepare(
+        motion_frames: Sequence[MotionFrame] | None = None,
+        enemy_frames: Sequence[EnemyFrame] | None = None,
+    ) -> PreparedTimeline:
         return prepare_timeline(
             bundle, match_id=request["match_id"],
             source_video={"path": str(video), "fps": metadata["fps"],
                           "width": metadata["width"], "height": metadata["height"],
                           "duration_sec": metadata["duration_sec"]},
             promoter=TimelinePromoter(PromotionPolicy.load(None)), second_features=records,
-            frame_refs=frame_refs, motion_frames=motion_frames, save_economy_context=True,
+            frame_refs=frame_refs, motion_frames=motion_frames, enemy_frames=enemy_frames,
+            save_economy_context=True,
         )
 
-    prepared = prepare(None)
+    prepared = prepare()
     windows = fight_windows(prepared.packages)
     if windows:  # now that the fights are known, read them frame by frame
-        prepared = prepare(read_magazine_frames(
+        magazines = read_magazine_frames(
             video, windows, time_base=Fraction(TIME_BASE), cache=cache, ffmpeg=ffmpeg,
-            workers=default_workers()))
+            workers=default_workers())
+        prepared = prepare(magazines)
+        shots = first_shot_times(prepared.packages)
+        if enemy_reader is not None and shots:  # and now the frame of every first shot is
+            prepared = prepare(magazines, read_enemy_frames(
+                video, shots, time_base=Fraction(TIME_BASE), reader=enemy_reader,
+                ffmpeg=ffmpeg, workers=default_workers()))
     target = work / RESULT_NAME
     partial = target.with_name(target.name + ".partial")
     partial.write_text(json.dumps({

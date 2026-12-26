@@ -52,6 +52,7 @@ from valorant_ai_coach.knowledge import GameKnowledge, load_game_knowledge
 from valorant_ai_coach.knowledge.label_reader import printed_regions
 from valorant_ai_coach.resources import resource_path
 from valorant_ai_coach.rules.development_readiness import FEED_REPEAT_SEC, FeedKill, Observation
+from valorant_ai_coach.rules.enemy_in_view import EnemyFrame, enemy_in_view
 from valorant_ai_coach.rules.engagement_motion import (
     AFTER_DEATH_SEC,
     BEFORE_DEATH_SEC,
@@ -474,6 +475,7 @@ class SecondFeaturePromoter:
         records_sha256: str | None,
         frame_refs: Mapping[float, str] | None = None,
         motion_frames: Sequence[MotionFrame] | None = None,
+        enemy_frames: Sequence[EnemyFrame] | None = None,
     ) -> SecondFeatureReport:
         report = SecondFeatureReport()
         self._refs: dict[int, str] = {}
@@ -512,6 +514,7 @@ class SecondFeaturePromoter:
             (float(r.observation.sec), int(r.magazine)) for r in records if r.magazine is not None
         )
         self._motion = sorted(motion_frames or (), key=lambda f: f.sec)
+        self._enemies = sorted(enemy_frames or (), key=lambda f: f.sec)
         agent = self._recorder_agent(view, by_second, report)
         role = "unknown"
         if agent is not None:
@@ -1960,29 +1963,38 @@ class SecondFeaturePromoter:
         """An ``engagement_start`` at each promoted first shot (the first shot of the
         Round or after a pause), placed at the 60 fps frame when it was located.
 
-        It carries only what the first shot shows: the recorder started firing.
-        Peeks, pre-aim and who was seen are not known from the HUD."""
+        It carries what the first shot shows, that the recorder started firing, and since
+        when an enemy in view at that frame had been on the screen, where one was found.
+        Peeks, pre-aim and who was seen are not known. Without the attribute an enemy may
+        still have been in view: small and half-hidden ones are missed."""
         for shot in [e for e in item.events if e["type"] == "shot"]:
             attributes = shot["attributes"]
             if not attributes.get("first_shot"):
                 continue
             when = float(attributes.get("first_shot_frame_sec", shot["time_sec"]))
-            unsure = {
+            found = {
                 key: attributes[key] for key in ("time_uncertain_sec",) if key in attributes
             }
+            not_inferred = ["enemy_visible", "peek", "preaim", "engagement_end", "opponent"]
+            enemy = None
+            if attributes.get("first_shot_frame_sec") is not None:
+                enemy = enemy_in_view(self._enemies, when)
+            if enemy is not None:
+                not_inferred.remove("enemy_visible")
+                found["enemy_in_view_from_sec"] = round(enemy.since_sec, 4)
+                if enemy.from_first_frame:
+                    found["enemy_in_view_earlier_too"] = True
+                report.counts["engagement_starts_with_enemy_in_view"] += 1
             event = TimelinePromoter._event(
                 "engagement_start", item.round_no, int(shot["time_sec"]), actor="player",
                 confidence=float(shot["confidence"]),
                 attributes={
                     "basis": "recorder_first_shot",
-                    # Only that the recorder started firing; nothing about the enemy.
                     "observed": "recorder_started_firing",
-                    "not_inferred": [
-                        "enemy_visible", "peek", "preaim", "engagement_end", "opponent",
-                    ],
+                    "not_inferred": not_inferred,
                     "first_shot_event_id": shot["event_id"],
                     "start_sec": when,
-                    **unsure,
+                    **found,
                     "producer": PRODUCER,
                     "promotion_rule": "first_shot_in_own_live_view",
                     "evidence_provenance": {"derived_from": [shot["event_id"]]},
