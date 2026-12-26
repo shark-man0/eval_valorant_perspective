@@ -8,9 +8,14 @@
     "boundary_state_lookup_sec": 3,
     "competing_candidate_merge_sec": 3.0,
     "no_buy_after_start_sec": 10,
+    "start_clock_min_readings": 5,
+    "start_clock_max_disagreement_sec": 1,
     "max_buy_lookback_sec": 60,
     "max_end_search_after_segment_sec": 45,
     "max_ended_tail_sec": 15,
+    "end_clock_min_readings": 2,
+    "end_clock_max_disagreement_sec": 1,
+    "max_buy_after_end_sec": 15,
     "confidence": 0.8
   },
   "player_death": {

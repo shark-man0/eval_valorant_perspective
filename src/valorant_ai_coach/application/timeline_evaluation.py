@@ -829,10 +829,10 @@ def prepare_timeline(
     plant_report: dict[str, Any] | None = None
     places: LocationLabelReport | None = None
     if promoter is not None:
-        view = TimelineView(bundle)
         promotion = promoter.promote(
             bundle, [(item.round_no, item.start_sec, item.end_sec) for item in rounds]
         )
+        view = promotion.view(bundle)
         if second_features is not None:
             records, records_sha256 = second_features
             feature_report = SecondFeaturePromoter().augment(

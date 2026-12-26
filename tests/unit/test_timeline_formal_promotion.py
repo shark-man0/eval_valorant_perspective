@@ -252,6 +252,166 @@ def test_observed_state_pair_is_used_only_when_no_transition_exists():
     assert promote(t.bundle()).rounds[0].start is None
 
 
+def countdown(t: Timeline, low: int, high: int, zero: int) -> None:
+    """The Round clock reads ``m:ss`` down to 0:00 at second ``zero``."""
+    for second in range(low, high):
+        minute, rest = divmod(zero - second, 60)
+        t.hud(second, second + 1, timer=f"{minute}:{rest:02d}")
+
+
+def unread_banner_round() -> Timeline:
+    """A Round whose purchase and result banners were never read (match point, overtime)."""
+    t = Timeline(110)
+    add_round(t, 1, 0, ally=0, enemy=0, won=True)
+    t.phase(0, 20, "BUY", None, status="INFERRED")
+    t.phase(60, 66, "UNKNOWN", None, status="UNKNOWN")
+    for row in t.rows:
+        row["hud_observations"].pop("timer", None)
+    countdown(t, 0, 20, 19)
+    countdown(t, 20, 60, 119)
+    countdown(t, 60, 66, 66)
+    return t
+
+
+def test_round_clock_confirms_a_round_whose_banners_were_not_read():
+    t = unread_banner_round()
+    item = promote(t.bundle()).rounds[0]
+    assert item.confirmed
+    assert (item.start.time_sec, item.end.time_sec) == (20, 60)
+    assert item.start.basis == "round_clock_counts_down_from_combat_start"
+    assert item.end.basis == "post_round_clock_counts_down_from_round_end"
+    assert item.start.evidence_refs and item.end.evidence_refs
+    counts = verify_promotion(t.bundle(), promote(t.bundle()))["counts"]
+    assert counts["round_start"] == {"from_clock": 1}
+
+
+def test_the_purchase_clock_shows_a_buy_phase_whose_banner_was_not_read():
+    t = unread_banner_round()
+    event = next(e for e in promote(t.bundle()).rounds[0].events if e["type"] == "buy_phase")
+    assert event["time_sec"] == 0 and event["attributes"]["observed_buy_seconds"] == 19
+    assert event["attributes"]["promotion_rule"] == "purchase_clock_counts_down_to_round_start"
+    # A clock that runs out at another second is not this Round's purchase phase.
+    for row in t.rows[:20]:
+        row["hud_observations"].pop("timer", None)
+    countdown(t, 0, 14, 14)
+    item = promote(t.bundle()).rounds[0]
+    assert item.confirmed and not [e for e in item.events if e["type"] == "buy_phase"]
+
+
+def test_round_clock_start_needs_agreeing_and_uncontradicted_readings():
+    few = unread_banner_round()
+    for row in few.rows[24:60]:
+        row["hud_observations"].pop("timer", None)
+    assert promote(few.bundle()).rounds[0].start is None
+    # A second countdown from 1:40 inside the same Round: neither is chosen.
+    two = unread_banner_round()
+    countdown(two, 40, 50, 129)
+    item = promote(two.bundle()).rounds[0]
+    assert item.start is None
+    assert item.rejected["round_start_clock_competing_readings"] == 1
+    # The purchase banner is still read while the clock is said to run.
+    buying = unread_banner_round()
+    buying.phase(30, 31, "BUY", 1)
+    item = promote(buying.bundle()).rounds[0]
+    assert item.start is None and item.rejected["round_start_clock_phase_contradicted"] == 1
+
+
+def test_purchase_countdown_alone_is_never_a_round_start_or_end():
+    t = unread_banner_round()
+    for row in t.rows:
+        row["hud_observations"].pop("timer", None)
+    countdown(t, 0, 20, 44)  # 0:44 ... 0:25
+    assert promote(t.bundle()).rounds[0].start is None
+    # The last seven seconds of the next purchase phase are not a post-Round clock.
+    t = unread_banner_round()
+    for row in t.rows[60:66]:
+        row["hud_observations"].pop("timer", None)
+    countdown(t, 70, 100, 99)
+    item = promote(t.bundle()).rounds[0]
+    assert item.start is not None and item.end is None
+
+
+def test_clock_replaces_a_boundary_read_seconds_late():
+    t = Timeline(80)
+    add_round(t, 1, 0, ally=0, enemy=0, won=True)
+    t.phase(20, 24, "UNKNOWN", None, status="UNKNOWN")
+    t.phase(60, 63, "ACTIVE", 1, status="INFERRED")
+    t.events.clear()
+    for row in t.rows:
+        row["event_candidates"] = []
+        row["hud_observations"].pop("timer", None)
+    t.transition("round_start", 19, 24, "BUY", "ACTIVE", [1])
+    t.transition("round_end", 59, 63, "ACTIVE", "ENDED", [1])
+    late = promote(t.bundle()).rounds[0]
+    assert (late.start.time_sec, late.end.time_sec) == (24, 63)
+    countdown(t, 20, 60, 119)
+    countdown(t, 60, 66, 66)
+    item = promote(t.bundle()).rounds[0]
+    assert (item.start.time_sec, item.end.time_sec) == (20, 60)
+
+
+def test_end_candidate_followed_by_a_purchase_phase_is_confirmed():
+    t = Timeline(140)
+    add_round(t, 1, 0, ally=0, enemy=0, won=False)
+    add_round(t, 2, 66, ally=0, enemy=1, won=True)
+    t.phase(60, 66, "UNKNOWN", None, status="UNKNOWN")
+    item = promote(t.bundle()).rounds[0]
+    assert item.confirmed and item.end.time_sec == 60
+    # The next resolved phase is ACTIVE again: the score reading was wrong.
+    t.phase(64, 65, "ACTIVE", None, status="INFERRED")
+    item = promote(t.bundle()).rounds[0]
+    assert item.end is None and item.rejected["round_end_phase_not_corroborated"] == 1
+
+
+def returned(t: Timeline, low: int, high: int) -> None:
+    """The recorder's own HUD is measured, but not when they came back after a death."""
+    t.player(low, high, "ALIVE", "SELF")
+    for row in t.rows[low:high]:
+        row["life_state"].update(status="INFERRED", uncertainty=["return_time_unverified"])
+
+
+def test_a_confirmed_round_start_settles_the_return_after_an_earlier_death():
+    t = Timeline(110)
+    add_round(t, 1, 0, ally=0, enemy=0, won=True)
+    t.hud(20, 60, hp="100")
+    returned(t, 5, 40)
+    t.player(40, 60, "DEAD", "SPECTATOR")
+    t.transition("spectator", 39, 40, "SELF", "SPECTATOR", [1])
+    result = promote(t.bundle())
+    item = result.rounds[0]
+    assert item.returned_alive == tuple(range(5, 40))
+    assert [e["time_sec"] for e in item.events if e["type"] == "player_death"] == [40]
+    assert any(20 <= s["time_sec"] < 40 for s in item.snapshots)
+    assert result.report()["returned_alive_seconds"] == 35
+    assert result.view(t.bundle()).row(30).life_status == "OBSERVED"
+    assert TimelineView(t.bundle()).row(30).life_status == "INFERRED"
+    # An inferred DEAD or unread second between own views does not end the life.
+    t.player(25, 26, "DEAD", "SELF", status="INFERRED")
+    t.rows[30]["life_state"] = _state("UNKNOWN", "UNKNOWN")
+    assert promote(t.bundle()).rounds[0].returned_alive == (*range(5, 25), *range(26, 40))
+    # After the last own view with health nothing is filled in.
+    t.rows[39]["life_state"] = _state("UNKNOWN", "UNKNOWN")
+    assert promote(t.bundle()).rounds[0].returned_alive == (*range(5, 25), *range(26, 39))
+
+
+def test_a_return_after_a_death_in_the_same_round_stays_unverified():
+    t = Timeline(110)
+    add_round(t, 1, 0, ally=0, enemy=0, won=True)
+    t.player(0, 3, "DEAD", "SPECTATOR")
+    returned(t, 3, 30)
+    t.player(30, 40, "DEAD", "SPECTATOR")
+    returned(t, 40, 60)
+    assert promote(t.bundle()).rounds[0].returned_alive == tuple(range(3, 30))
+    # Without a confirmed start nothing says when the recorder came back.
+    t.phase(0, 20, "UNKNOWN", None, status="UNKNOWN")
+    t.events.clear()
+    for row in t.rows:
+        row["event_candidates"] = []
+        row["hud_observations"].pop("timer", None)
+    item = promote(t.bundle()).rounds[0]
+    assert item.start is None and item.returned_alive == ()
+
+
 def test_brief_spectator_view_returning_to_self_is_not_a_death():
     t = Timeline(80)
     add_round(t, 1, 0, ally=0, enemy=0, won=True)

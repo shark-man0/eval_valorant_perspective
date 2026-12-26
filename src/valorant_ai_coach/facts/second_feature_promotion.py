@@ -49,6 +49,7 @@ from typing import Any
 
 from valorant_ai_coach.events.source_contract import EventSourceContract
 from valorant_ai_coach.knowledge import GameKnowledge, load_game_knowledge
+from valorant_ai_coach.knowledge.label_reader import printed_regions
 from valorant_ai_coach.resources import resource_path
 from valorant_ai_coach.rules.development_readiness import FEED_REPEAT_SEC, FeedKill, Observation
 from valorant_ai_coach.rules.engagement_motion import MotionFrame, first_shot_frame
@@ -60,7 +61,7 @@ from valorant_ai_coach.rules.second_series import (
     ammo_events,
     load_second_records,
 )
-from valorant_ai_coach.rules.side import ATTACK, SideObservation, infer_sides
+from valorant_ai_coach.rules.side import ATTACK, DEFENSE, SideObservation, infer_sides
 
 from .enemy_economy import EcoEstimate, RoundHistory, estimate_half, weapon_evidence
 from .timeline_promotion import (
@@ -119,6 +120,10 @@ class FeedArrival:
     framed_before: bool = False
 
 
+# The region above the minimap that names a team's own spawn (super region, region).
+_SPAWN_SIDES = {("Attacker Side", "Spawn"): ATTACK, ("Defender Side", "Spawn"): DEFENSE}
+SPAWN_NAME_LOOKBACK_SEC = 45  # the longest purchase phase
+MIN_SPAWN_NAME_READINGS = 2
 _OTHER_TEAM = {"ally": "enemy", "enemy": "ally"}
 
 
@@ -456,6 +461,7 @@ class SecondFeaturePromoter:
     ) -> None:
         self.policy = policy or SecondFeaturePolicy.load()
         self.knowledge = knowledge or load_game_knowledge()
+        self._regions = printed_regions(self.knowledge)
         self.contract = EventSourceContract.load(
             resource_path("config/event_source_contract_v1.json")
         )
@@ -478,9 +484,10 @@ class SecondFeaturePromoter:
         source = (bundle.get("source") or {}).get("source_sha256")
         if not source or records_sha256 != source:
             raise PromotionError("特徴量と共通タイムラインの元動画（SHA-256）が一致しません")
-        view = TimelineView(bundle)
+        view = result.view(bundle)
         by_second: dict[int, Observation] = {}
         self._ammo_by_second: dict[int, tuple[int, int | None]] = {}
+        self._spawn_by_second: dict[int, str] = {}
         used_frames: set[str] = set()
         for record in sorted(records, key=lambda r: r.observation.sec):
             # Timeline second s covers [s, s + 1); keyframes fall anywhere inside it.
@@ -496,6 +503,8 @@ class SecondFeaturePromoter:
                 report.counts["second_duplicate_readings"] += 1
                 continue
             by_second[second] = record.observation
+            if (spawn := self._spawn_side(record)) is not None:
+                self._spawn_by_second[second] = spawn
             if record.magazine is not None:
                 self._ammo_by_second[second] = (int(record.magazine), record.reserve)
             if ref:
@@ -718,8 +727,10 @@ class SecondFeaturePromoter:
         self, view: TimelineView, by_second: Mapping[int, Observation],
         result: PromotionResult, agent: str | None, report: SecondFeatureReport,
     ) -> dict[int, tuple[str, str]]:
-        """Attack rounds from the spike header in the recorder's own live view (only
-        attackers carry the spike), extended by the half structure (#155 side.py)."""
+        """The recorder's side in each Round, from two things only their own live view
+        shows: the spike header (only attackers carry the spike) and the spawn's name
+        above the minimap before the combat phase (a team buys in its own spawn). The
+        half structure (#155 side.py) extends them to the other regulation Rounds."""
         sightings: dict[int, list[float]] = {}
         for item in result.rounds:
             if not item.confirmed:
@@ -737,6 +748,7 @@ class SecondFeaturePromoter:
             for ordinal, scores in sightings.items()
             if len(scores) >= 2 or max(scores) >= self.policy.spike_clear_score
         ]
+        observations += self._spawn_observations(view, by_second, result, agent, report)
         rules_per_half = int(self.knowledge.rule("regulation_rounds_per_half"))
         inference = infer_sides(observations, rounds_per_half=rules_per_half)
         report.side_status = inference.status
@@ -751,6 +763,41 @@ class SecondFeaturePromoter:
             if side is not None:
                 out[item.round_no] = side
         return out
+
+    def _spawn_side(self, record: SecondRecord) -> str | None:
+        """The side whose spawn the region name above the minimap states, or None."""
+        if not record.location:
+            return None
+        sides = {
+            _SPAWN_SIDES.get(self._regions.get(text, {}).get(name, ("", "")))
+            for name, text in record.location.items()
+        }
+        return sides.pop() if len(sides) == 1 else None
+
+    def _spawn_observations(
+        self, view: TimelineView, by_second: Mapping[int, Observation],
+        result: PromotionResult, agent: str | None, report: SecondFeatureReport,
+    ) -> list[SideObservation]:
+        """Rounds whose purchase phase names one spawn, at least twice. Defenders may
+        already have left theirs, and in the combat phase either team can walk into the
+        other's, so nothing else is concluded from the place."""
+        found = []
+        for item in result.rounds:
+            if not item.confirmed:
+                continue
+            assert item.start is not None and item.window is not None
+            low = max(item.window[0], item.start.time_sec - SPAWN_NAME_LOOKBACK_SEC)
+            seen = [
+                self._spawn_by_second[second] for second in range(low, item.start.time_sec)
+                if second in self._spawn_by_second and self._own_live(view.row(second))
+                and self._own_hud(by_second.get(second), agent)
+            ]
+            if len(seen) >= MIN_SPAWN_NAME_READINGS and len(set(seen)) == 1:
+                found.append(SideObservation(item.round_no - 1, seen[0], "spawn_name"))
+            elif len(set(seen)) > 1:
+                report.rejected["side_spawn_names_disagree"] += 1
+        report.counts["rounds_with_spawn_name"] = len(found)
+        return found
 
     # -- alive counts and utility ----------------------------------------------------------
 
