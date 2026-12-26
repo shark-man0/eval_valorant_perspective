@@ -415,7 +415,7 @@
   },
   "side": {
    "development": "development",
-   "producer": "spike header in the recorder's own weapon inventory (two sightings or one clear) and spike detonation wins mark rounds; the round ordinal comes from the shared timeline or the top-bar score, and the regulation half structure (game knowledge) gives the other regulation rounds (this change)",
+   "producer": "spike header in the recorder's own weapon inventory (two sightings or one clear) and spike detonation wins mark rounds; the round ordinal comes from the shared timeline or the top-bar score, and the regulation half structure (game knowledge) gives the other regulation rounds, and overtime alternates from the first-half side; the formal path also reads the own spawn's name in the purchase phase",
    "formal": "default",
    "formal_producer": "facts/builder.py (formal state_snapshot from facts/second_feature_promotion.py)"
   },

@@ -116,6 +116,35 @@ def test_alive_counts_utility_role_and_elimination_order_are_promoted():
     assert first.round_meta["player_role"] == "initiator"
 
 
+ATTACK_SPAWN = dict.fromkeys(("Ascent", "Bind"), "アタック側 スポーン")
+DEFENSE_SPAWN = dict.fromkeys(("Ascent", "Bind"), "ディフェンス側 スポーン")
+
+
+def _located(places: dict[int, dict[str, str]]) -> list[SecondRecord]:
+    rows = records(140, recorder_dies_first)
+    return [replace(row, location=places.get(second)) for second, row in enumerate(rows)]
+
+
+def test_the_spawn_named_in_the_purchase_phase_gives_the_side_of_every_round():
+    result, report = augment(two_rounds_bundle(), _located(
+        {s: DEFENSE_SPAWN for s in range(5, 9)} | {12: {"Bind": "A ショート"}}))
+    assert [r.round_meta["side"] for r in result.rounds] == ["defense", "defense"]
+    assert report.counts["rounds_with_spawn_name"] == 1
+    assert report.side_status == "half_structure"
+
+
+@pytest.mark.parametrize("places", [
+    {5: ATTACK_SPAWN},  # a single reading
+    {5: ATTACK_SPAWN, 6: ATTACK_SPAWN, 7: DEFENSE_SPAWN},  # both spawns
+    {s: ATTACK_SPAWN for s in range(25, 40)},  # walked there in the combat phase
+    {s: {"Bind": "A ショート"} for s in range(5, 15)},
+])
+def test_other_places_do_not_give_a_side(places):
+    result, report = augment(two_rounds_bundle(), _located(places))
+    assert all("side" not in r.round_meta for r in result.rounds)
+    assert report.counts["rounds_with_spawn_name"] == 0
+
+
 def _late_spectator_bundle() -> dict[str, Any]:
     """R1: alive to 41, own dead view (life unread) 42-45, spectator from 46."""
     t = Timeline(140)
