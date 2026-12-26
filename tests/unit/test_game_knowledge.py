@@ -375,9 +375,12 @@ def _solid_feed(background, rows):
         feed[top:bottom, 300:460] = (
             0.75 * colours[victim] + 0.25 * feed[top:bottom, 300:460]).astype(np.uint8)
         if mark == "bar":  # the frame's end, over the whole height of the entry
-            feed[top:bottom, 112:120] = (128, 210, 194)
+            feed[top:bottom, 112:120] = (124, 234, 227)
+        elif mark == "edge":  # the portrait leaves its edge and the start of the lines
+            feed[top:bottom, 112:114] = (124, 234, 227)
+            feed[[top, bottom - 1], 112:140] = (124, 234, 227)
         elif mark == "assist":  # an assist's small portrait has a lower one
-            feed[top + 14:bottom, 112:120] = (128, 210, 194)
+            feed[top + 14:bottom, 112:120] = (124, 234, 227)
     return feed
 
 
@@ -402,7 +405,12 @@ def test_kill_feed_reads_entries_on_a_background_of_the_team_colours() -> None:
 def test_kill_feed_reads_consecutive_kills_of_the_local_player_by_the_frame_end() -> None:
     from valorant_ai_coach.knowledge.kill_feed import KillFeedReader
 
-    rows = [("ally", "enemy", "bar"), ("ally", "enemy", "bar"), ("ally", "enemy", "assist")]
+    rows = [("ally", "enemy", "bar"), ("ally", "enemy", "edge"), ("ally", "enemy", "assist")]
     entries = KillFeedReader().read_or_none(_solid_feed((120, 130, 60), rows))
     assert entries is not None
     assert [e.recorder_killer for e in entries] == [True, True, False]
+    # The killer half pales away from the divider: tan showing through is not the frame.
+    tan = _solid_feed((40, 40, 40), rows[2:])
+    tan[11:44, 140:160] = (143, 181, 171)
+    entries = KillFeedReader().read_or_none(tan)
+    assert entries is not None and not entries[0].recorder_killer

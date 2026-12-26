@@ -85,11 +85,15 @@ WEAPON_MIN_HEIGHT = 7
 WEAPON_MIN_WIDTH = 20
 VICTIM_PORTRAIT_WIDTH = 55
 KILLER_PORTRAIT_WIDTH = 50
-# The frame's end left of the killer portrait: a bar of frame colour over the whole
-# height of the entry. (An assist's small portrait has a lower one.) It is read where
-# the line itself is blurred with the colours next to it.
+# The frame's end left of the killer portrait: frame colour over the whole height of
+# the entry (an assist's small portrait has a lower one). It is read where the lines
+# themselves break off: the portrait or the entry above covers part of them. The
+# portrait may leave only the end's edge; then the lines must start at its corners.
 FRAME_BAR_MIN_COLUMNS = 5
 FRAME_BAR_MIN_FILL = 0.85
+FRAME_BAR_COLOUR = ((32, 120, 234), (4, 24, 9))  # its opaque HSV and the distance kept
+FRAME_CORNER = 18  # columns
+FRAME_CORNER_MIN = 0.65  # share of them with a line
 VICTIM_END = 30  # a frame ending this close to the feed's right edge is on the victim end
 
 
@@ -264,14 +268,25 @@ def _frames(colour: NDArray[np.bool_], width: int, min_run: int = FRAME_MIN_RUN,
     return out
 
 
-def _killer_bar(colour: NDArray[np.bool_], top: int, bottom: int, x1: int) -> bool:
-    """Whether the entry has the frame's bar at its killer end. ``x1`` ends the search."""
+def _killer_bar(hsv: NDArray[np.uint8], colour: NDArray[np.bool_], top: int, bottom: int,
+                x1: int) -> bool:
+    """Whether the entry has the frame's end at its killer end. ``x1`` ends the search."""
     bar = colour[top + 2:bottom - 2, :x1].mean(axis=0) >= FRAME_BAR_MIN_FILL
     outside = [colour[max(0, top - 5):max(1, top - 3)], colour[bottom + 3:bottom + 5]]
-    return any(
-        all(rows[:, a:b].mean() < FRAME_OUTSIDE_MAX for rows in outside if rows.size)
-        for a, b in _runs(bar, FRAME_BAR_MIN_COLUMNS)
-    )
+    for a, b in _runs(bar, 1):
+        if any(rows[:, a:b].mean() >= FRAME_OUTSIDE_MAX for rows in outside if rows.size):
+            continue  # a yellowish background
+        end = hsv[top + 2:bottom - 2, a:b][colour[top + 2:bottom - 2, a:b]]
+        centre, reach = FRAME_BAR_COLOUR
+        if (np.abs(np.median(end, axis=0) - centre) > reach).any():
+            continue  # a pale killer half over a yellowish background
+        corner = slice(a, a + FRAME_CORNER)
+        lines = (colour[max(0, top - 2):top + 3, corner], colour[bottom - 3:bottom + 2, corner])
+        if b - a >= FRAME_BAR_MIN_COLUMNS or all(
+            rows.any(axis=0).mean() >= FRAME_CORNER_MIN for rows in lines
+        ):
+            return True
+    return False
 
 
 def _bands(fill: NDArray[np.float64]) -> list[tuple[int, int]]:
@@ -386,7 +401,7 @@ class KillFeedReader:
             recorder_victim = "victim" in ends
             recorder_killer = "killer" in ends or (
                 not recorder_victim
-                and _killer_bar(killer_colour, top, bottom, SOLID_RIGHT_END - 150)
+                and _killer_bar(hsv, killer_colour, top, bottom, SOLID_RIGHT_END - 150)
             )
             # The local player is on the recorder's team: the framed half is "ally"
             # whatever its (paler) fill reads.
