@@ -286,6 +286,8 @@ def _hide(image: Image, view: Image, voice: Sequence[Box]) -> Image:
     else:
         for box in _late_card_names(view):
             _fill(result, box)
+    if buy_phase and not scoreboard and not _is_big_map(view):
+        lines = _crossed_names(view, lines)
     if not buy_phase:
         known += [_WEAPON_LIST, _ABILITIES]
     if not scoreboard:
@@ -456,6 +458,27 @@ def _late_card_names(view: Image) -> list[Box]:
         for line in _light_green_lines(view, ignored)
         if any(_inside(line, _grown(row, 6)) for row in rows)
     ]
+
+
+def _crossed_names(view: Image, lines: Sequence[Box]) -> list[Box]:
+    """The lines of the buy phase with the white names that something crosses.
+
+    Teammates stand close together then, so one name runs into another or into a marker. Only
+    for the buy phase: with no enemy about, a bar too many costs nothing.
+    """
+    white = _white(view)
+    glyphs = _glyphs(white)
+    found = [*lines, *_text_lines(white), *_text_lines(white, strict=True, rows=2)]
+    whole = [_whole_line(line, glyphs, reach=1.4) for line in found]
+    joined = [
+        (one[0], min(one[1], other[1]), other[2], max(one[3], other[3]))
+        for one in whole
+        for other in whole
+        if 0 < other[0] - one[2] < 3 * min(one[3] - one[1], other[3] - other[1])
+        and abs(one[1] - other[1]) <= 4
+        and abs(one[3] - other[3]) <= 4
+    ]
+    return whole + joined
 
 
 def _clear_minimap(result: Image, before: Image, rows: Sequence[Box]) -> None:
@@ -674,16 +697,16 @@ def _is_hit_effect(view: Image, line: Box) -> bool:
     return bool(red.mean() > 0.15)
 
 
-def _whole_line(line: Box, glyphs: Sequence[Box]) -> Box:
+def _whole_line(line: Box, glyphs: Sequence[Box], *, reach: float = 0.9) -> Box:
     """The line with the glyphs next to it: a wide gap or a weak letter can split a name."""
     x0, y0, x1, y1 = line
-    reach = max(8, round(0.9 * (y1 - y0)))
+    gap = max(8, round(reach * (y1 - y0)))
     beside = sorted(g for g in glyphs if g[1] >= y0 - 4 and g[3] <= y1 + 4)
     for g in beside:
-        if g[0] <= x1 + reach and g[2] > x1:
+        if g[0] <= x1 + gap and g[2] > x1:
             x1 = g[2]
     for g in reversed(beside):
-        if g[2] >= x0 - reach and g[0] < x0:
+        if g[2] >= x0 - gap and g[0] < x0:
             x0 = g[0]
     return x0, y0, x1, y1
 
@@ -713,7 +736,9 @@ def _text_lines(
         if not (8 <= h <= 34 * rows and w * rows >= 2 * h):
             continue
         inside = [g for g in glyphs if x <= g[0] < x + w and y <= g[1] < y + h]
-        tall = sum(g[3] - g[1] >= 0.45 * min(h, 30) for g in inside)
+        # Two names that cross are twice as tall as their letters.
+        height = h / rows if strict else h
+        tall = sum(g[3] - g[1] >= 0.45 * min(height, 30) for g in inside)
         if len(inside) < 3 or tall < 2:
             continue
         if strict and not (tall >= 4 and tall >= 0.45 * len(inside)):

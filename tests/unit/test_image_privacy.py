@@ -579,3 +579,22 @@ def test_notification_is_hidden_when_compression_spreads_its_colour() -> None:
     # A dark wall of the same colour has no edges there.
     wall = np.clip(np.full_like(before, (53, 48, 47)) + noise, 0, 255).astype(np.uint8)
     assert is_same(wall, hide_names([wall])[0], (60, 12, 440, 48))
+
+
+def test_white_names_that_touch_each_other_are_hidden_in_the_buy_phase() -> None:
+    before = buy_phase(np.full((1080, 1920, 3), (90, 100, 95), np.uint8))
+    for name, place in (("ooooooo", (900, 600)), ("HH", (900, 610))):
+        cv2.putText(before, name, place, 0, 0.45, (255, 255, 255), 1, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_plain(after, (900, 592, 965, 610))
+
+
+def test_rest_of_a_white_name_behind_a_marker_is_hidden_in_the_buy_phase() -> None:
+    before = buy_phase(np.full((1080, 1920, 3), (90, 100, 95), np.uint8))
+    cv2.putText(before, "somebody", (850, 600), 0, 0.55, (255, 255, 255), 1, cv2.LINE_AA)
+    cv2.putText(before, "else", (985, 600), 0, 0.55, (255, 255, 255), 1, cv2.LINE_AA)
+    cv2.putText(before, "nn", (950, 600), 0, 0.55, (90, 220, 200), 1, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_plain(after, (850, 588, 1020, 602))
