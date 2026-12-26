@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import subprocess
 import tempfile
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 from math import ceil, floor
@@ -61,20 +61,31 @@ def fight_windows(packages: Iterable[Mapping[str, Any]]) -> list[Window]:
     return windows
 
 
-def _read_window(video: Path, window: Window, time_base: Fraction, ffmpeg: str,
-                 reader: AmmoReader) -> list[MotionFrame]:
-    x0, y0, x1, y1 = AMMO_ROI
-    width, height = x1 - x0, y1 - y0
+def decode_window(
+    video: Path, window: Window, time_base: Fraction, ffmpeg: str, *,
+    region: tuple[int, int, int, int], colour: bool = False, step_sec: float = 0.0,
+) -> tuple[Sequence[int], np.ndarray]:
+    """The source ticks and the cropped gray or BGR images of the window's frames.
+
+    With ``step_sec``, only frames at least that far apart, from the window's first on.
+    """
+    x0, y0, x1, y1 = region
+    width, height, channels = x1 - x0, y1 - y0, 3 if colour else 1
     first, last = ceil(window[0] / time_base), floor(window[1] / time_base)
     command = [ffmpeg, "-hide_banner", "-loglevel", "info", "-nostdin"]
     if first > 0:
         command += ["-noaccurate_seek", "-seek_timestamp", "1", "-ss", str(window[0])]
+    chosen = f"between(pts\\,{first}\\,{last})"
+    if step_sec:
+        step = floor(step_sec / time_base)
+        chosen += f"*(isnan(prev_selected_pts)+gte(pts-prev_selected_pts\\,{step}))"
     command += [
         "-copyts", "-i", str(video), "-an", "-sn", "-dn", "-map", "0:v:0",
         "-t", str(window[1] + 1), "-vf",
-        f"trim=end_pts={last + 1},select=between(pts\\,{first}\\,{last}),showinfo,"
-        f"format=gray,crop={width}:{height}:{x0}:{y0}",
+        f"trim=end_pts={last + 1},select={chosen},showinfo,"
+        f"format={'bgr24' if colour else 'gray'},crop={width}:{height}:{x0}:{y0}",
         "-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1"]
+    shape = (height, width, channels) if colour else (height, width)
     with tempfile.TemporaryFile() as log:
         child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                  stderr=log, env=_subprocess_environment())
@@ -86,14 +97,19 @@ def _read_window(video: Path, window: Window, time_base: Fraction, ffmpeg: str,
                 child.kill()
                 child.wait(timeout=60)
         if child.returncode != 0:
-            raise ValueError(f"The magazine decode failed ({child.returncode})")
+            raise ValueError(f"The frame decode failed ({child.returncode})")
         if not data:
-            return []  # the recording ends before the window
+            return [], np.empty((0, *shape), np.uint8)  # the recording ends before the window
         log.seek(0)
         ticks = decoded_source_ticks(log.read().decode("utf-8", "replace"), time_base)
-    if len(data) != len(ticks) * width * height:
-        raise ValueError("The decoded magazine frames do not match their timestamps")
-    images = np.frombuffer(data, np.uint8).reshape(len(ticks), height, width)
+    if len(data) != len(ticks) * width * height * channels:
+        raise ValueError("The decoded frames do not match their timestamps")
+    return ticks, np.frombuffer(data, np.uint8).reshape(len(ticks), *shape)
+
+
+def _read_window(video: Path, window: Window, time_base: Fraction, ffmpeg: str,
+                 reader: AmmoReader) -> list[MotionFrame]:
+    ticks, images = decode_window(video, window, time_base, ffmpeg, region=AMMO_ROI)
     return [
         MotionFrame(round(float(tick * time_base), 4), 0, 0, None, None, None, None,
                     reader.read(image).value, reader.read_reserve(image).value)

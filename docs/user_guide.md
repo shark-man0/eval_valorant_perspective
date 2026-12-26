@@ -253,6 +253,7 @@ unknownとして扱う設計です。
 
 素材設定のJSONは次の形です。相対パスは、このJSONがあるフォルダから数えます。
 `recording_catalog` は省略できます。指定すると、評価用に登録された録画の解析を断ります。
+`knowledge_cache` に `enemy_outline_v1.npz` と `enemy_outline_v1.json` がないと、敵が見え始めた時刻は付きません。ほかの解析は同じように進みます。
 
 ```json
 {

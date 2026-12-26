@@ -67,6 +67,10 @@ AI_OUTPUT_RULES: tuple[str, ...] = (
     "評価の対象である。"
     "AIM-02 の場面が敵以外を撃った場面しかないときは、AIM-02 を evaluations に書かない。"
     "related_rule_ids に入れる場合も同じ。",
+    "engagement_start の enemy_in_view_from_sec は、撃ち始めたときに見えていた敵が、画面に"
+    "見え始めた絶対動画時刻である。enemy_in_view_earlier_too が true なら、もっと前から見えて"
+    "いたかもしれない。AIM-02 では、敵が見え始める直前と見え始めたときの照準の位置を、この時刻に"
+    "近い画像で確かめる。この値がないことは、敵が見えていなかったことを意味しない。",
     "evaluation_id と clip_id は、評価ごとに違う値にする。",
 )
 

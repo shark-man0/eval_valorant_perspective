@@ -62,10 +62,10 @@ def recorder_dies_first(second: int) -> tuple[int, int]:
 
 
 def augment(bundle: dict[str, Any], feature_records: list[SecondRecord], sha: str = SHA,
-            frame_refs: dict[float, str] | None = None):
+            frame_refs: dict[float, str] | None = None, **frames: Any):
     result = promote(bundle)
     report = SecondFeaturePromoter().augment(bundle, result, feature_records,
-                                             records_sha256=sha, frame_refs=frame_refs)
+                                             records_sha256=sha, frame_refs=frame_refs, **frames)
     return result, report
 
 
@@ -1499,6 +1499,34 @@ def test_each_first_shot_starts_an_engagement():
     assert not {"preaim_lead_sec", "tradeable_ally_nearby", "exposed_directions_count",
                 "enemy_spotted_count"} & keys
 
+
+def test_an_engagement_tells_since_when_its_enemy_was_in_view():
+    from valorant_ai_coach.rules.enemy_in_view import EnemyFrame
+    from valorant_ai_coach.rules.engagement_motion import MotionFrame
+
+    motion = [MotionFrame(89.0 + k / 60, 0, 0, None, None, None, None, 25 if k < 90 else 24)
+              for k in range(180)]
+    bundle = _ammo_bundle({90: (25, 50), 91: (24, 50)})
+
+    def start(shown_from: float) -> tuple[dict[str, Any], Any]:
+        enemies = [EnemyFrame(round(89.0 + 0.05 * k, 4),
+                              2.0 if 89.0 + 0.05 * k >= shown_from else -9.0)
+                   for k in range(31)]
+        result, report = augment(bundle, records(140, lambda s: (5, 5)),
+                                 motion_frames=motion, enemy_frames=enemies)
+        event, = (e for e in result.rounds[1].events if e["type"] == "engagement_start")
+        return event["attributes"], report
+
+    seen, report = start(90.099)
+    assert seen["start_sec"] == 90.5 and seen["enemy_in_view_from_sec"] == 90.1
+    assert "enemy_visible" not in seen["not_inferred"] and "peek" in seen["not_inferred"]
+    assert "enemy_in_view_earlier_too" not in seen
+    assert report.counts["engagement_starts_with_enemy_in_view"] == 1
+    assert start(80.0)[0]["enemy_in_view_earlier_too"] is True
+    # None found: nothing is said, a small or half-hidden enemy may be there.
+    missed, report = start(200.0)
+    assert "enemy_in_view_from_sec" not in missed and "enemy_visible" in missed["not_inferred"]
+    assert report.counts["engagement_starts_with_enemy_in_view"] == 0
 
 
 def test_a_utility_hold_is_traced_and_gaps_or_view_changes_reject_it():

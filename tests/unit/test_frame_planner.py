@@ -123,6 +123,27 @@ def test_every_fight_shows_when_its_enemy_comes_into_view() -> None:
         assert {round(shot - 0.03, 3), round(shot - 0.25, 3)}.issubset(times)
 
 
+def test_the_moment_the_enemy_was_seen_first_replaces_the_usual_one() -> None:
+    def start(shot: dict, seen: float) -> dict:
+        return {"type": "engagement_start", "time_sec": shot["time_sec"], "attributes": {
+            "first_shot_event_id": shot["event_id"], "enemy_in_view_from_sec": seen}}
+
+    seconds = (212.0, 240.0, 266.0)
+    seen = {212.0: 212.35, 240.0: 239.25, 266.0: None}  # 0.15 s and 1.25 s before the shot
+    fights = [{**_first_shot(second, second + 0.5), "event_id": f"shot-{second}"}
+              for second in seconds]
+    starts = [start(shot, moment) for shot in fights
+              if (moment := seen[shot["time_sec"]]) is not None]
+    times = _plan([*fights, *starts], _candidate("AIM-02", "micro", "shot"))
+    for second, moment in seen.items():
+        if moment is None:  # unknown: about when enemies come into view
+            assert any(abs(time - (second - 0.1)) <= 0.2 for time in times)
+            continue
+        assert any(abs(time - moment) <= 0.1 for time in times)
+        # And where the crosshair waited before that.
+        assert any(moment - 0.9 <= time <= moment - 0.1 for time in times)
+
+
 def test_a_shot_somewhere_in_a_gap_gets_images_at_both_ends() -> None:
     shot = {"type": "shot", "time_sec": 251.0,
             "attributes": {"first_shot": True, "time_uncertain_sec": [250.0, 258.0]}}
