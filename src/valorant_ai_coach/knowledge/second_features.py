@@ -37,6 +37,8 @@ from .assets import ReferenceAssets
 from .catalog import load_game_knowledge
 from .hud_abilities import AbilityHudReader
 from .kill_feed import FEED_BOX, READER_VERSION, KillFeedReader
+from .label_reader import READER_VERSION as LABEL_READER_VERSION
+from .label_reader import LocationLabelReader, location_record
 from .score_reader import ScoreReader
 from .spike_carrier import TALL_INVENTORY_ROI, SpikeCarrierReader
 from .top_bar import read_top_bar, spike_planted_indicator
@@ -162,6 +164,7 @@ class Readers:
         self.score = ScoreReader.load(cache)
         self.spike = SpikeCarrierReader.load(cache)
         self.ammo = AmmoReader.load(cache)
+        self.location = LocationLabelReader(knowledge)
         self.mask = motion_mask()
 
     def read(self, frame: ImageU8, after: list[ImageU8]) -> dict[str, Any]:
@@ -186,6 +189,8 @@ class Readers:
             "spike_carried": spike.carried,
             "magazine": self.ammo.read(crop(frame, AMMO_ROI)).value,
             "reserve": self.ammo.read_reserve(crop(frame, AMMO_ROI)).value,
+            "location": location_record(self.location.read(frame)),
+            "label_reader": LABEL_READER_VERSION,
         }
         record["motion"] = [motion_features(frame, later, self.mask) for later in after]
         return record

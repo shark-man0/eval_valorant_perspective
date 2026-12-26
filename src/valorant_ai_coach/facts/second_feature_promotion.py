@@ -396,10 +396,12 @@ class SecondFeatureReport:
 
 def load_records(
     path: Path, ammo_path: Path | None = None, feed_path: Path | None = None,
+    labels_path: Path | None = None,
 ) -> list[SecondRecord]:
     """Read ``extract_second_features.py`` output (.jsonl or .jsonl.gz); ``ammo_path``
     (#169 ``--ammo-only`` rows) adds the reserve count and ``feed_path``
-    (``--feed-only`` rows) replaces the kill feed, by native sample identity."""
+    (``--feed-only`` rows) replaces the kill feed and ``labels_path``
+    (``--labels-only`` rows) the printed region name, by native sample identity."""
     if path.suffix == ".gz":
         import gzip
         import tempfile
@@ -409,8 +411,8 @@ def load_records(
         with tempfile.TemporaryDirectory() as directory:
             plain = Path(directory) / "features.jsonl"
             plain.write_text(text, encoding="utf-8")
-            return load_second_records(plain, ammo_path, feed_path)
-    return load_second_records(path, ammo_path, feed_path)
+            return load_second_records(plain, ammo_path, feed_path, labels_path)
+    return load_second_records(path, ammo_path, feed_path, labels_path)
 
 
 def load_frame_refs(path: Path) -> dict[float, str]:

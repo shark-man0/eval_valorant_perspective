@@ -156,6 +156,9 @@ def test_every_region_name_of_every_map_is_told_apart(location) -> None:
         if location.read(image).text != (None if text in close else text):
             wrong.append((text, location.read(image)))
         wrong += [(text, name) for name in in_maps if location.read(image, name).text != text]
+        if text in close:
+            found = location.read(image).by_map
+            wrong += [(text, name) for name in in_maps if found.get(name) != text]
     assert len(location.labels) == 151 and wrong == []
 
 
