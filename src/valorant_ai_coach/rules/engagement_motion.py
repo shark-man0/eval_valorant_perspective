@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import json
 import statistics
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -45,6 +45,10 @@ MOVING_SPAN_SEC = 0.45
 MOVING_H_ERR_PX = 0.6
 MOVING_MAX_TRACKS = 60
 PEEK_TO_SHOT_SEC = 1.0
+# A death is dated by the second; the frames read around it for its last shots.
+BEFORE_DEATH_SEC, AFTER_DEATH_SEC = 3.5, 1.1
+# The HUD goes with the recorder's death and returns seconds later as a teammate's.
+SAME_HUD_GAP_SEC = 0.25
 
 
 @dataclass(frozen=True)
@@ -57,6 +61,7 @@ class MotionFrame:
     dx: float | None
     dy: float | None
     magazine: int | None
+    reserve: int | None = None
 
 
 def load_motion_frames(path: Path) -> list[MotionFrame]:
@@ -88,6 +93,52 @@ def first_shot_frame(frames: Sequence[MotionFrame], start: float, end: float) ->
             if len(following) == CONFIRM_FRAMES and all(v == value for v in following):
                 return sec
     return None
+
+
+@dataclass(frozen=True)
+class MagazineDrop:
+    previous_sec: float  # last frame with the higher count
+    sec: float  # first frame with the lower count
+    before: int
+    after: int
+
+
+def magazine_drops(frames: Sequence[MotionFrame], own: Callable[[int], bool],
+                   max_fire_rate: float) -> list[MagazineDrop]:
+    """Rounds fired, seen as the count falling from frame to frame in the recorder's HUD.
+
+    ``own`` tells whether the one-per-second sample at a second shows the recorder's own
+    live view. A second between two such samples is the recorder's. Past the last one a
+    frame counts only while the readings go on without a gap longer than
+    ``SAME_HUD_GAP_SEC``. A count needs ``CONFIRM_FRAMES`` equal readings in a row, and a
+    fall with another reserve or faster than ``max_fire_rate`` is not a shot.
+    """
+    drops: list[MagazineDrop] = []
+    run: list[MotionFrame] = []  # equal readings in a row
+    held: MotionFrame | None = None  # last reading of the last confirmed count
+    last: float | None = None  # last reading in the recorder's HUD
+    for frame in frames:
+        if frame.magazine is None:
+            continue
+        second = int(frame.sec)
+        if (last is None or frame.sec - last > SAME_HUD_GAP_SEC) \
+                and not (own(second) and own(second + 1)):
+            run, held, last = [], None, None  # may be a teammate's HUD
+            continue
+        last = frame.sec
+        if run and run[-1].magazine != frame.magazine:
+            run = []
+        run.append(frame)
+        if len(run) < CONFIRM_FRAMES:
+            continue
+        if held is not None and held.magazine != frame.magazine:
+            assert held.magazine is not None
+            fired = held.magazine - frame.magazine
+            same_weapon = None in (held.reserve, frame.reserve) or held.reserve == frame.reserve
+            if same_weapon and 0 < fired <= max_fire_rate * (run[0].sec - held.sec) + 1:
+                drops.append(MagazineDrop(held.sec, run[0].sec, held.magazine, frame.magazine))
+        held = frame
+    return drops
 
 
 def moving_over(frames: Sequence[MotionFrame], end: float,

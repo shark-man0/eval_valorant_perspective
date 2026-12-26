@@ -3,8 +3,8 @@
 ``MatchAnalysisPipeline`` receives Round Packages of the same form and keeps its own
 evidence frames, storage, clips and views. The packages come from the development
 timeline and its formal promotion, whose results are not independently qualified, so
-every stored match is marked as experimental, and no AI is called: a rule that only the
-AI can judge is stored as unscored (``MissingFactAbstentionCoach``).
+every stored match is marked as experimental. With Mock AI on, no AI is called: a rule that
+only the AI can judge is stored as unscored (``MissingFactAbstentionCoach``).
 """
 
 from __future__ import annotations
@@ -34,9 +34,9 @@ ANALYSIS_ORIGIN = "timeline_experimental_v1"
 TIMELINE_WORK = "timeline-work"  # in the data folder; one folder per unfinished match
 FILES = ("reader_config", "label_reference", "remote_hint", "remote_duration", "camera_hint")
 EXPERIMENTAL_NOTICE = (
-    "試験中の解析（共通タイムライン）です。結果の正しさは独立した録画で確認できていません。"
-    "AI採点は行わず、AIが必要なルールは採点保留にします"
+    "試験中の解析（共通タイムライン）です。結果の正しさは独立した録画で確認できていません"
 )
+WITHOUT_AI_NOTICE = "AI採点は行っていません。AIが必要なルールは採点保留にします"
 # Longest accepted offset of the first picture: Rounds are placed on whole seconds.
 MAXIMUM_START_SEC = 0.5
 # Measured on one 38-minute match (2026-12-23): share of the time up to each step's end.
@@ -114,11 +114,13 @@ class TimelineVideoProcessor:
     match_metadata = {"analysis_origin": ANALYSIS_ORIGIN}
 
     def __init__(self, *, assets: TimelineAssets, work_root: Path, ffmpeg: str, ffprobe: str,
+                 with_ai: bool = False,
                  worker: Callable[[dict[str, Any], Any, Any], None] = worker_main) -> None:
         self.assets = assets
         self.work_root = Path(work_root)
         self.ffmpeg = ffmpeg
         self.ffprobe = ffprobe
+        self.with_ai = with_ai  # only for the notice stored with the match
         self._worker = worker
 
     def fingerprint(self) -> dict[str, Any]:
@@ -171,6 +173,7 @@ class TimelineVideoProcessor:
         packages = tuple(value["packages"])
         diagnostics = [
             EXPERIMENTAL_NOTICE,
+            *(() if self.with_ai else (WITHOUT_AI_NOTICE,)),
             f"共通タイムライン: {value['seconds']}秒、{len(packages)}ラウンド"
             f"（開始と終了を確定 {value['rounds_confirmed']}）",
         ]

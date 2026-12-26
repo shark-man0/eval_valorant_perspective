@@ -1036,6 +1036,79 @@ def test_a_first_shot_frame_is_not_placed_past_the_last_own_live_sample():
     assert start["attributes"]["start_sec"] == 92.0
 
 
+def _frames(*parts):
+    from valorant_ai_coach.rules.engagement_motion import MotionFrame
+
+    return [MotionFrame(start + k / 60, 0, 0, None, None, None, None, magazine, 50)
+            for start, count, magazine in parts for k in range(count)]
+
+
+def _death_shots(readings, frames):
+    """The shots of R1, whose recorder dies in second 45 or 46, and the Round's events."""
+    bundle = _ammo_bundle(readings)
+    result = promote(bundle)
+    report = SecondFeaturePromoter().augment(
+        bundle, result, records(140, recorder_dies_first), records_sha256=SHA,
+        motion_frames=frames)
+    return _shots(result, 1), next(r for r in result.rounds if r.round_no == 1).events, report
+
+
+def test_rounds_fired_just_before_the_death_are_read_on_the_frames():
+    frames = _frames((41.5, 165, 25), (44.25, 6, 24), (44.4, 12, 22))
+    (shot,), events, report = _death_shots({43: (25, 50), 44: (25, 50)}, frames)
+    attributes = shot["attributes"]
+    assert (shot["time_sec"], attributes["magazine"], attributes["rounds_fired"]) == (
+        44.0, [25, 22], 3)
+    assert attributes["first_shot"] is True
+    assert attributes["first_shot_frame_sec"] == pytest.approx(44.25)
+    assert attributes["promotion_rule"] == "magazine_drop_on_frames_before_death"
+    assert report.counts["shots_before_death"] == 1
+    kinds = [e["type"] for e in events]
+    assert kinds.index("shot") < kinds.index("engagement_start") < kinds.index("player_death")
+    # Without the frames nothing shows the shot.
+    assert _death_shots({43: (25, 50), 44: (25, 50)}, [])[0] == []
+
+
+def test_rounds_before_the_death_that_a_shot_holds_are_not_counted_again():
+    readings = {42: (25, 50), 43: (23, 50), 44: (23, 50)}
+    known = _frames((41.5, 80, 25), (42.9, 80, 23))
+    (shot,), _, report = _death_shots(readings, known)
+    assert shot["attributes"]["rounds_fired"] == 2
+    assert report.counts["rounds_found_before_death"] == 0
+    # One more round in the second of the known shot belongs to it; one in the next
+    # second is a shot of its own, not the first of a fight.
+    (shot,), _, _ = _death_shots(readings, _frames((41.5, 80, 25), (42.9, 54, 23), (43.8, 9, 22)))
+    assert (shot["attributes"]["magazine"], shot["attributes"]["rounds_fired"]) == ([25, 22], 3)
+    shots, _, _ = _death_shots(readings, [*known, *_frames((44.25, 9, 22))])
+    assert [(s["time_sec"], s["attributes"]["first_shot"], s["attributes"]["rounds_fired"])
+            for s in shots] == [(43.0, True, 2), (44.0, False, 1)]
+
+
+def test_a_shot_found_earlier_in_the_fight_becomes_its_first():
+    # Second 43 was not read, so the fall to 24 was hidden; the frames show it at 43.5.
+    readings = {42: (25, 50), 44: (24, 50), 45: (20, 50)}
+    frames = _frames((42.6, 54, 26), (43.5, 60, 25), (44.6, 9, 24))
+    shots, events, report = _death_shots(readings, frames)
+    assert [(s["time_sec"], s["attributes"]["first_shot"]) for s in shots] == [
+        (43.0, True), (44.0, False)]
+    assert report.counts["first_shots"] == 1
+    assert len([e for e in events if e["type"] == "engagement_start"]) == 1
+
+
+def test_an_unrecognised_agent_does_not_make_the_hud_a_teammates():
+    # The ability icons matched no agent well; the best guess says nothing.
+    def shots(score: float) -> list[dict[str, Any]]:
+        features = records(140, lambda s: (5, 5))
+        for second in (90, 91):
+            seen = features[second].observation
+            features[second] = replace(features[second], observation=replace(
+                seen, viewed_agent="Jett", viewed_score=score))
+        return _shots(augment(_ammo_bundle({90: (25, 50), 91: (23, 50)}), features)[0])
+
+    assert [s["time_sec"] for s in shots(0.35)] == [91.0]
+    assert shots(0.9) == []
+
+
 def test_keyframe_ammo_fills_unread_timeline_seconds_in_the_recorders_hud_only():
     feature_records = records(140, lambda s: (5, 5))
     feature_records[91] = SecondRecord(feature_records[91].observation, 21, 50, 0)
