@@ -319,24 +319,31 @@ def _strokes(gray: Image, contrast: int) -> NDArray[np.bool_]:
     return np.asarray(cv2.subtract(gray, around) > contrast, np.bool_)
 
 
+def _low_high(view: Image) -> tuple[Image, Image]:
+    """The weakest and the strongest colour of every pixel, much faster than along an axis."""
+    blue, green, red = cv2.split(view)
+    low = cv2.min(cv2.min(blue, green), red)
+    high = cv2.max(cv2.max(blue, green), red)
+    return np.asarray(low, np.uint8), np.asarray(high, np.uint8)
+
+
 def _white(view: Image) -> NDArray[np.bool_]:
-    low, high = view.min(axis=2), view.max(axis=2)
+    low, high = _low_high(view)
     return np.asarray(_strokes(low, 45) & (low > 150) & (high - low < 65), np.bool_)
 
 
 def _faint(view: Image) -> NDArray[np.bool_]:
     """White text that is fading, or whose edges are."""
-    low, high = view.min(axis=2), view.max(axis=2)
+    low, high = _low_high(view)
     return np.asarray(_strokes(low, 26) & (low > 110) & (high - low < 95), np.bool_)
 
 
 def _glyphs(strokes: NDArray[np.bool_]) -> list[Box]:
     count, _, stats, _ = cv2.connectedComponentsWithStats(strokes.astype(np.uint8), connectivity=8)
-    return [
-        (int(x), int(y), int(x + w), int(y + h))
-        for x, y, w, h, area in stats[1:count]
-        if 3 <= h <= 28 and w <= 44 and area >= 4
-    ]
+    stats = stats[1:count]
+    height = stats[:, 3]
+    stats = stats[(height >= 3) & (height <= 28) & (stats[:, 2] <= 44) & (stats[:, 4] >= 4)]
+    return [(x, y, x + w, y + h) for x, y, w, h, _ in stats.tolist()]
 
 
 def _table_text(view: Image) -> NDArray[np.bool_]:
