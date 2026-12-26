@@ -1021,6 +1021,13 @@ def _weapon_start(band: Image, middle: int) -> int:
         key=lambda part: -part[1],
     )
     weapons = [p for p in parts if p[1] - p[0] >= 40 and p[3] - p[2] >= 12]
+    # A white hat on the killer's portrait is as wide. It reaches the entry's upper edge, and a
+    # name and a pistol follow it.
+    hat = weapons and weapons[0][2] == 0
+    if hat and any(
+        p[0] - weapons[0][1] >= 55 and p[1] - p[0] >= 24 and p[3] - p[2] >= 16 for p in parts
+    ):
+        weapons = []
     if weapons:
         return first + max(0, weapons[0][0] - 3)
     groups: list[list[tuple[int, int, int, int]]] = []

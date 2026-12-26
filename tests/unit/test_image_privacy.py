@@ -598,3 +598,18 @@ def test_rest_of_a_white_name_behind_a_marker_is_hidden_in_the_buy_phase() -> No
     after = hide_names([before])[0]
 
     assert is_plain(after, (850, 588, 1020, 602))
+
+
+def test_white_hat_on_the_killers_portrait_is_not_the_weapon() -> None:
+    before = np.full((1080, 1920, 3), 60, np.uint8)
+    draw_feed_entry(before, (60, 60, 60))
+    # A pistol instead of the rifle, and a hat at the upper edge of the portrait.
+    before[96:130, 1540:1700] = before[96:130, 1480:1640].copy()
+    before[96:130, 1480:1540] = 60
+    before[96:130, 1698:1726] = before[96:130, 1730:1731]
+    cv2.rectangle(before, (1722, 103), (1749, 122), (250, 250, 250), -1)
+    cv2.rectangle(before, (1546, 96), (1592, 114), (250, 250, 250), -1)
+    after = hide_names([before])[0]
+
+    assert is_plain(after, (1608, 102, 1690, 124))
+    assert is_same(before, after, (1200, 90, 1588, 135))
