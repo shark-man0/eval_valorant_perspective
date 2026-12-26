@@ -296,6 +296,134 @@ def test_faint_voice_names_are_smoothed_away_and_the_map_stays() -> None:
     assert is_same(before, after, (60, 215, 475, 505))
 
 
+def scoreboard(scene: tuple[int, int, int] = (90, 90, 90)) -> np.ndarray:
+    image = np.full((1080, 1920, 3), scene, np.uint8)
+    image[312:760, 572:1348] = 50
+    image[340:510, 572:1348] = (90, 110, 60)
+    image[570:738, 572:1348] = (60, 50, 110)
+    for y in (338, 739):
+        image[y : y + 1, 572:1348] = 170
+    return image
+
+
+def test_name_behind_the_numbers_goes_and_the_numbers_stay() -> None:
+    clean = scoreboard()
+    cv2.putText(clean, "3,150", (1225, 363), 0, 0.55, (250, 250, 250), 1, cv2.LINE_AA)
+    before = scoreboard()
+    cv2.putText(before, "somebody", (1190, 366), 0, 0.6, (110, 140, 90), 1, cv2.LINE_AA)
+    cv2.putText(before, "3,150", (1225, 363), 0, 0.55, (250, 250, 250), 1, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_same(clean, after, (1188, 345, 1220, 375))  # the name outside the number
+    number = (1225, 348, 1280, 366)
+    white = part(clean, number).min(axis=2) > 200
+    assert np.abs(part(clean, number) - part(after, number))[white].max() < 12
+
+
+@pytest.mark.parametrize("own_row", [False, True])
+def test_grey_numbers_in_the_row_of_a_dead_player_stay(own_row: bool) -> None:
+    before = scoreboard()
+    before[374:408, 572:1348] = (50, 58, 40)
+    if own_row:
+        cv2.rectangle(before, (572, 374), (1347, 407), (120, 230, 220), 2)
+    cv2.putText(before, "4 / 7", (858, 397), 0, 0.55, (150, 150, 150), 1, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    text = part(before, (855, 380, 910, 402)).min(axis=2) >= 140
+    changed = np.abs(part(before, (855, 380, 910, 402)) - part(after, (855, 380, 910, 402)))
+    assert text.any() and changed[text].max() == 0
+
+
+def test_revival_hides_both_names_and_keeps_the_ring_and_portraits() -> None:
+    before = np.full((1080, 1920, 3), 100, np.uint8)
+    before[96:130, 1560:1900] = (87, 80, 224)
+    portrait = np.random.default_rng(1).integers(0, 255, (34, 58, 3), np.uint8)
+    before[96:130, 1560:1618] = before[96:130, 1842:1900] = portrait
+    white = (250, 250, 250)
+    cv2.putText(before, "one", (1640, 119), 0, 0.5, white, 1, cv2.LINE_AA)
+    cv2.putText(before, "other", (1760, 119), 0, 0.5, white, 1, cv2.LINE_AA)
+    cv2.circle(before, (1715, 113), 20, white, 3, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_plain(after, (1636, 102, 1685, 124))
+    assert is_plain(after, (1758, 102, 1835, 124))
+    for kept in ((1560, 96, 1612, 130), (1693, 100, 1737, 126), (1843, 96, 1900, 130)):
+        assert is_same(before, after, kept)
+
+
+def test_first_feed_entry_fading_away_has_no_letters_left() -> None:
+    before = np.full((1080, 1920, 3), (110, 120, 70), np.uint8)
+    entry = np.zeros_like(before)
+    draw_feed_entry(entry, (110, 120, 70))
+    before[136:170, 1480:1900] = entry[96:130, 1480:1900]  # the next one, still whole
+    faint = before[96:130, 1480:1900].astype(int) * 0.8 + entry[96:130, 1480:1900] * 0.2
+    before[96:130, 1480:1900] = faint.astype(np.uint8)
+    name = (1550, 104, 1640, 122)
+    assert np.abs(np.diff(part(before, name), axis=1)).max() > 15
+    after = hide_names([before])[0]
+
+    assert np.abs(np.diff(part(after, name), axis=1)).max() < 8
+
+
+def test_agents_page_hides_the_players_name_only() -> None:
+    before = np.full((1080, 1920, 3), (34, 26, 18), np.uint8)
+    cv2.putText(before, "AGENT", (850, 80), 0, 1.9, (255, 255, 255), 8, cv2.LINE_AA)
+    cv2.putText(before, "somebody", (912, 113), 0, 0.6, (130, 125, 120), 1, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_plain(after, (905, 95, 1015, 120))
+    assert is_same(before, after, (800, 20, 1130, 90))
+
+
+def test_long_name_between_portrait_and_figure_in_the_report_is_hidden() -> None:
+    before = np.full((1080, 1920, 3), 45, np.uint8)
+    before[:, :1505] = before[:, 1905:] = 90
+    cv2.rectangle(before, (1690, 460), (1768, 486), (255, 255, 255), -1)  # weapon
+    cv2.rectangle(before, (1620, 455), (1669, 508), (150, 110, 170), -1)  # portrait
+    cv2.rectangle(before, (1790, 455), (1812, 508), (240, 240, 240), -1)  # figure
+    cv2.putText(before, "longsomebody", (1670, 503), 0, 0.52, (170, 170, 170), 1, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_plain(after, (1672, 492, 1786, 507))
+    assert is_same(before, after, (1690, 460, 1768, 484))
+
+
+@pytest.mark.parametrize("scene", [(150, 150, 150), (30, 20, 25)])
+def test_speaking_members_tag_is_hidden_as_far_as_its_box(scene: tuple[int, int, int]) -> None:
+    """In a dark scene the end of the box cannot be seen; another image shows it."""
+    images = []
+    for colour in ((150, 150, 150), scene):
+        image = np.full((1080, 1920, 3), colour, np.uint8)
+        cv2.circle(image, (47, 82), 15, (200, 150, 220), -1, cv2.LINE_AA)
+        cv2.rectangle(image, (78, 72), (310, 93), (30, 28, 28), -1)
+        cv2.putText(image, "somebody with a tag", (84, 88), 0, 0.5, (250, 250, 250), 1, cv2.LINE_AA)
+        cv2.putText(image, "TAGS", (262, 88), 0, 0.5, (250, 250, 250), 1, cv2.LINE_AA)
+        images.append(image)
+    after = hide_names(images)[1]
+
+    assert is_plain(after, (84, 75, 305, 90))
+    assert is_same(images[1], after, (330, 60, 480, 500))
+
+
+def test_message_fading_from_the_chat_is_hidden() -> None:
+    before = np.full((1080, 1920, 3), (70, 62, 55), np.uint8)
+    cv2.putText(
+        before, "(Team) somebody: hello", (39, 1018), 0, 0.5, (110, 100, 95), 1, cv2.LINE_AA
+    )
+    after = hide_names([before])[0]
+
+    assert is_plain(after, (36, 1002, 300, 1022))
+
+
+def test_card_left_over_after_the_buy_phase_is_hidden() -> None:
+    before = np.full((1080, 1920, 3), (120, 128, 124), np.uint8)
+    name = draw_card(before, 1000, 420)
+    after = hide_names([before])[0]
+
+    assert is_plain(after, name)
+    assert is_same(before, after, (1000, 424, 1050, 480))
+
+
 def test_smaller_images_are_hidden_at_the_same_places() -> None:
     small = cv2.resize(frame("r2_death_ui_148.000s.jpg"), (1600, 900), interpolation=cv2.INTER_AREA)
     after = hide_names([small])[0]

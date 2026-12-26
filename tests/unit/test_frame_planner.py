@@ -108,6 +108,21 @@ def test_every_fight_keeps_an_image_from_before_it() -> None:
                for second in seconds for offset in (0.47, 0.25))
 
 
+def test_every_fight_shows_when_its_enemy_comes_into_view() -> None:
+    """An image from before the enemy shows does not tell where the crosshair met him."""
+    seconds = (212.0, 240.0, 266.0)
+    fights = [_first_shot(second, second + 0.5) for second in seconds]
+    later = [{"type": "shot", "time_sec": second + 2.0, "attributes": {}} for second in seconds]
+    death = {"type": "player_death", "time_sec": 290.0, "attributes": {}}
+    times = _plan([*fights, *later, death], _candidate("AIM-02", "micro", "shot"),
+                  _candidate("UTL-01", "local", "player_death"))
+    for second in seconds:
+        shot = second + 0.5
+        assert _before(times, shot)
+        assert any(abs(time - (shot - 0.6)) <= 0.2 for time in times)
+        assert {round(shot - 0.03, 3), round(shot - 0.25, 3)}.issubset(times)
+
+
 def test_a_shot_somewhere_in_a_gap_gets_images_at_both_ends() -> None:
     shot = {"type": "shot", "time_sec": 251.0,
             "attributes": {"first_shot": True, "time_uncertain_sec": [250.0, 258.0]}}
@@ -146,7 +161,7 @@ def test_many_moments_share_the_budget() -> None:
         _candidate("MOV-02", "micro", "shot"), _candidate("UTL-01", "local", "player_death"),
     )
     assert len(times) <= 22
-    assert {293.0, 294.4}.issubset(times)
+    assert {294.4, 294.8}.issubset(times)  # who kills the player may show only at the end
     assert all(round(t + 0.47, 3) in times for t in range(210, 290, 10))
 
 
