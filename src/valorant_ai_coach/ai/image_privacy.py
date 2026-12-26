@@ -56,6 +56,7 @@ _FEED_KILLER_PORTRAIT = 50  # at least
 _FEED_BOUNDARY = (1560, 1826)  # where the killer's colour can meet the victim's
 _FEED_BOUNDARY_LEAST = 0.75
 _FEED_WEAPON_REACH, _FEED_NAME_REACH = 230, 200
+_FEED_WEAPON = 90  # a pistol with its icon
 _FEED_LONGEST = 1400  # the left end of an entry with two long names
 _FEED_RING = (18, 23)  # radius of the white ring between the names of a revival
 
@@ -236,7 +237,9 @@ def _hide(image: Image, view: Image, voice: Sequence[Box]) -> Image:
         _fill(result, _AGENT_PAGE_NAME, _median_colour(_part(view, _AGENT_PAGE_NAME)))
     known = list(_GAME_TEXT)
     known.append((_FEED_LEFT, 90, _WIDTH, _FEED_TOP + _FEED_HEIGHT))
-    feed, entries = _feed_names(view)
+    feed, entries, fading = _feed_names(view)
+    for y0, y1 in fading:
+        _smooth(result, view, (_FEED_LONGEST, y0, _FEED_VICTIM_PORTRAIT, y1))
     if entries and _FEED_TOP + 10 < min(entries)[0] < _FEED_TOP + 1.5 * _FEED_PITCH:
         # The first entry fades away before the others move up: its colours are too weak to
         # tell the names from the weapon, so all of its strokes go.
@@ -747,10 +750,11 @@ def _lower_left_lines(view: Image) -> list[Box]:
 
 def _feed_names(
     view: Image,
-) -> tuple[list[tuple[Box, tuple[int, int, int]]], list[tuple[int, int]]]:
-    """The parts of each entry between the portraits that are not weapon or icon, and the
-    top and bottom of the entries."""
+) -> tuple[list[tuple[Box, tuple[int, int, int]]], list[tuple[int, int]], list[tuple[int, int]]]:
+    """The parts of each entry between the portraits that are not weapon or icon, the top and
+    bottom of the entries, and those of entries too faint to tell their parts."""
     rows: list[tuple[int, int]] = []
+    fading: list[tuple[int, int]] = []
     boxes: list[tuple[Box, tuple[int, int, int]]] = []
     area = (
         _FEED_LEFT,
@@ -776,19 +780,13 @@ def _feed_names(
         ally = (hue >= 65) & (hue <= 100) & (sat > 35) & (val > 90)
         enemy = ((hue < 10) | (hue > 168)) & (sat > 35) & (val > 110)
         middle = _team_boundary(ally, enemy)
-        if middle is not None:
-            rows.append((top, top + _FEED_HEIGHT))
-            kept = _weapon_start(band, middle)
-            start = _killer_portrait_end(view, top, kept)
-            for x0, x1, near in (
-                (start, kept, slice(middle - 20, middle - 8)),
-                (middle + 5, band.shape[1], slice(middle + 4, middle + 16)),
-            ):
-                box = (_FEED_LEFT + x0, y0, _FEED_LEFT + x1, y1)
-                boxes.append((box, _median_colour(band[:, near], (ally | enemy)[:, near])))
-            continue
         ring = _revival_ring(view, top)
-        if ring is not None and _stands_in_one_colour(ring, ally, enemy):
+        if (
+            ring is not None
+            # Red hair on a portrait before the ring can look like the boundary.
+            and (middle is None or middle < ring[0] - _FEED_LEFT - ring[1])
+            and _stands_in_one_colour(ring, ally, enemy)
+        ):
             # Both sides have one team's colour; the ring stands between the names.
             rows.append((top, top + _FEED_HEIGHT))
             centre, radius = ring[0] - _FEED_LEFT, ring[1] + 5
@@ -797,6 +795,21 @@ def _feed_names(
                 box = (_FEED_LEFT + x0, y0, _FEED_LEFT + x1, y1)
                 boxes.append((box, _median_colour(band[:, x0:x1], (ally | enemy)[:, x0:x1])))
             continue
+        if middle is None:
+            middle = _single_bar_end(view, top)
+        if middle is not None:
+            rows.append((top, top + _FEED_HEIGHT))
+            kept = _weapon_start(band, middle)
+            # A weapon that was not found stands between the longest name and the boundary.
+            reach = _FEED_NAME_REACH + (_FEED_WEAPON if kept == middle else 0)
+            start = _killer_portrait_end(view, top, kept, reach)
+            for x0, x1, near in (
+                (start, kept, slice(middle - 20, middle - 8)),
+                (middle + 5, band.shape[1], slice(middle + 4, middle + 16)),
+            ):
+                box = (_FEED_LEFT + x0, y0, _FEED_LEFT + x1, y1)
+                boxes.append((box, _median_colour(band[:, near], (ally | enemy)[:, near])))
+            continue
         white = (sat < 90) & (val > 150)
         solid = (ally | enemy | white).mean(axis=0) >= 0.85
         full = (sat > 90) & (ally & (hue >= 74) & (hue <= 84) | enemy & ((hue < 4) | (hue > 173)))
@@ -804,14 +817,40 @@ def _feed_names(
         if solid[present].mean() >= 0.8 and full[:, present].mean() >= 0.4:
             # An entry sliding in is one plain bar, with the start of a name before it.
             left = max(0, _run_start(solid) - 32)
+            left = _name_before_bar(band, left)
             box = (_FEED_LEFT + left, y0, _FEED_VICTIM_PORTRAIT, y1)
             boxes.append((box, _median_colour(band[:, left:], (ally | enemy)[:, left:])))
             continue
+        found = [line for line in lines if top <= (line[1] + line[3]) / 2 < top + _FEED_PITCH]
+        if row < 2 and len(found) < 2:
+            # With both names found the weapon can stay, otherwise the whole entry goes.
+            bottom = _faint_bar_bottom(view, top + _FEED_HEIGHT)
+            if bottom is not None:
+                fading.append((bottom - _FEED_HEIGHT, bottom))
+                continue
         # Not an entry, or one fading away: only what still looks like text.
-        for line in lines:
-            if top <= (line[1] + line[3]) / 2 < top + _FEED_PITCH:
-                boxes.append((line, _median_colour(_part(view, line))))
-    return boxes, rows
+        boxes += [(line, _median_colour(_part(view, line))) for line in found]
+    return boxes, rows, fading
+
+
+def _faint_bar_bottom(view: Image, expected: int) -> int | None:
+    """The straight lower edge of a faint entry, along the whole of it.
+
+    The entries move up while the oldest one fades, so it can be a little higher.
+    """
+    first, last = _FEED_BOUNDARY[0] - 60, _FEED_VICTIM_PORTRAIT
+    for bottom in range(expected, expected - 17, -2):
+        rows = view[bottom - 5 : bottom + 7, first:last].astype(np.int16)
+        above, below = rows[:3], rows[-3:]
+        # The letters end above, and the scene goes on evenly on both sides of the edge.
+        step = np.abs(above.mean(axis=0) - below.mean(axis=0)).max(axis=1)
+        even = np.maximum(np.ptp(above, axis=0).max(axis=1), np.ptp(below, axis=0).max(axis=1))
+        if ((step > 4) & (even <= 0.5 * step + 2)).mean() > 0.85:
+            band = view[bottom - _FEED_HEIGHT : bottom, _FEED_LONGEST:last]
+            gray = np.asarray(cv2.cvtColor(band, cv2.COLOR_BGR2GRAY), np.uint8)
+            named = any(_text_lines(_strokes(gray, least), strict=True) for least in (10, 20))
+            return bottom if named else None
+    return None
 
 
 def _revival_ring(view: Image, top: int) -> tuple[int, int] | None:
@@ -841,6 +880,24 @@ def _stands_in_one_colour(
         slice(centre + radius + 4, centre + radius + 14),
     )
     return any(all(team[:, side].mean() > 0.6 for side in sides) for team in (ally, enemy))
+
+
+def _name_before_bar(band: Image, left: int) -> int:
+    """The left end of the letters before ``left``; a portrait also fills the rows around them."""
+    low = band.min(axis=2)
+    letters = (low[6:-6] > 160).any(axis=0)
+    margins = np.vstack((low[:3], low[-3:])).astype(np.int16)
+    edges = np.zeros(low.shape[1])
+    edges[1:-1] = (np.abs(margins[:, 2:] - margins[:, :-2]) > 20).mean(axis=0)
+    start = left
+    for x in range(left, max(left - _FEED_NAME_REACH, 0), -1):
+        if edges[x] > 0.3:
+            break
+        if letters[x]:
+            start = x
+        elif start - x > 12:
+            break
+    return max(start - 4, 0)
 
 
 def _run_start(solid: NDArray[np.bool_]) -> int:
@@ -875,6 +932,31 @@ def _team_boundary(ally: NDArray[np.bool_], enemy: NDArray[np.bool_]) -> int | N
     near = score[found - 20 : found + 20]
     side = np.sign(total[found - 8] - total[found - 20])
     return found - 20 + int(np.argmax(np.cumsum(near * side)))
+
+
+def _single_bar_end(view: Image, top: int) -> int | None:
+    """Where the killer's bar ends in an entry whose other half is still too pale for a colour.
+
+    The bar has one plain colour between two straight edges, which a wall seldom has.
+    """
+    first, last = _FEED_BOUNDARY
+    rows = view[top - 3 : top + _FEED_HEIGHT + 3, first - 100 : last + 20]
+    band = np.asarray(rows[5:-5], np.uint8)
+    hsv = cv2.cvtColor(band, cv2.COLOR_BGR2HSV)
+    hue, sat = hsv[:, :, 0], hsv[:, :, 1]
+    rim = rows.astype(np.int16)
+    edge = np.minimum(np.abs(rim[0] - rim[6]).max(axis=1), np.abs(rim[-1] - rim[-7]).max(axis=1))
+    edges = np.concatenate(([0.0], np.cumsum(edge > 24)))
+    for team in ((hue >= 72) & (hue <= 86), (hue < 5) | (hue > 172)):
+        total = np.concatenate(([0.0], np.cumsum((team & (sat > 85)).mean(axis=0))))
+        for x in range(last - first + 100, 99, -1):
+            left, right = (total[x - 8] - total[x - 20]) / 12, (total[x + 14] - total[x + 4]) / 10
+            if left < 0.95 or right > 0.15 or edges[x - 15] - edges[x - 85] < 60:
+                continue
+            bar = band[:, x - 20 : x - 8].reshape(-1, 3)
+            if bar.std(axis=0).max() < 12:
+                return first - 107 + x - _FEED_LEFT
+    return None
 
 
 def _weapon_start(band: Image, middle: int) -> int:
@@ -914,7 +996,7 @@ def _weapon_start(band: Image, middle: int) -> int:
     return kept
 
 
-def _killer_portrait_end(view: Image, top: int, kept: int) -> int:
+def _killer_portrait_end(view: Image, top: int, kept: int, reach: int = _FEED_NAME_REACH) -> int:
     """The right end of the killer's portrait, from which the name runs to the weapon.
 
     Above and below the letters the band is smooth, while a portrait fills its height.
@@ -930,7 +1012,7 @@ def _killer_portrait_end(view: Image, top: int, kept: int) -> int:
         portrait = (total[x] - total[x - width]) / width
         return float(portrait - (total[kept] - total[x]) / (kept - x))
 
-    return max(range(max(width, kept - _FEED_NAME_REACH), kept - 14), key=contrast)
+    return max(range(max(width, kept - reach), kept - 14), key=contrast)
 
 
 # --- panels ---------------------------------------------------------------------------

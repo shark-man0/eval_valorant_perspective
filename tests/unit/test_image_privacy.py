@@ -482,6 +482,66 @@ def test_semantic_vision_sends_nothing_when_an_image_cannot_be_hidden() -> None:
     assert inner.content == []
 
 
+def test_feed_entry_whose_victims_half_is_still_pale_is_hidden() -> None:
+    background = (150, 150, 150)
+    before = np.full((1080, 1920, 3), background, np.uint8)
+    draw_feed_entry(before, background)
+    pale = before[96:130, 1764:1842] * 0.15 + np.array(background) * 0.85
+    before[96:130, 1764:1842] = pale.astype(np.uint8)
+    after = hide_names([before])[0]
+
+    assert is_plain(after, (1548, 102, 1640, 124))
+    for kept in ((1480, 96, 1532, 130), (1646, 96, 1755, 130), (1843, 96, 1900, 130)):
+        assert is_same(before, after, kept)
+
+
+def test_letters_before_a_bar_that_slides_in_are_hidden() -> None:
+    before = np.full((1080, 1920, 3), (60, 60, 60), np.uint8)
+    portrait = np.random.default_rng(1).integers(0, 255, (34, 58, 3), np.uint8)
+    before[96:130, 1440:1498] = before[96:130, 1842:1900] = portrait
+    before[96:130, 1498:1842] = (87, 80, 224)
+    before[96:130, 1498:1590] = (70, 66, 90)  # the bar is not here yet, the name is
+    cv2.putText(before, "somebody", (1506, 119), 0, 0.55, (250, 250, 250), 1, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_plain(after, (1504, 102, 1840, 124))
+    assert is_same(before, after, (1440, 96, 1496, 130))
+
+
+def test_entry_that_moves_up_while_it_fades_has_no_letters_left() -> None:
+    background = (110, 60, 90)
+    before = np.full((1080, 1920, 3), background, np.uint8)
+    entry = np.full_like(before, background)
+    draw_feed_entry(entry, background)
+    faint = np.full(3, background) * 0.8 + entry[96:130, 1480:1900] * 0.2
+    before[90:124, 1480:1900] = faint.astype(np.uint8)
+    names = ((1550, 98, 1640, 116), (1784, 98, 1836, 116))
+    after = hide_names([before])[0]
+
+    for name in names:
+        assert np.abs(np.diff(part(before, name), axis=1)).max() > 15
+        assert np.abs(np.diff(part(after, name), axis=1)).max() < 8
+
+
+def test_red_hair_on_a_revival_is_not_the_boundary_of_the_teams() -> None:
+    before = np.full((1080, 1920, 3), 100, np.uint8)
+    before[96:130, 1580:1900] = (172, 209, 111)
+    portrait = np.full((34, 58, 3), (150, 170, 200), np.uint8)
+    portrait[:, 30:] = (60, 50, 200)  # red up to the band
+    before[96:130, 1580:1638] = portrait
+    before[96:130, 1842:1900] = portrait
+    white = (250, 250, 250)
+    cv2.putText(before, "one", (1648, 119), 0, 0.5, white, 1, cv2.LINE_AA)
+    cv2.putText(before, "other", (1762, 119), 0, 0.5, white, 1, cv2.LINE_AA)
+    cv2.circle(before, (1722, 113), 20, white, 3, cv2.LINE_AA)
+    after = hide_names([before])[0]
+
+    assert is_plain(after, (1646, 102, 1690, 124))
+    assert is_plain(after, (1760, 102, 1836, 124))
+    for kept in ((1300, 90, 1625, 134), (1700, 100, 1744, 126), (1843, 96, 1900, 130)):
+        assert is_same(before, after, kept)
+
+
 def test_name_behind_the_minimap_goes_and_the_map_stays() -> None:
     before = buy_phase(np.full((1080, 1920, 3), (80, 82, 90), np.uint8))
     draw_card(before, 60, 300)
