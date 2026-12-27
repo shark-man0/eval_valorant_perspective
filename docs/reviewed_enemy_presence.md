@@ -4,6 +4,8 @@
 ミニマップ観測点に限り、確定Roundへ `tl-` の `enemy_spotted` を追加する。
 既存のFactBuilderが `enemy_spotted_count` を生成し、DEC-04の既存条件へ渡す。
 ルール定義、必須Fact、判定条件は変更しない。
+本人の画面に映った敵の `enemy_spotted` は、このオプションとは別に
+`facts/second_feature_promotion.py` が作る（[正式昇格](formal_fact_promotion.md)の「交戦開始とスキル使用」）。
 
 ## 適用範囲
 

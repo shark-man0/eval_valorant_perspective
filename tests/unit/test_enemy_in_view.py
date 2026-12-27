@@ -1,4 +1,4 @@
-"""Since when the enemy of a first shot had been on the screen."""
+"""When an enemy was on the screen: at a first shot and over a whole Round."""
 
 from __future__ import annotations
 
@@ -11,8 +11,19 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from valorant_ai_coach.knowledge.enemy_frames import first_shot_times, read_enemy_frames
-from valorant_ai_coach.rules.enemy_in_view import EnemyFrame, EnemyInView, enemy_in_view
+from valorant_ai_coach.knowledge.enemy_frames import (
+    first_shot_times,
+    played_windows,
+    read_enemy_frames,
+    read_round_enemies,
+)
+from valorant_ai_coach.rules.enemy_in_view import (
+    EnemyFrame,
+    EnemyInView,
+    EnemySighting,
+    enemy_in_view,
+    enemy_sightings,
+)
 from valorant_ai_coach.visual import enemy_outline
 from valorant_ai_coach.visual.enemy_outline import (
     PATCH,
@@ -54,6 +65,29 @@ def test_an_enemy_that_is_gone_at_the_shot_or_flickers_is_not_in_view():
     # The frames after the shot say nothing about it.
     later = [EnemyFrame(SHOT + 0.05 * index, 5.0) for index in range(1, 9)]
     assert enemy_in_view(_frames("." * 31) + later, SHOT) is None
+
+
+def _round(shown: str, score: float = 3.0) -> list[EnemyFrame]:
+    """One character per frame of 0.1 s from second 10."""
+    return [EnemyFrame(round(10 + 0.1 * index, 4), score if mark == "x" else -4.0)
+            for index, mark in enumerate(shown)]
+
+
+def test_an_enemy_is_sighted_when_several_frames_in_a_row_show_one():
+    assert enemy_sightings([]) == []
+    assert enemy_sightings(_round("..xx....x....xx.")) == []  # flickers
+    assert enemy_sightings(_round(".." + "x" * 5)) == [EnemySighting(10.2, 10.6, 5)]
+    assert enemy_sightings(_round("x..x..x")) == [EnemySighting(10.0, 10.6, 3)]
+    # Without a shot a weak look is not enough, though it is at a first shot.
+    assert enemy_sightings(_round("x" * 9, score=0.0)) == []
+    weak = [EnemyFrame(frame.sec, 0.0) for frame in _frames("x" * 31)]
+    assert enemy_in_view(weak, SHOT) is not None
+
+
+def test_an_enemy_soon_back_in_view_is_the_same_sighting():
+    assert enemy_sightings(_round("xxx" + "." * 28 + "xxx")) == [EnemySighting(10.0, 13.3, 6)]
+    first, second = enemy_sightings(_round("xxx" + "." * 30 + "xxx"))
+    assert (first.from_sec, first.to_sec, second.from_sec) == (10.0, 10.2, 13.3)
 
 
 def _region() -> np.ndarray:
@@ -168,3 +202,33 @@ def test_about_twenty_frames_per_second_are_read_up_to_the_frame_of_the_shot(tmp
     # The picture brightens: every score belongs to its own frame.
     assert [frame.score for frame in frames] == sorted(frame.score for frame in frames)
     assert frames[-1].score > frames[0].score + 100
+
+
+def test_a_round_is_read_until_the_recorder_dies_for_good():
+    def package(*events):
+        return {"events": [{"type": kind, "time_sec": sec} for kind, sec in events]}
+
+    whole = package(("round_start", 10.0), ("shot", 20.0), ("round_end", 90.0))
+    died = package(("round_start", 100.0), ("player_death", 130.0), ("round_end", 190.0))
+    revived = package(("round_start", 200.0), ("player_death", 230.0), ("shot", 240.0),
+                      ("round_end", 290.0))
+    assert played_windows([whole, died, revived, package(("round_start", 300.0))]) == [
+        (10.0, 90.0), (100.0, 131.0), (200.0, 290.0)]
+
+
+def test_a_long_round_is_read_in_parts_without_losing_or_repeating_a_frame(monkeypatch):
+    windows = []
+
+    def decode(_video, window, time_base, _ffmpeg, *, region, colour, step_sec):
+        windows.append(window)
+        assert region == REGION and colour and step_sec == 0.1
+        ticks = [tick for tick in range(0, 600) if window[0] <= tick * 0.1 <= window[1]]
+        return [round(tick * 0.1 / time_base) for tick in ticks], ticks
+
+    monkeypatch.setattr("valorant_ai_coach.knowledge.enemy_frames.decode_window", decode)
+    frames = read_round_enemies(
+        "video", [(5.0, 38.0), (50.0, 52.0)], time_base=Fraction(1, 15360),
+        reader=SimpleNamespace(score=float), ffmpeg="ffmpeg", workers=2)
+    assert len(windows) == 4 and max(end - start for start, end in windows) <= 15
+    assert [round(frame.sec, 1) for frame in frames] == [
+        round(tick * 0.1, 1) for tick in [*range(50, 381), *range(500, 521)]]

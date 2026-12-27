@@ -33,7 +33,7 @@
     "enemy_spotted": {
       "primary_producer": "visual_analyzer",
       "mvp_status": "separate_module_required",
-      "notes": "Not produced by HUD Analyzer. Requires world-view/minimap temporal vision analysis."
+      "notes": "Not produced by HUD Analyzer. The red outline of enemies in the recorder's own view over whole Rounds (visual/enemy_outline.py); on the minimap only reviewed points."
     },
     "enemy_lost": {
       "primary_producer": "visual_analyzer",

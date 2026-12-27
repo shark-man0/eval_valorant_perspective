@@ -144,6 +144,22 @@ def test_the_moment_the_enemy_was_seen_first_replaces_the_usual_one() -> None:
         assert any(abs(time - (moment - 0.5)) <= 0.2 for time in times)
 
 
+def test_an_enemy_seen_without_a_fight_is_shown_while_on_the_screen() -> None:
+    def seen(start: float, last: float) -> dict:
+        return {"type": "enemy_spotted", "time_sec": float(int(start)),
+                "attributes": {"start_sec": start, "last_seen_sec": last}}
+
+    looks = [(215.9, 216.2), (229.6, 232.0), (251.8, 252.1), (284.7, 285.0)]
+    fights = [_first_shot(second, second + 0.5) for second in (222.0, 240.0, 266.0)]
+    times = _plan([*fights, *(seen(*look) for look in looks)],
+                  _candidate("AIM-02", "micro", "shot"),
+                  _candidate("INFO-04", "local", "enemy_spotted"))
+    assert all(any(start <= time <= last for time in times) for start, last in looks)
+    # The fights keep their most telling images.
+    assert all(round(fight + 0.5 + offset, 3) in times
+               for fight in (222.0, 240.0, 266.0) for offset in (-0.03, -0.25, 0.6))
+
+
 def test_a_shot_somewhere_in_a_gap_gets_images_at_both_ends() -> None:
     shot = {"type": "shot", "time_sec": 251.0,
             "attributes": {"first_shot": True, "time_uncertain_sec": [250.0, 258.0]}}

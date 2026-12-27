@@ -41,6 +41,8 @@ _APPEARS_SHOWN_SEC = 0.2
 _READ_APPEARS_SHOWN_SEC = 0.1
 _WAITS_BEFORE_ENEMY_SEC = 0.5
 _WAIT_SHOWN_SEC = 0.2
+# An enemy that came into view is well visible this soon after, unless gone sooner.
+_ENEMY_SHOWN_SEC = 0.3
 # A shot this long after the last one opens another fight.
 _FIGHT_PAUSE_SEC = 3.0
 
@@ -59,8 +61,8 @@ class FramePlanner:
     ``max_key`` of the dense budget and shared by all such moments. Next come the
     seconds of the player's fights that no image shows yet (a fight goes on after its
     first shot), then the moment before each fight, however many shots it has, and the
-    moment its enemy comes into view; all may replace the least telling images of a first
-    shot. The other Event seconds follow.
+    moment its enemy comes into view, then enemies seen without a fight; all may replace
+    the least telling images of a first shot. The other Event seconds follow.
     Sparse images cover the time the player could act in.
     """
 
@@ -92,6 +94,7 @@ class FramePlanner:
         dense_times: set[float] = set()
         dense_centers: set[float] = set()
         fight_centers: set[float] = set()
+        sightings: set[float] = set()
         events = round_package.get("events", [])
         played_from, played_to = self._played_span(events, start, end)
         for candidate in candidates:
@@ -100,10 +103,14 @@ class FramePlanner:
                 if event["type"] in candidate.matched_event_types
                 and float(event["time_sec"]) <= played_to
             ]
-            relevant = [float(event["time_sec"]) for event in matched]
+            relevant = [self._shown_at(event) for event in matched]
             fight_centers.update(
                 self._clamp(round(float(event["time_sec"]), 3), start, end)
                 for event in matched if self._is_own_fight(event)
+            )
+            sightings.update(
+                self._clamp(round(self._shown_at(event), 3), start, played_to)
+                for event in matched if event["type"] == "enemy_spotted"
             )
             if not relevant:
                 continue
@@ -127,8 +134,10 @@ class FramePlanner:
             seen += self._unseen(
                 contacts, key + seen, limit - len(seen), _CONTACT_SHOWN_SEC)
             seen += self._unseen(read, key + seen, limit - len(seen), _READ_APPEARS_SHOWN_SEC)
-            return seen + self._unseen(
+            seen += self._unseen(
                 set(appearing) - read, key + seen, limit - len(seen), _APPEARS_SHOWN_SEC)
+            return seen + self._unseen(
+                sightings, key + seen, limit - len(seen), _ENEMY_SHOWN_SEC)
 
         # Later images of a first shot make room for a fight nothing else shows.
         details = self._first_shot_details(events)
@@ -157,6 +166,16 @@ class FramePlanner:
             if round(value, 3) not in dense_keys
         )
         return sorted(result, key=lambda frame: frame.time_sec)
+
+    @staticmethod
+    def _shown_at(event: Mapping[str, Any]) -> float:
+        """When an image shows the Event: its second, or, of an enemy coming into view,
+        a frame that has the enemy on it."""
+        attributes = event.get("attributes") or {}
+        if event["type"] != "enemy_spotted" or "last_seen_sec" not in attributes:
+            return float(event["time_sec"])
+        start, last = float(attributes["start_sec"]), float(attributes["last_seen_sec"])
+        return min(start + _ENEMY_SHOWN_SEC, (start + last) / 2)
 
     @staticmethod
     def _is_own_fight(event: Mapping[str, Any]) -> bool:

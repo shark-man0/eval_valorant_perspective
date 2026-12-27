@@ -132,3 +132,18 @@ def test_the_players_own_smoke_alone_is_no_disadvantage() -> None:
     under_effect = _candidates(
         ["utility_used"], {**controller, "disadvantageous_effect_active": True})
     assert under_effect["DEC-03"].matched_event_types == ("utility_used",)
+
+
+def test_seeing_an_enemy_is_a_lurk_scene_only_with_the_observed_lurk_context() -> None:
+    selector = RuleSelector(REGISTRY)
+
+    def candidates(event_types: list[str], facts: dict[str, object]) -> set[str]:
+        return set(selector.select_ids({
+            "events": [{"type": kind} for kind in event_types],
+            "deterministic_facts": [{"key": k, "value": v} for k, v in facts.items()],
+        }))
+
+    assert "ADV-04" not in candidates(["enemy_spotted"], {})
+    assert "INFO-04" in candidates(["enemy_spotted"], {"enemy_spotted_count": 1})
+    assert "ADV-04" in candidates(["enemy_spotted"], {"lurk_context_observed": True})
+    assert "ADV-04" in candidates(["position_hold"], {})

@@ -131,7 +131,12 @@ def run_request(request: dict[str, Any], progress: Callable[[str, float], None])
     )
     from valorant_ai_coach.facts.timeline_promotion import PromotionPolicy, TimelinePromoter
     from valorant_ai_coach.knowledge import second_features
-    from valorant_ai_coach.knowledge.enemy_frames import first_shot_times, read_enemy_frames
+    from valorant_ai_coach.knowledge.enemy_frames import (
+        first_shot_times,
+        played_windows,
+        read_enemy_frames,
+        read_round_enemies,
+    )
     from valorant_ai_coach.knowledge.magazine_frames import fight_windows, read_magazine_frames
     from valorant_ai_coach.temporal import independent_evaluation
     from valorant_ai_coach.temporal.lean_bundle import load_lean_bundle
@@ -222,6 +227,7 @@ def run_request(request: dict[str, Any], progress: Callable[[str, float], None])
     def prepare(
         motion_frames: Sequence[MotionFrame] | None = None,
         enemy_frames: Sequence[EnemyFrame] | None = None,
+        round_enemies: Sequence[EnemyFrame] | None = None,
     ) -> PreparedTimeline:
         return prepare_timeline(
             bundle, match_id=request["match_id"],
@@ -230,21 +236,27 @@ def run_request(request: dict[str, Any], progress: Callable[[str, float], None])
                           "duration_sec": metadata["duration_sec"]},
             promoter=TimelinePromoter(PromotionPolicy.load(None)), second_features=records,
             frame_refs=frame_refs, motion_frames=motion_frames, enemy_frames=enemy_frames,
-            save_economy_context=True,
+            round_enemies=round_enemies, save_economy_context=True,
         )
 
     prepared = prepare()
+    magazines: Sequence[MotionFrame] | None = None
     windows = fight_windows(prepared.packages)
     if windows:  # now that the fights are known, read them frame by frame
         magazines = read_magazine_frames(
             video, windows, time_base=Fraction(TIME_BASE), cache=cache, ffmpeg=ffmpeg,
             workers=default_workers())
         prepared = prepare(magazines)
-        shots = first_shot_times(prepared.packages)
-        if enemy_reader is not None and shots:  # and now the frame of every first shot is
-            prepared = prepare(magazines, read_enemy_frames(
-                video, shots, time_base=Fraction(TIME_BASE), reader=enemy_reader,
-                ffmpeg=ffmpeg, workers=default_workers()))
+    if enemy_reader is not None:  # and now the frame of every first shot is, too
+        progress("packages", 0.5)
+        prepared = prepare(
+            magazines,
+            read_enemy_frames(
+                video, first_shot_times(prepared.packages), time_base=Fraction(TIME_BASE),
+                reader=enemy_reader, ffmpeg=ffmpeg, workers=default_workers()),
+            read_round_enemies(
+                video, played_windows(prepared.packages), time_base=Fraction(TIME_BASE),
+                reader=enemy_reader, ffmpeg=ffmpeg, workers=default_workers()))
     target = work / RESULT_NAME
     partial = target.with_name(target.name + ".partial")
     partial.write_text(json.dumps({

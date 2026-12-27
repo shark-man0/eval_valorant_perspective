@@ -116,11 +116,11 @@
   },
   "enemy_spotted": {
    "development": "development",
-   "producer": "Registered official portraits; individually reviewed original native points only",
+   "producer": "Registered official portraits (individually reviewed original native points only); the red outline of enemies in the recorder's own view",
    "formal": "option",
-   "formal_producer": "facts/reviewed_enemy.py",
+   "formal_producer": "facts/reviewed_enemy.py; facts/second_feature_promotion.py in the application, with enemy_outline_v2 in the private knowledge cache",
    "formal_option": "--formal-enemy-presence",
-   "formal_scope": "Reviewed points only; provisional AI labels; independently qualified=0"
+   "formal_scope": "Option: reviewed points only. Application: every sighting of a whole Round. Provisional AI labels; independently qualified=0"
   },
   "engagement_end": {
    "development": "contract",
@@ -300,11 +300,11 @@
   },
   "enemy_spotted_count": {
    "development": "development",
-   "producer": "Registered official portraits; individually reviewed original native points only",
+   "producer": "Registered official portraits (individually reviewed original native points only); the red outline of enemies in the recorder's own view",
    "formal": "option",
-   "formal_producer": "facts/builder.py on facts/reviewed_enemy.py formal events",
+   "formal_producer": "facts/builder.py on the formal enemy_spotted events of facts/reviewed_enemy.py and facts/second_feature_promotion.py",
    "formal_option": "--formal-enemy-presence",
-   "formal_scope": "Reviewed points only; provisional AI labels; independently qualified=0"
+   "formal_scope": "A lower bound of one enemy per event. Provisional AI labels; independently qualified=0"
   },
   "escape_route_available": {
    "development": "none",

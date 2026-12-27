@@ -78,6 +78,7 @@
     "enemy_eco_feed_confidence": 0.75,
     "ammo_min_confidence": 0.9,
     "shot_confidence": 0.8,
+    "enemy_spotted_confidence": 0.8,
     "shot_pause_sec": 3.0,
     "utility_used_confidence": 0.8,
     "ultimate_ready_charge": 0.6,
