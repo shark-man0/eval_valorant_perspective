@@ -9,6 +9,7 @@ same step leaves more of it near a wall than in the open.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any, cast
 
 import cv2
 import numpy as np
@@ -54,7 +55,7 @@ def reduce(gray: np.ndarray) -> np.ndarray:
 def _follow(
     before: np.ndarray, after: np.ndarray, corners: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
-    moved, found, _ = cv2.calcOpticalFlowPyrLK(
+    moved, found, _ = cast(Any, cv2.calcOpticalFlowPyrLK)(
         before, after, corners, None, winSize=(21, 21), maxLevel=4)
     return np.asarray(moved), np.asarray(found).ravel() == 1
 
