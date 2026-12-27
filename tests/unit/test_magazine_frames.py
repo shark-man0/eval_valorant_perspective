@@ -82,8 +82,10 @@ def _ammo_crop(number, *, edge=False):
             area = crop[y:y + height, x:x + width]
             np.maximum(area, _digit(digit, (width, height)), out=area)
     if edge:
-        cv2.line(crop, (left + CELL_CENTRES[1] - 6, y1 - y0 - 1),
-                 (left + CELL_CENTRES[1] + 12, top + CELL_TOP + height - 3), 255, 3)
+        # Thin lines along the digit's foot and from there down: with the digit one shape.
+        foot, centre = top + CELL_TOP + height, left + CELL_CENTRES[1]
+        crop[foot - 1:foot + 1, centre - 9:centre + 9] = 255
+        crop[foot:, centre:centre + 3] = 255
     return crop
 
 
@@ -97,7 +99,7 @@ def ammo_reader():
 
 
 def test_a_count_touched_by_a_bright_edge_is_read_in_place(ammo_reader):
-    for number in (7, 18, 24, 30):
+    for number in (7, 18, 24, 31):
         assert ammo_reader.read_in_place(_ammo_crop(number)) == number
         crop = _ammo_crop(number, edge=True)
         assert ammo_reader.read(crop).value is None
