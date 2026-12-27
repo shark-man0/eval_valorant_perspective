@@ -281,11 +281,18 @@ def test_a_recording_kept_for_evaluation_is_refused_before_the_timeline(tmp_path
 
 
 def test_the_worker_builds_packages_resumes_and_removes_large_files(tmp_path, monkeypatch):
-    from valorant_ai_coach.knowledge import enemy_frames, magazine_frames, second_features
+    from valorant_ai_coach.knowledge import (
+        enemy_frames,
+        magazine_frames,
+        second_features,
+        stopping_frames,
+    )
     from valorant_ai_coach.rules.enemy_in_view import EnemyFrame
     from valorant_ai_coach.rules.engagement_motion import MotionFrame
+    from valorant_ai_coach.rules.stopping import MovementStep
     from valorant_ai_coach.temporal import screen_cues
     from valorant_ai_coach.visual import enemy_outline
+    from valorant_ai_coach.visual.camera_translation import Translation
 
     video = tmp_path / "match.mp4"
     video.write_bytes(b"match" * 10)
@@ -337,6 +344,12 @@ def test_the_worker_builds_packages_resumes_and_removes_large_files(tmp_path, mo
         start, _ = windows[1]
         return [EnemyFrame(start + 5 + 0.1 * i, 2.0 if i < 8 else -9.0) for i in range(20)]
 
+    def movement(_video, shots, **_kwargs):
+        calls.append("movement")
+        still = Translation(200, 0.05, 0.1, 0.05, 0.1, 0.0)
+        return {shot: [MovementStep(shot - 0.017, 0.05, still)] for shot in shots}
+
+    monkeypatch.setattr(stopping_frames, "read_movement", movement)
     monkeypatch.setattr(enemy_frames, "read_enemy_frames", enemies)
     monkeypatch.setattr(enemy_frames, "read_round_enemies", round_enemies)
     monkeypatch.setattr(enemy_outline.EnemyOutlineReader, "load", lambda _cache: "outline")
@@ -359,8 +372,8 @@ def test_the_worker_builds_packages_resumes_and_removes_large_files(tmp_path, mo
     with pytest.raises(RuntimeError, match="interrupted"):
         timeline_worker.run_request(request, lambda *_: None)
     timeline_worker.run_request(request, lambda *_: None)
-    assert calls == ["timeline", "features", "features", "magazine", "enemies",
-                     "round enemies"]
+    assert calls == ["timeline", "features", "features", "magazine", "movement",
+                     "enemies", "round enemies"]
     result = json.loads((work / timeline_worker.RESULT_NAME).read_text(encoding="utf-8"))
     assert result["rounds_confirmed"] == 2 and result["source_sha256"] == sha
     assert {package["match_id"] for package in result["packages"]} == {"M-9"}
@@ -369,6 +382,7 @@ def test_the_worker_builds_packages_resumes_and_removes_large_files(tmp_path, mo
              if event["type"] == "engagement_start")
     assert shot["attributes"]["start_sec"] == pytest.approx(29.5, abs=0.02)
     assert shot["attributes"]["enemy_in_view_from_sec"] == pytest.approx(29.15, abs=0.02)
+    assert shot["attributes"]["movement_at_shot"] == "still"
     seen, = (event for package in result["packages"] for event in package["events"]
              if event["type"] == "enemy_spotted")
     assert seen["attributes"]["last_seen_sec"] - seen["attributes"]["start_sec"] == \

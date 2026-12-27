@@ -17,7 +17,7 @@ import shutil
 import subprocess
 import sys
 import threading
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from fractions import Fraction
 from pathlib import Path
@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from valorant_ai_coach.application.timeline_evaluation import PreparedTimeline
     from valorant_ai_coach.rules.enemy_in_view import EnemyFrame
     from valorant_ai_coach.rules.engagement_motion import MotionFrame
+    from valorant_ai_coach.rules.stopping import MovementStep
 
 LOGGER = logging.getLogger(__name__)
 CANCELLED_EXIT_CODE = 3
@@ -138,6 +139,7 @@ def run_request(request: dict[str, Any], progress: Callable[[str, float], None])
         read_round_enemies,
     )
     from valorant_ai_coach.knowledge.magazine_frames import fight_windows, read_magazine_frames
+    from valorant_ai_coach.knowledge.stopping_frames import read_movement
     from valorant_ai_coach.temporal import independent_evaluation
     from valorant_ai_coach.temporal.lean_bundle import load_lean_bundle
     from valorant_ai_coach.temporal.replay import (
@@ -228,6 +230,7 @@ def run_request(request: dict[str, Any], progress: Callable[[str, float], None])
         motion_frames: Sequence[MotionFrame] | None = None,
         enemy_frames: Sequence[EnemyFrame] | None = None,
         round_enemies: Sequence[EnemyFrame] | None = None,
+        movement: Mapping[float, Sequence[MovementStep]] | None = None,
     ) -> PreparedTimeline:
         return prepare_timeline(
             bundle, match_id=request["match_id"],
@@ -236,7 +239,7 @@ def run_request(request: dict[str, Any], progress: Callable[[str, float], None])
                           "duration_sec": metadata["duration_sec"]},
             promoter=TimelinePromoter(PromotionPolicy.load(None)), second_features=records,
             frame_refs=frame_refs, motion_frames=motion_frames, enemy_frames=enemy_frames,
-            round_enemies=round_enemies, save_economy_context=True,
+            round_enemies=round_enemies, movement=movement, save_economy_context=True,
         )
 
     prepared = prepare()
@@ -247,16 +250,25 @@ def run_request(request: dict[str, Any], progress: Callable[[str, float], None])
             video, windows, time_base=Fraction(TIME_BASE), cache=cache, ffmpeg=ffmpeg,
             workers=default_workers())
         prepared = prepare(magazines)
-    if enemy_reader is not None:  # and now the frame of every first shot is, too
+    # And now the frame of every first shot is, too.
+    movement: Mapping[float, Sequence[MovementStep]] | None = None
+    shots = first_shot_times(prepared.packages)
+    if shots:
+        movement = read_movement(video, shots, time_base=Fraction(TIME_BASE), ffmpeg=ffmpeg,
+                                 workers=default_workers())
+        if enemy_reader is None:
+            prepared = prepare(magazines, movement=movement)
+    if enemy_reader is not None:
         progress("packages", 0.5)
         prepared = prepare(
             magazines,
             read_enemy_frames(
-                video, first_shot_times(prepared.packages), time_base=Fraction(TIME_BASE),
+                video, shots, time_base=Fraction(TIME_BASE),
                 reader=enemy_reader, ffmpeg=ffmpeg, workers=default_workers()),
             read_round_enemies(
                 video, played_windows(prepared.packages), time_base=Fraction(TIME_BASE),
-                reader=enemy_reader, ffmpeg=ffmpeg, workers=default_workers()))
+                reader=enemy_reader, ffmpeg=ffmpeg, workers=default_workers()),
+            movement)
     target = work / RESULT_NAME
     partial = target.with_name(target.name + ".partial")
     partial.write_text(json.dumps({

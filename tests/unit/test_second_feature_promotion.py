@@ -1529,6 +1529,31 @@ def test_an_engagement_tells_since_when_its_enemy_was_in_view():
     assert report.counts["engagement_starts_with_enemy_in_view"] == 0
 
 
+def test_an_engagement_tells_whether_the_recorder_stood_still():
+    from valorant_ai_coach.rules.engagement_motion import MotionFrame
+    from valorant_ai_coach.rules.stopping import MovementStep
+    from valorant_ai_coach.visual.camera_translation import Translation
+
+    motion = [MotionFrame(89.0 + k / 60, 0, 0, None, None, None, None, 25 if k < 90 else 24)
+              for k in range(180)]
+
+    def start(shift: float) -> tuple[dict[str, Any], Any]:
+        moved = Translation(200, shift, 1.5 * shift, shift, 0.1, 0.0)
+        steps = [MovementStep(90.5 - 0.05 * k + 0.034, 0.05, moved) for k in (4, 3, 2, 1)]
+        result, report = augment(
+            _ammo_bundle({90: (25, 50), 91: (24, 50)}), records(140, lambda s: (5, 5)),
+            motion_frames=motion, movement={90.5: steps})
+        event, = (e for e in result.rounds[1].events if e["type"] == "engagement_start")
+        return event["attributes"], report
+
+    still, report = start(0.05)
+    assert still["movement_at_shot"] == "still"
+    assert report.counts["engagement_starts_still"] == 1
+    assert start(3.0)[0]["movement_at_shot"] == "moving"
+    # Neither is clear: nothing is said.
+    assert "movement_at_shot" not in start(0.5)[0]
+
+
 def test_a_utility_hold_is_traced_and_gaps_or_view_changes_reject_it():
     spent = _utility_records({s: 0.0 for s in range(100, 140)})
     result, _ = augment(_ammo_bundle({}), spent)

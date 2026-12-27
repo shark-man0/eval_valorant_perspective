@@ -71,6 +71,7 @@ from valorant_ai_coach.rules.second_series import (
     load_second_records,
 )
 from valorant_ai_coach.rules.side import ATTACK, DEFENSE, SideObservation, infer_sides
+from valorant_ai_coach.rules.stopping import MovementStep, movement_at_shot
 
 from .enemy_economy import EcoEstimate, RoundHistory, estimate_half, weapon_evidence
 from .timeline_promotion import (
@@ -495,6 +496,7 @@ class SecondFeaturePromoter:
         motion_frames: Sequence[MotionFrame] | None = None,
         enemy_frames: Sequence[EnemyFrame] | None = None,
         round_enemies: Sequence[EnemyFrame] | None = None,
+        movement: Mapping[float, Sequence[MovementStep]] | None = None,
     ) -> SecondFeatureReport:
         report = SecondFeatureReport()
         self._refs: dict[int, str] = {}
@@ -534,6 +536,7 @@ class SecondFeaturePromoter:
         )
         self._motion = sorted(motion_frames or (), key=lambda f: f.sec)
         self._enemies = sorted(enemy_frames or (), key=lambda f: f.sec)
+        self._movement = movement or {}
         agent = self._recorder_agent(view, by_second, report)
         role = "unknown"
         if agent is not None:
@@ -1986,7 +1989,8 @@ class SecondFeaturePromoter:
         Round or after a pause), placed at the 60 fps frame when it was located.
 
         It carries what the first shot shows, that the recorder started firing, and since
-        when an enemy in view at that frame had been on the screen, where one was found.
+        when an enemy in view at that frame had been on the screen, where one was found, and
+        whether the recorder stood still or was moving, where the background shows it.
         Peeks, pre-aim and who was seen are not known. Without the attribute an enemy may
         still have been in view: small and half-hidden ones are missed."""
         for shot in [e for e in item.events if e["type"] == "shot"]:
@@ -2007,6 +2011,10 @@ class SecondFeaturePromoter:
                 if enemy.from_first_frame:
                     found["enemy_in_view_earlier_too"] = True
                 report.counts["engagement_starts_with_enemy_in_view"] += 1
+            moved = movement_at_shot(self._movement.get(when, ()), when)
+            if moved is not None:
+                found["movement_at_shot"] = moved
+                report.counts[f"engagement_starts_{moved}"] += 1
             event = TimelinePromoter._event(
                 "engagement_start", item.round_no, int(shot["time_sec"]), actor="player",
                 confidence=float(shot["confidence"]),
