@@ -52,7 +52,7 @@ from valorant_ai_coach.knowledge import GameKnowledge, load_game_knowledge
 from valorant_ai_coach.knowledge.label_reader import printed_regions
 from valorant_ai_coach.resources import resource_path
 from valorant_ai_coach.rules.development_readiness import FEED_REPEAT_SEC, FeedKill, Observation
-from valorant_ai_coach.rules.enemy_in_view import EnemyFrame, enemy_in_view
+from valorant_ai_coach.rules.enemy_in_view import EnemyFrame, enemy_in_view, enemy_sightings
 from valorant_ai_coach.rules.engagement_motion import (
     AFTER_DEATH_SEC,
     BEFORE_DEATH_SEC,
@@ -321,6 +321,7 @@ class SecondFeaturePolicy:
     enemy_eco_feed_confidence: float
     ammo_min_confidence: float
     shot_confidence: float
+    enemy_spotted_confidence: float
     shot_pause_sec: float
     utility_used_confidence: float
     ultimate_ready_charge: float
@@ -364,6 +365,7 @@ class SecondFeaturePolicy:
             enemy_eco_feed_confidence=float(raw["enemy_eco_feed_confidence"]),
             ammo_min_confidence=float(raw["ammo_min_confidence"]),
             shot_confidence=float(raw["shot_confidence"]),
+            enemy_spotted_confidence=float(raw["enemy_spotted_confidence"]),
             shot_pause_sec=float(raw["shot_pause_sec"]),
             utility_used_confidence=float(raw["utility_used_confidence"]),
             ultimate_ready_charge=float(raw["ultimate_ready_charge"]),
@@ -375,7 +377,7 @@ class SecondFeaturePolicy:
         for name in (
             "alive_confidence", "utility_confidence", "kill_confidence", "enemy_eco_confidence",
             "enemy_eco_history_confidence", "enemy_eco_feed_confidence",
-            "shot_confidence", "utility_used_confidence",
+            "shot_confidence", "enemy_spotted_confidence", "utility_used_confidence",
         ):
             if not 0.0 < getattr(policy, name) <= 1.0:
                 raise PromotionError(f"second_features.{name} は (0, 1] で指定してください")
@@ -492,6 +494,7 @@ class SecondFeaturePromoter:
         frame_refs: Mapping[float, str] | None = None,
         motion_frames: Sequence[MotionFrame] | None = None,
         enemy_frames: Sequence[EnemyFrame] | None = None,
+        round_enemies: Sequence[EnemyFrame] | None = None,
     ) -> SecondFeatureReport:
         report = SecondFeatureReport()
         self._refs: dict[int, str] = {}
@@ -570,6 +573,7 @@ class SecondFeaturePromoter:
             self._date_deaths(item, report)
             self._shots(view, by_second, item, agent, report, stats)
             self._engagements(item, report)
+            self._sightings(view, item, round_enemies or (), report)
             self._utility_uses(view, by_second, item, agent, report, stats)
             self._smoke_uses(view, by_second, item, agent, report)
             item.events.sort(key=_event_order)
@@ -582,6 +586,8 @@ class SecondFeaturePromoter:
                         event, "derived_event_builder" if event["type"] == "state_snapshot"
                         else "hud_analyzer"
                     )
+                elif event["type"] == "enemy_spotted":
+                    self.contract.validate_event(event, "visual_analyzer")
             report.per_round[item.round_no] = stats
         self._enemy_economy(by_second, result, report)
         report.checks = self._checks(by_second, result, agent, sides, report)
@@ -2019,6 +2025,45 @@ class SecondFeaturePromoter:
             )
             item.events.append(event)
             report.counts["engagement_start_events"] += 1
+
+    def _sightings(
+        self, view: TimelineView, item: RoundPromotion, frames: Sequence[EnemyFrame],
+        report: SecondFeatureReport,
+    ) -> None:
+        """An ``enemy_spotted`` each time an enemy came into the recorder's own view.
+
+        One Event stands for at least one enemy. Enemies seen through another camera, on
+        the minimap or only as a silhouette behind a wall are not meant, and small or
+        half-hidden ones are missed: a Round without the Event says nothing."""
+        assert item.start is not None and item.end is not None
+        start, end = item.start.time_sec, item.end.time_sec
+        deaths = [float(e["time_sec"]) for e in item.events if e["type"] == "player_death"]
+        shots = [float(e["time_sec"]) for e in item.events if e["type"] == "shot"]
+        if deaths and max(deaths) >= max(shots, default=start):
+            end = min(end, int(max(deaths)) + 1)
+        own = [
+            frame for frame in frames
+            if start <= frame.sec < end and not self._left_own_view(view.row(int(frame.sec)))
+        ]
+        for sighting in enemy_sightings(own):
+            second = int(sighting.from_sec)
+            item.events.append(TimelinePromoter._event(
+                "enemy_spotted", item.round_no, second, actor="player",
+                confidence=self.policy.enemy_spotted_confidence,
+                attributes={
+                    "source": "world_view",
+                    "count": 1,
+                    "count_is_lower_bound": True,
+                    "start_sec": round(sighting.from_sec, 3),
+                    "last_seen_sec": round(sighting.to_sec, 3),
+                    "not_inferred": ["enemy_agent", "enemy_lost", "same_enemy", "noticed"],
+                    "producer": PRODUCER,
+                    "promotion_rule": "enemy_outline_in_own_view",
+                    "evidence_provenance": {"frames": sighting.frames},
+                },
+                evidence_refs=self._timeline_refs.get(second, ()),
+            ))
+            report.counts["enemy_spotted_events"] += 1
 
     def _utility_uses(
         self, view: TimelineView, by_second: Mapping[int, Observation], item: RoundPromotion,

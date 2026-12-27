@@ -1707,3 +1707,30 @@ def test_an_enemy_who_falls_by_their_own_doing_is_no_teammates_kill(entry, actor
     result, _ = augment(two_rounds_bundle(), feature_records)
     [kill] = [e for e in result.rounds[0].events if e["type"] == "kill"]
     assert (kill["time_sec"], kill["actor"]) == (58.0, actor)
+
+
+def test_an_enemy_in_the_own_view_is_spotted_and_counts_as_one_or_more():
+    from valorant_ai_coach.rules.enemy_in_view import EnemyFrame
+
+    def look(start: float, frames: int = 6) -> list[EnemyFrame]:
+        return [EnemyFrame(round(start + 0.1 * k, 4), 2.0) for k in range(frames)]
+
+    def spotted(enemies: list[EnemyFrame], camera: tuple[int, int] | None = None
+                ) -> tuple[list[dict[str, Any]], Any, Any]:
+        result, report = augment(_ammo_bundle({90: (25, 50), 91: (24, 50)}, spectating=camera),
+                                 records(140, lambda s: (5, 5)), round_enemies=enemies)
+        return ([e for item in result.rounds for e in item.events
+                 if e["type"] == "enemy_spotted"], result, report)
+
+    events, result, report = spotted(look(87.4) + look(95.0))
+    assert [(e["time_sec"], e["actor"], e["confidence"]) for e in events] == [
+        (87.0, "player", 0.8), (95.0, "player", 0.8)]
+    attributes = events[0]["attributes"]
+    assert (attributes["start_sec"], attributes["last_seen_sec"]) == (87.4, 87.9)
+    assert attributes["count"] == 1 and attributes["count_is_lower_bound"] is True
+    assert {"enemy_lost", "noticed"} <= set(attributes["not_inferred"])
+    assert report.counts["enemy_spotted_events"] == 2
+    assert facts_of(result, 2)["enemy_spotted_count"] == [1, 1]
+    # In the buy phase, on another camera, or not steadily seen: nothing is said.
+    assert spotted([])[0] == spotted(look(80.4))[0] == spotted(look(87.4, 2))[0] == []
+    assert [e["time_sec"] for e in spotted(look(88.4) + look(95.0), (88, 90))[0]] == [95.0]

@@ -26,7 +26,7 @@ import numpy as np
 
 from valorant_ai_coach.visual.enemy_outline import MANIFEST_NAME, PATCH, WEIGHTS_NAME, features
 
-COPIES = 6  # changed copies of every patch
+COPIES = 3  # changed copies of every patch
 HIDDEN = 48
 SEED = 0
 
@@ -52,7 +52,7 @@ def train(patches: np.ndarray, labels: np.ndarray) -> dict[str, np.ndarray]:
     rows = [features(patch) for patch in patches]
     rows += [features(changed(patch, random)) for _ in range(COPIES) for patch in patches]
     scaler = StandardScaler().fit(np.array(rows))
-    network = MLPClassifier((HIDDEN,), alpha=10, max_iter=30, random_state=SEED)
+    network = MLPClassifier((HIDDEN,), alpha=10, max_iter=25, batch_size=400, random_state=SEED)
     network.fit(scaler.transform(np.array(rows)), np.tile(labels, COPIES + 1))
     weights: dict[str, Any] = {
         "mean": scaler.mean_, "scale": scaler.scale_,

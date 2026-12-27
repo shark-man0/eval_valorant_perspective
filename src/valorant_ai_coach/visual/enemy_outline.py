@@ -29,8 +29,8 @@ PATCH = 64
 _PATCH_MARGIN = 1.5  # the patch's side over the candidate's longer side
 _PATCH_SIDE_MIN = 24
 _NO_CANDIDATE = -9.0
-WEIGHTS_NAME = "enemy_outline_v1.npz"
-MANIFEST_NAME = "enemy_outline_v1.json"
+WEIGHTS_NAME = "enemy_outline_v2.npz"
+MANIFEST_NAME = "enemy_outline_v2.json"
 
 Box = tuple[int, int, int, int]
 

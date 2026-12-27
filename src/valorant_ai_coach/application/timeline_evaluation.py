@@ -783,6 +783,7 @@ def prepare_timeline(
     frame_refs: Mapping[float, str] | None = None,
     motion_frames: Sequence[Any] | None = None,
     enemy_frames: Sequence[Any] | None = None,
+    round_enemies: Sequence[Any] | None = None,
     spike_plants: tuple[Sequence[Any], str | None] | None = None,
     spike_plant_policy: Path | None = None,
     spike_audio_cues: bool = False,
@@ -839,7 +840,7 @@ def prepare_timeline(
             feature_report = SecondFeaturePromoter().augment(
                 bundle, promotion, records, records_sha256=records_sha256,
                 frame_refs=frame_refs, motion_frames=motion_frames,
-                enemy_frames=enemy_frames,
+                enemy_frames=enemy_frames, round_enemies=round_enemies,
             ).to_dict()
             if any(record.location is not None for record in records):
                 places = LocationLabelPromoter().augment(
@@ -924,6 +925,7 @@ def evaluate_timeline(
     frame_refs: Mapping[float, str] | None = None,
     motion_frames: Sequence[Any] | None = None,
     enemy_frames: Sequence[Any] | None = None,
+    round_enemies: Sequence[Any] | None = None,
     spike_plants: tuple[Sequence[Any], str | None] | None = None,
     spike_plant_policy: Path | None = None,
     spike_audio_cues: bool = False,
@@ -942,6 +944,7 @@ def evaluate_timeline(
         frame_refs=frame_refs,
         motion_frames=motion_frames,
         enemy_frames=enemy_frames,
+        round_enemies=round_enemies,
         spike_plants=spike_plants,
         spike_plant_policy=spike_plant_policy,
         spike_audio_cues=spike_audio_cues,
