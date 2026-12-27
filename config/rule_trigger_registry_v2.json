@@ -663,6 +663,9 @@
         "position_hold",
         "enemy_spotted"
       ],
+      "trigger_event_types_needing_facts": [
+        "enemy_spotted"
+      ],
       "required_state_predicates": [
         {
           "fact_key": "lurk_context_observed",
