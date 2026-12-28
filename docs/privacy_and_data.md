@@ -70,7 +70,7 @@ Mock AIをOFFにした実AIでは、OpenAI Responses APIへ主に次の情報を
 - local pathを安定化したRound Package
 - 選択された候補ruleとそのpolicy情報
 - deterministic decisions / Factsに由来する構造化情報
-- 選択されたevidence frame画像の、名前を隠した写し（AI Coach側は最大32枚）
+- 選択されたevidence frame画像の、名前を隠した写し（AI Coach側は最大34枚。守りのRoundの開幕の2枚は、名前を隠したあとにミニマップだけを切り出して拡大したもの）
 - Schemaに従うための要求情報
 
 元動画全体を送信しません。text payloadではsource video pathをbasenameへ置き換え、

@@ -99,7 +99,7 @@ pytest、Validation Pack、E2E runner、HUD校正実験を実行する必要は�
 候補ルールは件数で切らずにすべて判定し、保存します。AI Coachへは1回あたり20件までなので、候補が20件を超えるRoundは分けて送ります。GUIはRoundごとに採点済みを先にして12件を表示し、残りの件数を示します。
 
 元動画全体はOpenAI APIへ送りません。実APIモードで送るのは、候補判定に必要な
-Round Package、選択済みルール、決定論的Fact、最大32枚の抽出フレームです。APIへの
+Round Package、選択済みルール、決定論的Fact、最大34枚の抽出フレームです。APIへの
 保存は `store=false` で要求します。
 
 ## 開発者・研究者向け: 実装済み

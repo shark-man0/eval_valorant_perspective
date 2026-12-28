@@ -139,7 +139,9 @@ def run_request(request: dict[str, Any], progress: Callable[[str, float], None])
         read_round_enemies,
     )
     from valorant_ai_coach.knowledge.magazine_frames import fight_windows, read_magazine_frames
+    from valorant_ai_coach.knowledge.opening_frames import read_openings
     from valorant_ai_coach.knowledge.stopping_frames import read_movement
+    from valorant_ai_coach.rules.opening import add_barriers_down, defence_starts
     from valorant_ai_coach.temporal import independent_evaluation
     from valorant_ai_coach.temporal.lean_bundle import load_lean_bundle
     from valorant_ai_coach.temporal.replay import (
@@ -269,6 +271,11 @@ def run_request(request: dict[str, Any], progress: Callable[[str, float], None])
                 video, played_windows(prepared.packages), time_base=Fraction(TIME_BASE),
                 reader=enemy_reader, ffmpeg=ffmpeg, workers=default_workers()),
             movement)
+    starts = defence_starts(prepared.packages)
+    if starts:
+        add_barriers_down(prepared.packages, read_openings(
+            video, starts, time_base=Fraction(TIME_BASE), ffmpeg=ffmpeg,
+            workers=default_workers()))
     target = work / RESULT_NAME
     partial = target.with_name(target.name + ".partial")
     partial.write_text(json.dumps({

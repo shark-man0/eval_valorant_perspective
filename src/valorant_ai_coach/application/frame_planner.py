@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from itertools import zip_longest
 from typing import Any
 
+from valorant_ai_coach.ai.payload import MINIMAP_PURPOSE
 from valorant_ai_coach.facts.second_feature_promotion import SMOKE_FALL_RULE
 from valorant_ai_coach.models import RuleCandidate
 
@@ -45,6 +46,10 @@ _WAIT_SHOWN_SEC = 0.2
 _ENEMY_SHOWN_SEC = 0.3
 # A shot this long after the last one opens another fight.
 _FIGHT_PAUSE_SEC = 3.0
+# The defenders' places and views as the barriers fall, for the rule about them. They are
+# read from the minimap alone and do not take the place of any other image.
+_OPENING_RULE = "POS-05"
+_OPENING_OFFSETS = (0.1, 1.0)
 
 
 def _shot_time(event: Mapping[str, Any]) -> float:
@@ -166,6 +171,26 @@ class FramePlanner:
             if round(value, 3) not in dense_keys
         )
         return sorted(result, key=lambda frame: frame.time_sec)
+
+    @staticmethod
+    def minimaps(
+        round_package: Mapping[str, Any], candidates: Iterable[RuleCandidate]
+    ) -> list[PlannedFrame]:
+        """The images that show only the minimap; they come after those of ``plan``."""
+        if all(candidate.rule_id != _OPENING_RULE for candidate in candidates):
+            return []
+        end = float(round_package["round_window"]["end_sec"])
+        down = next((
+            float(event["attributes"]["barriers_down_sec"])
+            for event in round_package.get("events", []) if event["type"] == "round_start"
+            and "barriers_down_sec" in (event.get("attributes") or {})
+        ), None)
+        if down is None:
+            return []
+        return [
+            PlannedFrame(round(down + offset, 3), MINIMAP_PURPOSE)
+            for offset in _OPENING_OFFSETS if down + offset <= end
+        ]
 
     @staticmethod
     def _shown_at(event: Mapping[str, Any]) -> float:

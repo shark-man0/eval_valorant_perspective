@@ -26,7 +26,7 @@ overlay somewhere else is only covered when it is small white text.
 from __future__ import annotations
 
 import base64
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from typing import Any
 
 import cv2
@@ -109,6 +109,8 @@ _CARD_LINE_LEAST = 48  # the report or the banner can cover the rest
 
 _SCORES_AND_BELOW: Box = (395, 0, 1530, 128)  # with the portraits and the spike's icon
 _MINIMAP: Box = (0, 40, 480, 510)
+_MINIMAP_ENLARGED: Box = (20, 66, 480, 480)
+_MINIMAP_SCALE = 2.5
 _PLACE_AND_MINIMAP: Box = (0, 0, 480, 510)
 _TOP_TEXT: tuple[Box, ...] = ((60, 12, 440, 48), (900, 25, 1020, 75))  # place, time
 _SCORES: Box = (395, 0, 1530, 80)
@@ -147,10 +149,19 @@ def can_hide_names(data: bytes) -> bool:
 def remote_images(
     encoded: Sequence[bytes],
     check_cancel: Callable[[], None] = lambda: None,
+    *,
+    minimaps: Collection[int] = (),
 ) -> list[bytes]:
-    """JPEG copies without names of the images of one Round, in order."""
+    """JPEG copies without names of the images of one Round, in order.
+
+    Of the images at the places in ``minimaps``, only the enlarged minimap is returned.
+    """
     copies: list[bytes] = []
-    for hidden in hide_names([_decode(data) for data in encoded], check_cancel):
+    for place, hidden in enumerate(
+        hide_names([_decode(data) for data in encoded], check_cancel)
+    ):
+        if place in minimaps:
+            hidden = _enlarged_minimap(hidden)
         written, data = cv2.imencode(".jpg", hidden, [cv2.IMWRITE_JPEG_QUALITY, _JPEG_QUALITY])
         if not written:
             raise UnsendableImage("名前を隠した画像を書き出せません")
@@ -217,6 +228,12 @@ def hide_names(
         check_cancel()
         copies.append(_hide(image, view, voice))
     return copies
+
+
+def _enlarged_minimap(image: Image) -> Image:
+    return np.asarray(cv2.resize(
+        _part(_full_size(image), _MINIMAP_ENLARGED), None,
+        fx=_MINIMAP_SCALE, fy=_MINIMAP_SCALE, interpolation=cv2.INTER_CUBIC), np.uint8)
 
 
 def _full_size(image: Image) -> Image:
