@@ -14,7 +14,9 @@ from typing import Any
 
 BEFORE_SEC, AFTER_SEC = 5.0, 3.0
 STEP_SEC = 0.05
-_MIN_RED = 120
+# The barriers rarely fall earlier than this before the second of the Round's start.
+STANDING_UNTIL_SEC = 0.8
+_MIN_RED = 60
 _STANDING, _FALLEN = 0.6, 0.5  # shares of the red while the barriers stand
 _MAP_SHOWN = 0.6  # share of the map's grey: the shop and the large map hide the minimap
 _FALLEN_FOR_SEC = 1.0
@@ -23,7 +25,7 @@ _EARLIEST_SEC, _LATEST_SEC = 2.0, 1.0  # around the second of the Round's start
 
 @dataclass(frozen=True)
 class MinimapColours:
-    """How many pixels of one frame's minimap are barrier red and map grey."""
+    """How many pixels of one frame's minimap are red barriers and grey map."""
 
     sec: float
     red: int
@@ -43,7 +45,7 @@ def barriers_down(frames: Sequence[MinimapColours], start_sec: float) -> float |
     """The first frame without barriers, or None when it cannot be told."""
     # The shop hides the minimap, and with it the barriers, on some of the frames.
     reds = [frame.red for frame in frames
-            if frame.sec < start_sec - _EARLIEST_SEC and frame.red >= _MIN_RED]
+            if frame.sec < start_sec - STANDING_UNTIL_SEC and frame.red >= _MIN_RED]
     if not reds:
         return None
     red = statistics.median(reds)

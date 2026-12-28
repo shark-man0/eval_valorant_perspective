@@ -77,7 +77,22 @@ def test_the_minimap_is_read_around_every_start(tmp_path):
     image = np.zeros((y1 - y0, x1 - x0, 3), np.uint8)
     cv2.rectangle(image, (50, 50), (249, 249), (118, 118, 118), -1)
     cv2.rectangle(image, (60, 60), (99, 69), (60, 50, 200), -1)
-    assert minimap_colours(1.0, image) == MinimapColours(1.0, 400, 39600)
+    plain = image.copy()
+    cv2.rectangle(plain, (60, 60), (99, 69), (118, 118, 118), -1)
+    # Another red mark that blinks, also after the barriers fell.
+    frames = [(round(95 + 0.05 * i, 2), (image if i < 94 else plain).copy()) for i in range(160)]
+    for i, (_, frame) in enumerate(frames):
+        if i // 8 % 2:
+            cv2.rectangle(frame, (200, 200), (229, 219), (60, 50, 200), -1)
+    colours = minimap_colours(frames, START)
+    assert colours[0] == MinimapColours(95.0, 400, 39600)
+    assert {frame.red for frame in colours[:94]} == {400}
+    assert {frame.red for frame in colours[94:]} == {0}
+    assert barriers_down(colours, START) == pytest.approx(99.7, abs=0.051)
+    assert minimap_colours([], START) == []
+    # Without the map before the start, no red can be told to be the barriers.
+    hidden = [(sec, frame if sec > START - 1 else np.zeros_like(frame)) for sec, frame in frames]
+    assert {frame.red for frame in minimap_colours(hidden, START)} == {0}
 
     video = tmp_path / "video.mp4"
     subprocess.run(
