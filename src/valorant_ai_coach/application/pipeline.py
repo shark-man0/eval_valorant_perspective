@@ -13,6 +13,7 @@ from pathlib import Path
 from threading import Event as ThreadEvent
 from typing import Any, Protocol
 
+from valorant_ai_coach.ai.payload import MINIMAP_PURPOSE
 from valorant_ai_coach.build_identity import build_identity
 from valorant_ai_coach.clips import ClipArtifact, ClipGenerationError
 from valorant_ai_coach.file_io import sha256_file
@@ -560,6 +561,23 @@ class MatchAnalysisPipeline:
             for sample in samples
             if start <= sample.time_sec <= end
         ]
+        minimaps = self.frame_planner.minimaps(prepared, candidates)
+        if minimaps:
+            # Enlarged before they are sent, so they are kept at the size of the video.
+            package["frames"] += [
+                {"time_sec": sample.time_sec, "path": str(sample.path),
+                 "purpose": MINIMAP_PURPOSE}
+                for sample in self.video.extract_frames(
+                    metadata.path,
+                    [frame.time_sec for frame in minimaps],
+                    output_dir / "minimap",
+                    max_frames=len(minimaps),
+                    max_dimension=None,
+                    metadata=metadata,
+                    cancel_event=cancel_event,
+                )
+                if start <= sample.time_sec <= end
+            ]
         return package
 
     def _persist_round_evidence(

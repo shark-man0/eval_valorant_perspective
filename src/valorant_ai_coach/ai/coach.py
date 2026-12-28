@@ -18,7 +18,12 @@ from valorant_ai_coach.ai.image_privacy import (
     data_url,
     remote_images,
 )
-from valorant_ai_coach.ai.payload import PAYLOAD_NOTES, remote_package, remote_rule
+from valorant_ai_coach.ai.payload import (
+    is_minimap,
+    payload_notes,
+    remote_package,
+    remote_rule,
+)
 from valorant_ai_coach.rules.temporal_scope import validate_output_scope_payload
 from valorant_ai_coach.schema_validation import (
     AI_OUTPUT_RULES,
@@ -122,7 +127,7 @@ class OpenAICoach:
         client_factory: Callable[[], ResponseClient] | None = None,
         client_id: str = "",
         max_repair_attempts: int = 2,
-        max_images: int = 32,
+        max_images: int = 34,
         timeout_seconds: float = 120.0,
         retry_delays: Sequence[float] = (0.5, 1.5),
         sleep: Callable[[float], None] = time.sleep,
@@ -239,7 +244,9 @@ class OpenAICoach:
                 "fact_backed_confidence_not_above_weakest_fact": True,
                 "scored_output_must_respect_analysis_scopes": True,
                 "missing_required_context_must_be_unscored": True,
-                "input_notes": [*PAYLOAD_NOTES, *([IMAGE_PRIVACY_NOTE] if paths else [])],
+                "input_notes": [
+                    *payload_notes(sent_package), *([IMAGE_PRIVACY_NOTE] if paths else []),
+                ],
                 "output_rules": list(AI_OUTPUT_RULES),
             },
         }
@@ -281,7 +288,12 @@ class OpenAICoach:
         content.extend(
             {"type": "input_image", "image_url": data_url(copy)}
             for copy in remote_images(
-                [path.read_bytes() for path in paths], lambda: self._check_cancel(cancel_event)
+                [path.read_bytes() for path in paths],
+                lambda: self._check_cancel(cancel_event),
+                minimaps={
+                    place for place, (index, _) in enumerate(images)
+                    if any(map(is_minimap, round_package["frames"][index:index + 1]))
+                },
             )
         )
         previous_text: str | None = None
@@ -501,7 +513,7 @@ class OpenAICoach:
         payload = {
             "cache_contract": 7,
             "image_privacy": [IMAGE_PRIVACY_VERSION, IMAGE_PRIVACY_NOTE],
-            "input_notes": PAYLOAD_NOTES,
+            "input_notes": payload_notes(sent_package),
             "output_rules": AI_OUTPUT_RULES,
             "model": self.model,
             "system_instructions": SYSTEM_INSTRUCTIONS,

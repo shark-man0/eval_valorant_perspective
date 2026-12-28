@@ -7,7 +7,12 @@ from pathlib import Path
 from typing import Any
 
 from valorant_ai_coach.ai.coach import MAX_RULES_PER_CALL
-from valorant_ai_coach.ai.payload import remote_package, remote_rule
+from valorant_ai_coach.ai.payload import (
+    PAYLOAD_NOTES,
+    payload_notes,
+    remote_package,
+    remote_rule,
+)
 from valorant_ai_coach.application.round_analyzer import COACH_RULES_PER_CALL
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -121,6 +126,26 @@ def test_the_frames_are_those_of_the_images_sent() -> None:
               for t in (1.0, 2.0, 3.0)]
     assert _remote(images=(0, 2), frames=frames)["frames"] == [
         {"time_sec": 1.0}, {"time_sec": 3.0}]
+
+
+def test_an_enlarged_minimap_is_named_and_explained_with_the_maps_places() -> None:
+    frames = [{"time_sec": 1.0, "path": "1.jpg", "purpose": "hud_evidence"},
+              {"time_sec": 2.0, "path": "2.jpg", "purpose": "minimap_evidence"}]
+    notes = {}
+    for name in ("Lotus", "Summit", "unknown"):
+        sent = _remote(images=(0, 1), frames=frames, round_meta={"map": name})
+        assert sent["frames"] == [
+            {"time_sec": 1.0}, {"time_sec": 2.0, "view": "minimap_enlarged"}]
+        shown = payload_notes(sent)
+        assert shown[:len(PAYLOAD_NOTES)] == PAYLOAD_NOTES
+        notes[name] = shown[len(PAYLOAD_NOTES):]
+    assert [len(notes[name]) for name in ("Lotus", "Summit", "unknown")] == [2, 2, 1]
+    assert "minimap_enlarged" in notes["unknown"][0]
+    assert "C（" in notes["Lotus"][1] and "ミッドの条件は使わない" in notes["Lotus"][1]
+    assert "中央（" in notes["Summit"][1] and "ミッドの条件" not in notes["Summit"][1]
+    # Without such an image nothing is added.
+    plain = _remote(images=(0,), frames=frames, round_meta={"map": "Lotus"})
+    assert payload_notes(plain) == PAYLOAD_NOTES
 
 
 def test_a_rule_keeps_what_judges_it() -> None:

@@ -284,11 +284,14 @@ def test_the_worker_builds_packages_resumes_and_removes_large_files(tmp_path, mo
     from valorant_ai_coach.knowledge import (
         enemy_frames,
         magazine_frames,
+        opening_frames,
         second_features,
         stopping_frames,
     )
+    from valorant_ai_coach.rules import opening
     from valorant_ai_coach.rules.enemy_in_view import EnemyFrame
     from valorant_ai_coach.rules.engagement_motion import MotionFrame
+    from valorant_ai_coach.rules.opening import MinimapColours
     from valorant_ai_coach.rules.stopping import MovementStep
     from valorant_ai_coach.temporal import screen_cues
     from valorant_ai_coach.visual import enemy_outline
@@ -349,6 +352,15 @@ def test_the_worker_builds_packages_resumes_and_removes_large_files(tmp_path, mo
         still = Translation(200, 0.05, 0.1, 0.05, 0.1, 0.0)
         return {shot: [MovementStep(shot - 0.017, 0.05, still)] for shot in shots}
 
+    def openings(_video, starts, **_kwargs):
+        calls.append("openings")
+        return {start: [MinimapColours(start - 5 + 0.05 * i, 360 if i < 94 else 0, 40000)
+                        for i in range(160)] for start in starts}
+
+    monkeypatch.setattr(opening, "defence_starts", lambda packages: [
+        event["time_sec"] for package in packages for event in package["events"]
+        if event["type"] == "round_start"])
+    monkeypatch.setattr(opening_frames, "read_openings", openings)
     monkeypatch.setattr(stopping_frames, "read_movement", movement)
     monkeypatch.setattr(enemy_frames, "read_enemy_frames", enemies)
     monkeypatch.setattr(enemy_frames, "read_round_enemies", round_enemies)
@@ -373,7 +385,7 @@ def test_the_worker_builds_packages_resumes_and_removes_large_files(tmp_path, mo
         timeline_worker.run_request(request, lambda *_: None)
     timeline_worker.run_request(request, lambda *_: None)
     assert calls == ["timeline", "features", "features", "magazine", "movement",
-                     "enemies", "round enemies"]
+                     "enemies", "round enemies", "openings"]
     result = json.loads((work / timeline_worker.RESULT_NAME).read_text(encoding="utf-8"))
     assert result["rounds_confirmed"] == 2 and result["source_sha256"] == sha
     assert {package["match_id"] for package in result["packages"]} == {"M-9"}

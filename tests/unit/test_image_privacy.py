@@ -441,6 +441,19 @@ def test_image_whose_names_cannot_be_hidden_is_not_sendable() -> None:
             remote_images([data])
 
 
+def test_of_a_minimap_image_only_the_enlarged_minimap_is_sent() -> None:
+    data = (FRAMES / "r2_death_ui_148.000s.jpg").read_bytes()
+    whole, minimap = (
+        cv2.imdecode(np.frombuffer(copy, np.uint8), cv2.IMREAD_COLOR)
+        for copy in remote_images([data, data], minimaps={1})
+    )
+    assert whole.shape == frame("r2_death_ui_148.000s.jpg").shape
+    assert minimap.shape == (1035, 1150, 3)
+    full = cv2.resize(whole, (1920, 1080), interpolation=cv2.INTER_CUBIC)
+    small = cv2.resize(minimap, (460, 414), interpolation=cv2.INTER_AREA)
+    assert np.abs(part(full, (20, 66, 480, 480)) - small.astype(int)).mean() < 4
+
+
 class RecordingTransport:
     model = "vision-model"
 

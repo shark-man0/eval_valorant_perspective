@@ -13,6 +13,8 @@ import re
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
+from valorant_ai_coach.knowledge.catalog import load_game_knowledge
+
 PAYLOAD_NOTES: tuple[str, ...] = (
     "round_package に書いていない項目と値は、不明または未観測である。無い、0、いいえとは読まない。",
     "deterministic_facts の last_time_sec は、time_sec から同じ値が続けて読めた最後の時刻である。"
@@ -20,6 +22,17 @@ PAYLOAD_NOTES: tuple[str, ...] = (
     "round_package.frames の n 番目が、n 枚目の画像である。",
     "zone_name は、ゲームがミニマップの上に表示する場所の名前である。"
     "場所を書くときはこの名前を使う。",
+)
+
+MINIMAP_PURPOSE = "minimap_evidence"  # of a frame: only its minimap is sent, enlarged
+_MINIMAP_VIEW = "minimap_enlarged"
+_MINIMAP_NOTE = (
+    f"frames の view が {_MINIMAP_VIEW} の画像は、守りの開幕でバリアが消えた直後のミニマップだけを"
+    "切り出して拡大したものである。緑の縁の顔は味方、黄色の縁の顔は本人で、縁の尖った側が"
+    "向いている方向を示す。そこから伸びる明るい灰色の部分は、その時点で本人と味方の視界に"
+    "入っている範囲である。黒い丸の印は味方の設置物を示す。"
+    "ある通路や入口が見えていると言えるのは、明るい灰色の部分がその通路か入口に実際に"
+    "重なっているときだけである。立っている場所や顔の向きだけで、見えているとは判断しない。"
 )
 
 # Bookkeeping of the promotion, for audits and tests; no scene is judged by it.
@@ -103,9 +116,40 @@ def remote_package(
     frames = round_package.get("frames", [])
     package["frames"] = [
         {"time_sec": round(float(frames[index]["time_sec"]), 3)}
+        | ({"view": _MINIMAP_VIEW} if is_minimap(frames[index]) else {})
         for index in image_indexes if index < len(frames)
     ]
     return {key: value for key, value in package.items() if value not in (None, {})}
+
+
+def is_minimap(frame: Mapping[str, Any]) -> bool:
+    """Whether only the enlarged minimap of the image is sent."""
+    return frame.get("purpose") == MINIMAP_PURPOSE
+
+
+def payload_notes(sent_package: Mapping[str, Any]) -> tuple[str, ...]:
+    """How to read ``sent_package``, the result of ``remote_package``."""
+    if all("view" not in frame for frame in sent_package["frames"]):
+        return PAYLOAD_NOTES
+    name = str((sent_package.get("round_meta") or {}).get("map", ""))
+    return (*PAYLOAD_NOTES, _MINIMAP_NOTE, *_place_names(name))
+
+
+def _place_names(map_name: str) -> tuple[str, ...]:
+    """The map's places by the names the game shows, and whether it has a middle."""
+    game_map = load_game_knowledge().map(map_name) if map_name else None
+    if game_map is None or not game_map.callouts:
+        return ()
+    areas: dict[str, list[str]] = {}
+    for callout in game_map.callouts:
+        place, area = callout.names.get("ja-JP", (callout.region, callout.super_region))
+        areas.setdefault(area, []).append(place)
+    listed = "、".join(f"{area}（{'・'.join(places)}）" for area, places in areas.items())
+    note = f"このマップでゲームが使う場所の名前は、{listed}である。"
+    if all(callout.super_region != "Mid" for callout in game_map.callouts):
+        note += ("ミッド（中央）に当たる名前の場所はないので、"
+                 "このマップの評価にミッドの条件は使わない。")
+    return (note,)
 
 
 def _say_places_once(package: dict[str, Any]) -> None:

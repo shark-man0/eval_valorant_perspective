@@ -303,3 +303,18 @@ def test_more_fight_seconds_than_images_are_spread_over_the_round() -> None:
     times = _plan(shots, _candidate("AIM-01", "match", "shot"))
     assert len(times) == 22
     assert max(b - a for a, b in zip(times, times[1:], strict=False)) <= 8
+
+
+def test_the_minimap_as_the_barriers_fall_is_added_for_the_defenders_places() -> None:
+    value = {
+        "round_window": {"start_sec": 0, "end_sec": 100},
+        "events": [{"type": "round_start", "time_sec": 30.0,
+                    "attributes": {"barriers_down_sec": 29.6}}],
+    }
+    places, other = (_candidate(rule, "round", "round_start") for rule in ("POS-05", "UTL-01"))
+    planner = FramePlanner()
+    assert [(frame.time_sec, frame.purpose) for frame in planner.minimaps(value, [other, places])
+            ] == [(29.7, "minimap_evidence"), (30.6, "minimap_evidence")]
+    assert planner.minimaps(value, [other]) == []
+    value["events"][0]["attributes"] = {}  # the moment is not known
+    assert planner.minimaps(value, [places]) == []
