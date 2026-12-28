@@ -36,8 +36,8 @@ SmartScreenが表示される可能性があります。
 PowerShellの例:
 
 ```powershell
-Get-FileHash .\VALORANT-AI-Coach-0.1.1-windows-x64.zip -Algorithm SHA256
-Get-FileHash .\VALORANT-AI-Coach-Setup-0.1.1-x64.exe -Algorithm SHA256
+Get-FileHash .\VALORANT-AI-Coach-0.2.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\VALORANT-AI-Coach-Setup-0.2.0-x64.exe -Algorithm SHA256
 ```
 
 version部分は入手したReleaseに合わせてください。表示されたSHA-256を同じReleaseの
