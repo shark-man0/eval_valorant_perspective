@@ -34,6 +34,7 @@ view.
 
 from __future__ import annotations
 
+import itertools
 import json
 import statistics
 from collections.abc import Callable, Sequence
@@ -79,7 +80,11 @@ def between(frames: Sequence[MotionFrame], start: float, end: float) -> list[Mot
 
 
 def first_shot_frame(frames: Sequence[MotionFrame], start: float, end: float) -> float | None:
-    """Time of the first confirmed magazine drop in ``[start, end]``."""
+    """Time of the first confirmed magazine drop in ``[start, end]``.
+
+    The readings after it must not rise again. They may fall further: an automatic weapon
+    fires its next round after about six frames, of which some may be unread.
+    """
     window = between(frames, start - 0.5, end)
     reads = [(f.sec, f.magazine) for f in window if f.magazine is not None]
     for k in range(1, len(reads)):
@@ -89,8 +94,9 @@ def first_shot_frame(frames: Sequence[MotionFrame], start: float, end: float) ->
         previous = reads[k - 1][1]
         assert value is not None and previous is not None
         if 0 < previous - value <= 3:
-            following = [v for _, v in reads[k:k + CONFIRM_FRAMES]]
-            if len(following) == CONFIRM_FRAMES and all(v == value for v in following):
+            following = [v for _, v in reads[k:k + CONFIRM_FRAMES] if v is not None]
+            if len(following) == CONFIRM_FRAMES and value - following[-1] < CONFIRM_FRAMES \
+                    and all(a >= b for a, b in itertools.pairwise(following)):
                 return sec
     return None
 

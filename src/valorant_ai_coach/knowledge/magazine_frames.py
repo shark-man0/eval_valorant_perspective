@@ -107,13 +107,43 @@ def decode_window(
     return ticks, np.frombuffer(data, np.uint8).reshape(len(ticks), *shape)
 
 
+def _fill_unread(read: Sequence[int | None], in_place: Sequence[int | None],
+                 ) -> list[int | None]:
+    """The counts of ``AmmoReader.read``, its gaps filled with ``read_in_place``.
+
+    The second reading can take a digit beside a bright edge for another one (3 for 8). While
+    the weapon fires the count only falls, so a filled count must not rise above the reading
+    before it nor lie below the one after it.
+    """
+    following: list[int | None] = []
+    after: int | None = None
+    for value in reversed(read):
+        following.append(after)
+        after = after if value is None else value
+    following.reverse()
+    filled: list[int | None] = []
+    before: int | None = None
+    for value, candidate, after in zip(read, in_place, following, strict=True):
+        if value is not None:
+            before = value
+        elif (candidate is not None and (before is None or candidate <= before)
+                and (after is None or candidate >= after)):
+            value = candidate
+        filled.append(value)
+    return filled
+
+
 def _read_window(video: Path, window: Window, time_base: Fraction, ffmpeg: str,
                  reader: AmmoReader) -> list[MotionFrame]:
     ticks, images = decode_window(video, window, time_base, ffmpeg, region=AMMO_ROI)
+    read = [reader.read(image).value for image in images]
+    counts = _fill_unread(read, [
+        reader.read_in_place(image) if value is None else None
+        for value, image in zip(read, images, strict=True)])
     return [
         MotionFrame(round(float(tick * time_base), 4), 0, 0, None, None, None, None,
-                    reader.read(image).value, reader.read_reserve(image).value)
-        for tick, image in zip(ticks, images, strict=True)
+                    count, reader.read_reserve(image).value)
+        for tick, image, count in zip(ticks, images, counts, strict=True)
     ]
 
 
